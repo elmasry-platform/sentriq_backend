@@ -1,4 +1,4 @@
-import { BadGatewayException, ForbiddenException } from '@nestjs/common';
+import { BadGatewayException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { InspectionSyncService } from './sync.service';
 import { PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 
@@ -33,5 +33,11 @@ describe('InspectionSyncService', () => {
   it('maps RLS denial to 403 and other failures to generic 502', async () => {
     await expect(svc(jest.fn().mockRejectedValue(new PostgrestError(403, '42501', 'x'))).sync('t', { tenantId: T, ops: [op(A)] })).rejects.toBeInstanceOf(ForbiddenException);
     await expect(svc(jest.fn().mockRejectedValue(new PostgrestError(500, 'XX', 'x'))).sync('t', { tenantId: T, ops: [op(A)] })).rejects.toBeInstanceOf(BadGatewayException);
+  });
+  it('a stale review error (P0409, inspection_review_stale) raised by the sync RPC is 409 inspection_revision_conflict, not 502', async () => {
+    const rpc = jest.fn().mockRejectedValue(new PostgrestError(400, 'P0409', 'inspection_review_stale'));
+    const e = await svc(rpc).sync('t', { tenantId: T, ops: [op(A)] }).catch((x) => x);
+    expect(e).toBeInstanceOf(ConflictException);
+    expect((e as ConflictException).getResponse()).toEqual({ code: 'inspection_revision_conflict' });
   });
 });

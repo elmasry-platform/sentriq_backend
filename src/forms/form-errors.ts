@@ -2,11 +2,12 @@ import {
   BadGatewayException, ConflictException, ForbiddenException, HttpException, NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { PostgrestError } from '../supabase/postgrest.service';
+import { BusyException, isLockTimeout, PostgrestError } from '../supabase/postgrest.service';
 
 /** Maps database form_* error names to stable API errors. The DB decides; we only translate. */
 export function mapFormError(error: unknown): Error {
   if (!(error instanceof PostgrestError)) return error as Error;
+  if (isLockTimeout(error)) return new BusyException();
   const m = error.message;
   const body = (code: string, extra: Record<string, unknown> = {}) => ({ code, ...extra });
   if (m === 'form_revision_conflict') return new ConflictException(body('form_revision_conflict'));

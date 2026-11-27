@@ -1,5 +1,5 @@
 import { BadGatewayException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { PostgrestError, PostgrestService } from '../supabase/postgrest.service';
+import { PostgrestError, PostgrestService, BusyException, isLockTimeout } from '../supabase/postgrest.service';
 import { CancelDto, CreateScheduleDto, ReassignDto } from './dto';
 
 /** DB (DE, M07/064) owns generation (key schedule_id + occurrence_date), overdue, pinning. Expected: v_schedules, v_occurrences, schedule_create, schedule_cancel, schedule_reassign. */
@@ -8,6 +8,7 @@ export class SchedulesService {
   constructor(private readonly pg: PostgrestService) {}
 
   private fail(e: unknown): Error {
+    if (isLockTimeout(e)) return new BusyException();
     if (e instanceof PostgrestError) {
       if (e.message === 'schedule_not_found') return new NotFoundException({ code: 'schedule_not_found' });
       if (e.message === 'template_not_published' || e.message === 'template_retired') return new UnprocessableEntityException({ code: e.message });

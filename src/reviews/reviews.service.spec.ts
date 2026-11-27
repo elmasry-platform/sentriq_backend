@@ -28,6 +28,15 @@ describe('ReviewsService', () => {
     await expect(mk(err('x', '40001')).decide('t', U, d)).rejects.toBeInstanceOf(ConflictException);
     await expect(mk(err('inspection_not_found')).decide('t', U, d)).rejects.toBeInstanceOf(NotFoundException);
   });
+  it('stale review from 062 amend 7 (P0409, inspection_review_stale) is 409 inspection_revision_conflict, on every review call', async () => {
+    const d = { expectedRevision: 1, decision: 'approve' as const, reason: 'all good' };
+    const e = await mk(err('inspection_review_stale', 'P0409')).decide('t', U, d).catch((x) => x);
+    expect(e).toBeInstanceOf(ConflictException);
+    expect((e as ConflictException).getResponse()).toEqual({ code: 'inspection_revision_conflict' });
+    // same message with the old SQLSTATE and the code alone also map
+    await expect(mk(err('inspection_review_stale', '40001')).decide('t', U, d)).rejects.toBeInstanceOf(ConflictException);
+    await expect(mk(err('whatever', 'P0409')).decide('t', U, d)).rejects.toBeInstanceOf(ConflictException);
+  });
   it('stages cannot be skipped or approved early (409/403)', async () => {
     const d = { expectedRevision: 1, decision: 'approve' as const, reason: 'all good' };
     await expect(mk(err('review_stage_out_of_order')).decide('t', U, d)).rejects.toBeInstanceOf(ConflictException);

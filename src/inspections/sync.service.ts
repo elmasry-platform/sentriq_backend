@@ -1,5 +1,5 @@
-import { BadGatewayException, ForbiddenException, Injectable } from '@nestjs/common';
-import { PostgrestError, PostgrestService } from '../supabase/postgrest.service';
+import { BadGatewayException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
+import { PostgrestError, PostgrestService, BusyException, isLockTimeout } from '../supabase/postgrest.service';
 import { SyncBatchDto } from './dto';
 
 export type SyncStatus = 'applied' | 'duplicate' | 'rejected';
@@ -21,6 +21,10 @@ export class InspectionSyncService {
     try {
       raw = await this.pg.rpc('inspection_sync', { p_tenant_id: dto.tenantId, p_ops: dto.ops }, token);
     } catch (e) {
+      if (isLockTimeout(e)) throw new BusyException();
+      if (e instanceof PostgrestError && (e.code === 'P0409' || e.message === 'inspection_review_stale')) {
+        throw new ConflictException({ code: 'inspection_revision_conflict' });
+      }
       if (e instanceof PostgrestError && (e.code === '42501' || e.status === 401 || e.status === 403)) {
         throw new ForbiddenException({ code: 'forbidden' });
       }

@@ -1,5 +1,5 @@
 import { BadGatewayException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { PostgrestError, PostgrestService } from '../supabase/postgrest.service';
+import { PostgrestError, PostgrestService, BusyException, isLockTimeout } from '../supabase/postgrest.service';
 import { StorageService } from '../supabase/storage.service';
 import { EVIDENCE_POLICY as P } from '../policy/policy';
 import { canDownload, checkEvidenceUpload } from '../policy/evidence-check';
@@ -13,6 +13,7 @@ export class EvidenceService {
   constructor(private readonly pg: PostgrestService, private readonly storage: StorageService) {}
 
   private fail(e: unknown): Error {
+    if (isLockTimeout(e)) return new BusyException();
     if (e instanceof PostgrestError) {
       if (e.message === 'evidence_not_found') return new NotFoundException({ code: 'evidence_not_found' });
       if (e.message === 'evidence_payload_mismatch') return new ConflictException({ code: 'payload_mismatch' });

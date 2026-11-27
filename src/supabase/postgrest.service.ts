@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { HttpException, Inject, Injectable } from '@nestjs/common';
 import { APP_CONFIG, AppConfig } from '../config/env';
 
 export class PostgrestError extends Error {
@@ -11,6 +11,20 @@ export class PostgrestError extends Error {
     this.name = 'PostgrestError';
   }
 }
+
+/** Lock wait gave up in the database (lock_timeout, SQLSTATE 55P03). The statement did not run, so it is safe to try again. */
+export function isLockTimeout(e: unknown): boolean {
+  return e instanceof PostgrestError && e.code === '55P03';
+}
+
+/** 503 busy_retry. Retry-After: 1 is added by BusyFilter. Never used for 40001 or P0409 (real conflicts). */
+export class BusyException extends HttpException {
+  constructor() { super({ code: 'busy_retry', retryAfterSeconds: 1 }, 503); }
+}
+
+/** Retries after a lock timeout: at most 1 retry (2 attempts in total), 250 ms apart. Worst case about 2 x 3 s lock wait + 0.25 s = 6.3 s, inside the 10 s default function limit (vercel.json sets no maxDuration). */
+export const LOCK_RETRIES = 1;
+export const LOCK_RETRY_WAIT_MS = 250;
 
 /**
  * Thin client over Supabase PostgREST. Every call forwards the END USER'S
@@ -43,6 +57,18 @@ export class PostgrestService {
   }
 
   async rpc<T>(fn: string, args: Record<string, unknown>, accessToken: string): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.rpcOnce<T>(fn, args, accessToken);
+      } catch (e) {
+        // Only a lock timeout is retried. 40001 and P0409 are real conflicts and are never retried.
+        if (!isLockTimeout(e) || attempt >= LOCK_RETRIES) throw e;
+        await new Promise((r) => setTimeout(r, LOCK_RETRY_WAIT_MS));
+      }
+    }
+  }
+
+  private async rpcOnce<T>(fn: string, args: Record<string, unknown>, accessToken: string): Promise<T> {
     const res = await fetch(`${this.config.supabaseUrl}/rest/v1/rpc/${fn}`, {
       method: 'POST',
       headers: { ...this.headers(accessToken), 'content-type': 'application/json' },
