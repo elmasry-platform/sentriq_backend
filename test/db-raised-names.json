@@ -16,6 +16,8 @@
   "evidence_mime_mismatch",
   "evidence_name_invalid",
   "evidence_not_available",
+  "evidence_ref_duplicate",
+  "evidence_ref_invalid",
   "evidence_not_found",
   "evidence_not_pending",
   "evidence_object_mismatch",

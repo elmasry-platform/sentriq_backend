@@ -165,7 +165,7 @@ describe('InspectionSyncService', () => {
     const out = await mk2([ok, bad]).sync('t', { tenantId: TEN, ops: [{ ...op(ok.clientOpId), type: 'findings' }, { ...op(bad.clientOpId), type: 'findings' }] } as never);
     expect(out.results[0]).toEqual(ok);
     expect(out.results[1]).toEqual({ ...bad, blocking: true });
-    for (const r of ['site_access_lost', 'assignment_revoked', 'inspection_already_submitted', 'payload_mismatch', 'revision_conflict', 'inspection_returned', 'not_permitted', 'previous_op_rejected', 'op_not_supported', 'op_malformed', 'no_independent_reviewer']) {
+    for (const r of ['site_access_lost', 'assignment_revoked', 'inspection_already_submitted', 'payload_mismatch', 'revision_conflict', 'inspection_returned', 'not_permitted', 'previous_op_rejected', 'op_not_supported', 'op_malformed', 'no_independent_reviewer', 'evidence_ref_invalid', 'evidence_ref_duplicate']) {
       const o = await mk2([{ clientOpId: A, status: 'rejected', reason: r }]).sync('t', { tenantId: TEN, ops: [op(A)] } as never);
       expect(o.results[0].reason).toBe(r);
     }
