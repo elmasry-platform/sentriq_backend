@@ -154,9 +154,10 @@ describe('full pipeline (real AppModule, mocked network)', () => {
   describe('PostgREST error JSON to HTTP (status, body code, no DB text leaked)', () => {
     const sched = { tenantId: T, siteId: T, templateId: T, title: 't', frequency: 'daily', startDate: '2026-12-01', timezone: 'Africa/Cairo', dueAfterDays: 1, inspectorMembershipId: V, reviewerMembershipId: V };
     const intent = { tenantId: T, clientEvidenceId: V, inspectionId: S, questionId: 'q1', fileName: 'a.jpg', mimeType: 'image/jpeg', bytes: 1000, sha256: 'a'.repeat(64) };
+    // evidence_target_missing and inspection_not_found are faked as DE raises them (22023, HTTP 400 from PostgREST); the Backend chooses 404.
     const CASES: Array<[string, string, () => Promise<request.Response>, { status: number; body: unknown }, number, string]> = [
       ['422 reviewer_same_as_inspector', 'schedule create', () => post('/v1/schedules', sched), pgErr('22023', 'reviewer_same_as_inspector'), 422, 'reviewer_same_as_inspector'],
-      ['404 evidence_target_missing', 'evidence intent', () => post('/v1/evidence/intents', intent), pgErr('22023', 'evidence_target_missing'), 404, 'evidence_target_missing']  // DE raises it as 22023, PostgREST answers HTTP 400; the Backend chooses 404,
+      ['404 evidence_target_missing', 'evidence intent', () => post('/v1/evidence/intents', intent), pgErr('22023', 'evidence_target_missing'), 404, 'evidence_target_missing'],
       ['403 insufficient_privilege (42501)', 'evidence intent', () => post('/v1/evidence/intents', intent), pgErr('42501', 'insufficient_privilege', 403), 403, 'forbidden'],
       ['403 PostgREST 401/403 with no code', 'review', () => post(`/v1/inspections/${T}/review`, { expectedRevision: 1, decision: 'approve' }), { status: 403, body: { message: 'permission denied' } }, 403, 'forbidden'],
       ['413 payload_too_large from the DB', 'sync', () => post('/v1/inspections/sync', { tenantId: T, ops: [op({})] }), pgErr('22023', 'payload_too_large'), 413, 'payload_too_large'],
@@ -165,7 +166,7 @@ describe('full pipeline (real AppModule, mocked network)', () => {
       ['409 40001 on sync (DEFENSIVE: no DE migration in the final stack raises 40001 "inspection review is stale"; kept in case a DB path does)', 'sync', () => post('/v1/inspections/sync', { tenantId: T, ops: [op({})] }), pgErr('40001', 'inspection review is stale', 409), 409, 'inspection_revision_conflict'],
       ['422 evidence_inspection_full', 'evidence confirm', () => post(`/v1/evidence/${T}/confirm`, { sha256: 'a'.repeat(64) }), pgErr('22023', 'evidence_inspection_full'), 422, 'evidence_inspection_full'],
       ['413 evidence_photo_too_large', 'evidence intent', () => post('/v1/evidence/intents', intent), pgErr('22023', 'evidence_photo_too_large'), 413, 'evidence_photo_too_large'],
-      ['404 inspection_not_found on reassign', 'reassign', () => post(`/v1/inspections/${T}/reassign`, { expectedRevision: 1, membershipId: V }), pgErr('22023', 'inspection_not_found'), 404, 'inspection_not_found']  // same: 22023 and HTTP 400 from PostgREST,
+      ['404 inspection_not_found on reassign', 'reassign', () => post(`/v1/inspections/${T}/reassign`, { expectedRevision: 1, membershipId: V }), pgErr('22023', 'inspection_not_found'), 404, 'inspection_not_found'],
       ['423 form_locked_in_approval', 'form approve', () => post(`/v1/forms/${T}/approve`, { expectedRevision: 1 }), pgErr('23514', 'form_locked_in_approval'), 423, 'form_locked_in_approval'],
     ];
     it.each(CASES)('%s (%s)', async (_n, _r, run, pg, status, code) => {
