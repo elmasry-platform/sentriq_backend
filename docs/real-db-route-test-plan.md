@@ -63,8 +63,9 @@ Which migration owns each function is taken from DE's names file (names_all-dc85
 | 38 | POST /v1/inspections/:id/resubmit | inspection_resubmit | 076 (draft) | flagged question unchanged and an unflagged answer changed = 422 resubmit_no_real_change |
 | 39 | POST /v1/inspections/:id/resubmit | inspection_resubmit | 076 (draft) | flagged answer changed (nothing else) = 200, resumes at the returning stage |
 | 40 | POST /v1/inspections/:id/resubmit | inspection_resubmit | 076 (draft) | flagged and unflagged both changed = 200, restarts at stage 1 |
-| 41 | POST /v1/evidence/:id/confirm | evidence_confirm | 076 (draft) | the same file uploaded again = 422 (needs DE's fix; the exact code is DE's) |
-| 42 | POST /v1/inspections/sync (answers) and resubmit | inspection_sync, inspection_resubmit | 076 (draft) | the same evidence id in two questions = 422 evidence_ref_duplicate |
+| 41 | POST /v1/inspections/:id/resubmit | inspection_resubmit | 076 (draft) | returned inspection, flagged question unchanged except the same file re-uploaded = 422 resubmit_no_real_change (confirming a second copy is allowed; the refusal comes at resubmit; needs DE's fix) |
+| 41b | POST /v1/inspections/sync (submit op) | inspection_sync | 076 (draft) | same case as 41 = HTTP 200 with reason resubmit_no_real_change in the per-op result |
+| 42 | POST /v1/inspections/sync (answers) and resubmit | inspection_sync, inspection_resubmit | 076 (draft) | the same evidence id in two questions: 422 evidence_ref_duplicate on the resubmit route; HTTP 200 with reason evidence_ref_duplicate in the per-op result on sync |
 
 Row count: 37 including /health and route 27, plus rows 38-42 (076 draft cases, not part of the step-058 run); DE and QA should agree the list that counts as "the 36".
 
