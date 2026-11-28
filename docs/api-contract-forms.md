@@ -173,6 +173,103 @@ Approve template refusal (DB 071, stopgap, Reviewer YES REVIEW 184): form_approv
 Each keeps its own `code` in the body. 422: evidence_infected, evidence_hash_mismatch, evidence_hash_invalid, evidence_content_mismatch, evidence_detected_mime_invalid, evidence_object_mismatch, evidence_name_invalid, evidence_type_blocked, evidence_type_not_allowed, evidence_size_invalid, evidence_archive_refused, evidence_mime_mismatch, evidence_inspection_full, evidence_inspection_bytes_exceeded. 413 (one file over its own limit): evidence_file_too_large, evidence_photo_too_large. 409 (record state): evidence_scan_required, evidence_scan_state_invalid, evidence_pending_expired, evidence_object_missing, evidence_supersede_invalid, evidence_request_id_reused, evidence_not_available, evidence_not_pending, payload_mismatch. 404: evidence_not_found, evidence_target_missing. Per-inspection totals are 422 (like submission_too_large), not 413. Form: form_approve_not_permitted and form_retire_not_permitted are 403 with their own code.
 Coverage: test/db-raised-names.json lists every DB-raised name and how it is treated; src/db-error-coverage.spec.ts fails on a name that is on no list. Run with DE_FILES_DIR=<folder of DE patches/sql> to also compare against the DE files.
 
+## UI error table (DB error name, HTTP status, body code, message drafts EN and AR)
+The body is `{code}` (and `message` only where noted). Show the UI text for the `code`, never the raw server text. AR is a DRAFT for a native review. Statuses are the Backend's choice (mocked tests in db-error-map.http.spec.ts); DB names are DE's. The 413 limits come from Mohamed's 10/25/100 MB decision.
+
+### Any route
+| DB name | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
+|---|---|---|---|---|
+| forbidden | 403 | same | You do not have permission to do this. | ليس لديك صلاحية للقيام بذلك. |
+| unauthorized | 401 | same | Please sign in again. | يرجى تسجيل الدخول مرة أخرى. |
+| (rate limit) | 429 | Retry-After header | Too many requests. Wait a moment and try again. | طلبات كثيرة جدًا. انتظر قليلًا ثم حاول مرة أخرى. |
+| (lock timeout 55P03) | 503 | busy_retry | The system is busy. Try again in a moment. | النظام مشغول. حاول مرة أخرى بعد قليل. |
+| (unmapped DB error) | 502 | database_error (text only) | Something went wrong on our side. Try again, and contact support if it continues. | حدث خطأ من جانبنا. حاول مرة أخرى، وتواصل مع الدعم إذا استمر الخطأ. |
+| payload_too_large | 413 | same | Too many changes at once. Sync again in smaller parts. | عدد التغييرات كبير دفعة واحدة. زامن مرة أخرى على دفعات أصغر. |
+| tenant_mismatch | 400 | same | This change belongs to a different company. | هذا التغيير يخص شركة أخرى. |
+
+### Forms
+| DB name | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
+|---|---|---|---|---|
+| form_not_found / form_version_not_found | 404 | same | This form or version no longer exists. | هذا النموذج أو الإصدار لم يعد موجودًا. |
+| form_revision_conflict | 409 | same | Someone else changed this form. Reload and try again. | قام شخص آخر بتعديل هذا النموذج. أعد التحميل وحاول مرة أخرى. |
+| form_locked_in_approval | 423 | same | This form is waiting for approval and cannot be edited. | هذا النموذج بانتظار الموافقة ولا يمكن تعديله. |
+| form_status_transition_not_allowed | 409 | same | This form cannot move to that status from where it is now. | لا يمكن نقل النموذج إلى هذه الحالة من وضعه الحالي. |
+| form_status_unchanged | 409 | same | The form is already in that status. | النموذج بالفعل في هذه الحالة. |
+| form_content_change_requires_draft | 409 | same | Only a draft can be edited. Make a new draft first. | يمكن تعديل المسودة فقط. أنشئ مسودة جديدة أولًا. |
+| form_insert_must_be_draft | 409 | same | A new form must start as a draft. | يجب أن يبدأ النموذج الجديد كمسودة. |
+| form_not_in_approval | 409 | same | This form is not waiting for approval. | هذا النموذج ليس بانتظار الموافقة. |
+| form_approver_must_differ_from_author | 403 | same, message = DB hint | You wrote this form, so someone else must approve it. (Show the server message if present.) | أنت كاتب هذا النموذج، لذلك يجب أن يوافق عليه شخص آخر. (اعرض رسالة الخادم إن وُجدت.) |
+| form_publish_requires_approval | 403 | same | Publishing needs an approval first. | النشر يتطلب موافقة أولًا. |
+| form_not_permitted / form_approve_not_permitted / form_retire_not_permitted | 403 | same | You are not allowed to do this with forms. | غير مسموح لك بهذا الإجراء على النماذج. |
+| form_validation_failed | 422 | same | The form has errors. Fix the marked questions. | يحتوي النموذج على أخطاء. صحّح الأسئلة المحددة. |
+| question_type_not_supported | 422 | same | One question type is not supported. | أحد أنواع الأسئلة غير مدعوم. |
+| definition_too_large / too_many_questions | 422 | same | The form is too large. Remove some questions. | النموذج كبير جدًا. احذف بعض الأسئلة. |
+| form_change_note_required / form_return_reason_required / form_reason_required | 422 | same | Write a short reason first. | اكتب سببًا قصيرًا أولًا. |
+
+### Inspections and reviews
+| DB name | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
+|---|---|---|---|---|
+| inspection_not_found | 404 | same | This inspection does not exist, or you cannot see it. | هذا التفتيش غير موجود أو لا يمكنك رؤيته. |
+| inspection_revision_conflict / inspection_review_stale (40001, P0409) | 409 | same | This inspection was changed by someone else. Reload it. | تم تعديل هذا التفتيش من قبل شخص آخر. أعد تحميله. |
+| inspection_not_reviewable | 409 | same | This inspection is not waiting for review. | هذا التفتيش ليس بانتظار المراجعة. |
+| inspection_not_returned | 409 | same | This inspection was not returned, so it cannot be resubmitted. | لم تتم إعادة هذا التفتيش، لذلك لا يمكن إعادة إرساله. |
+| inspection_not_reassignable | 409 | same | This inspection can no longer be reassigned. | لا يمكن إعادة إسناد هذا التفتيش بعد الآن. |
+| inspection_approved_immutable | 409 | same | An approved inspection cannot be changed. | لا يمكن تغيير تفتيش تمت الموافقة عليه. |
+| inspector_unchanged | 409 | same | That person is already the inspector. | هذا الشخص هو المفتش بالفعل. |
+| self_review_not_allowed | 403 | same | You cannot review your own inspection. | لا يمكنك مراجعة تفتيشك الخاص. |
+| inspection_review_not_permitted | 403 | same | You are not allowed to review this inspection. | غير مسموح لك بمراجعة هذا التفتيش. |
+| cannot_reassign_own_inspection | 403 | same | You cannot reassign your own inspection. | لا يمكنك إعادة إسناد تفتيشك الخاص. |
+| inspector_not_in_tenant | 422 | same | That person is not a member of this company. | هذا الشخص ليس عضوًا في هذه الشركة. |
+| inspector_no_site_access | 422 | same | That person has no access to this site. | ليس لهذا الشخص صلاحية الوصول إلى هذا الموقع. |
+| flag_unknown_question | 422 | same | A flagged question is not in this inspection. | أحد الأسئلة المحددة غير موجود في هذا التفتيش. |
+| flags_only_on_return | 422 | same | Questions can only be flagged when returning an inspection. | لا يمكن تحديد أسئلة إلا عند إعادة التفتيش. |
+| reason_too_short | 422 | same | The reason is too short. Add more detail. | السبب قصير جدًا. أضف المزيد من التفاصيل. |
+| reply_required_when_unchanged | 422 | same | Nothing changed. Write a reply explaining why before resubmitting. | لم يتغير شيء. اكتب ردًا يوضح السبب قبل إعادة الإرسال. |
+| reopen_not_available | 501 | same | Reopening is not available yet. | إعادة الفتح غير متاحة بعد. |
+
+### Sync results (HTTP 200, read results[].status and reason; never show the raw reason)
+| DB name | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
+|---|---|---|---|---|
+| template_version_retired_or_missing | 200 | reason | This form is no longer available to you. (Also shown when only the create permission is held.) | هذا النموذج لم يعد متاحًا لك. (يظهر أيضًا عند امتلاك صلاحية الإنشاء فقط.) |
+| assignment_revoked | 200 | reason | This inspection was reassigned. Your changes were not saved. | تمت إعادة إسناد هذا التفتيش. لم يتم حفظ تغييراتك. |
+| site_access_lost | 200 | reason | You no longer have access to this site. | لم يعد لديك صلاحية الوصول إلى هذا الموقع. |
+| inspection_already_submitted / inspection_returned | 200 | reason | This inspection was already submitted or returned. Reload it. | تم إرسال هذا التفتيش أو إعادته بالفعل. أعد تحميله. |
+| revision_conflict | 200 | reason | This inspection changed on the server. Reload it. | تغيّر هذا التفتيش على الخادم. أعد تحميله. |
+
+### Schedules
+| DB name | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
+|---|---|---|---|---|
+| schedule_not_found | 404 | same | This schedule does not exist, or you cannot see it. | هذا الجدول غير موجود أو لا يمكنك رؤيته. |
+| schedule_revision_conflict | 409 | same | This schedule was changed by someone else. Reload it. | تم تعديل هذا الجدول من قبل شخص آخر. أعد تحميله. |
+| schedule_already_cancelled | 409 | same | This schedule is already cancelled. | هذا الجدول ملغى بالفعل. |
+| schedule_version_unchanged | 409 | same | The schedule already uses the latest form version. | الجدول يستخدم بالفعل أحدث إصدار من النموذج. |
+| cannot_reassign_own_schedule | 403 | same | You cannot reassign your own schedule. | لا يمكنك إعادة إسناد جدولك الخاص. |
+| template_not_published / template_retired | 422 | same | This form is not published, so it cannot be scheduled. | هذا النموذج غير منشور، لذلك لا يمكن جدولته. |
+| reviewer_not_in_tenant | 422 | same | The reviewer is not a member of this company. | المراجع ليس عضوًا في هذه الشركة. |
+| reviewer_same_as_inspector | 422 | same | The reviewer and the inspector must be different people. | يجب أن يكون المراجع والمفتش شخصين مختلفين. |
+| schedule_timezone_invalid / schedule_frequency_invalid / schedule_interval_invalid / schedule_due_days_invalid / schedule_title_invalid | 422 | same | One of the schedule settings is not valid. Check the marked field. | أحد إعدادات الجدول غير صالح. تحقق من الحقل المحدد. |
+| schedule_start_in_past | 422 | same | The start date cannot be in the past. | لا يمكن أن يكون تاريخ البدء في الماضي. |
+| schedule_end_before_start | 422 | same | The end date must be after the start date. | يجب أن يكون تاريخ الانتهاء بعد تاريخ البدء. |
+
+### Evidence (spec only until DB 068 is on TEST)
+| DB name | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
+|---|---|---|---|---|
+| evidence_not_found / evidence_target_missing | 404 | same | The file or the inspection it belongs to was not found. | لم يتم العثور على الملف أو التفتيش التابع له. |
+| evidence_not_pending | 409 | same | This upload is already finished. | اكتمل رفع هذا الملف بالفعل. |
+| payload_mismatch (DB evidence_payload_mismatch) | 409 | same | This upload id was already used for a different file. | تم استخدام معرّف الرفع هذا لملف مختلف. |
+| evidence_scan_required / evidence_scan_state_invalid | 409 | same | The file is still being checked. Try again soon. | لا يزال الملف قيد الفحص. حاول مرة أخرى قريبًا. |
+| evidence_pending_expired | 409 | same | The upload took too long. Upload the file again. | استغرق الرفع وقتًا طويلًا. ارفع الملف مرة أخرى. |
+| evidence_object_missing | 409 | same | The file did not finish uploading. Upload it again. | لم يكتمل رفع الملف. ارفعه مرة أخرى. |
+| evidence_supersede_invalid | 409 | same | This file cannot be replaced. | لا يمكن استبدال هذا الملف. |
+| evidence_request_id_reused | 409 | same | This upload id was already used. Start the upload again. | تم استخدام معرّف الرفع هذا من قبل. ابدأ الرفع من جديد. |
+| evidence_not_available | 409 | same | This file is not available to download. | هذا الملف غير متاح للتنزيل. |
+| evidence_infected | 422 | same | The file was blocked because it may contain a virus. | تم حظر الملف لأنه قد يحتوي على فيروس. |
+| evidence_hash_mismatch / evidence_hash_invalid / evidence_content_mismatch / evidence_object_mismatch | 422 | same | The file changed or was damaged during upload. Upload it again. | تغيّر الملف أو تضرر أثناء الرفع. ارفعه مرة أخرى. |
+| evidence_detected_mime_invalid / evidence_mime_mismatch / evidence_type_not_allowed / evidence_type_blocked / evidence_archive_refused | 422 | same | This file type is not allowed. | نوع هذا الملف غير مسموح. |
+| evidence_name_invalid / evidence_size_invalid | 422 | same | The file name or size is not valid. | اسم الملف أو حجمه غير صالح. |
+| evidence_inspection_full / evidence_inspection_bytes_exceeded / evidence_submission_too_large (code submission_too_large) | 422 | same | This inspection has reached its limit of files or total size. | وصل هذا التفتيش إلى الحد الأقصى لعدد الملفات أو حجمها الإجمالي. |
+| evidence_file_too_large / evidence_photo_too_large | 413 | same | This file is too large (limits: photo 10 MB, file 25 MB, 100 MB per inspection). | هذا الملف كبير جدًا (الحدود: صورة 10 ميغابايت، ملف 25 ميغابايت، 100 ميغابايت لكل تفتيش). |
+
 ## UI must know (from the role audit, mocked; see role-audit.md)
 - My Work: send `mine=true` on GET /v1/inspections. Without it the site read key returns every inspection at the site. The filter uses the token's user id; the caller cannot choose another. mine is not an access control.
 - Sync returns HTTP 200 even when ops are rejected. Read results[].status and reason, never the HTTP code alone.

@@ -17,6 +17,13 @@ describe('DB error name coverage (fixed list, no database)', () => {
     const missing = (list.mapped_http as string[]).filter((n) => !new RegExp(`\\b${n}\\b`).test(source));
     expect(missing).toEqual([]);
   });
+  it('every mapped_http name has a row in the UI error table of the contract doc (EN and AR text)', () => {
+    const doc = readFileSync(join(__dirname, '..', 'docs', 'api-contract-forms.md'), 'utf8');
+    const sec = doc.slice(doc.indexOf('## UI error table'), doc.indexOf('## UI must know'));
+    expect((list.mapped_http as string[]).filter((n) => !sec.includes(n))).toEqual([]);
+    const rows = sec.split('\n').filter((l) => l.startsWith('| ') && !l.startsWith('| DB name'));
+    expect(rows.filter((l) => !/[\u0600-\u06FF]/.test(l))).toEqual([]); // every row carries Arabic text
+  });
   it('names on the intentionally_502 list are NOT mapped in the Backend (so the list stays honest)', () => {
     const mapped = (list.intentionally_502 as string[]).filter((n) => new RegExp(`['"]${n}['"]`).test(source.replace(/\/\/.*$/gm, '')));
     expect(mapped).toEqual([]);
