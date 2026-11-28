@@ -182,6 +182,23 @@ describe('full pipeline (real AppModule, mocked network)', () => {
     });
   });
 
+  describe('Mohamed Nov 28: no new yearly schedules, Retire replaces Archive (400 before any DB call)', () => {
+    it('POST /v1/schedules with frequency yearly is 400; daily, weekly, monthly pass validation', async () => {
+      const b = { tenantId: T, siteId: T, templateId: T, title: 't', startDate: '2027-01-01', timezone: 'Africa/Cairo', dueAfterDays: 1, inspectorMembershipId: T };
+      const bad = await post('/v1/schedules', { ...b, frequency: 'yearly' });
+      expect(bad.status).toBe(400); expect(restCalls()).toHaveLength(0);
+      for (const f of ['daily', 'weekly', 'monthly']) {
+        rest = () => ({ status: 200, body: { scheduleId: S, revision: 1, version: 1, generated: 0 } });
+        expect((await post('/v1/schedules', { ...b, frequency: f })).status).not.toBe(400);
+      }
+    });
+    it('POST /v1/forms/:id/status with archived is 400 and no DB call; retired and draft are accepted', async () => {
+      const bad = await post(`/v1/forms/${T}/status`, { expectedRevision: 1, status: 'archived', reason: 'obsolete form' });
+      expect(bad.status).toBe(400); expect(restCalls()).toHaveLength(0);
+      rest = () => ({ status: 204, body: null });
+      expect((await post(`/v1/forms/${T}/status`, { expectedRevision: 1, status: 'retired', reason: 'obsolete form' })).status).not.toBe(400);
+    });
+  });
   describe('strict validation: unknown query params, unknown body fields, bad ids are 400 and never reach the DB', () => {
     it.each([
       `/v1/forms?tenantId=${T}&x=1`, `/v1/inspections?tenantId=${T}&workspaceId=${S}`, `/v1/inspections/review-queue?tenantId=${T}&userId=${S}`,

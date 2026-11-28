@@ -20,7 +20,8 @@ export class CreateScheduleDto {
   /** Published template; the schedule pins the LATEST version at creation. */
   @IsUUID() templateId!: string;
   @IsString() @MinLength(1) @MaxLength(200) @Matches(nonBlank) title!: string;
-  @IsIn(['daily', 'weekly', 'monthly', 'yearly']) frequency!: 'daily' | 'weekly' | 'monthly' | 'yearly';
+  /** Yearly is not accepted for NEW schedules until the requirement is approved (Mohamed, Nov 28). Existing yearly rows are still read and returned; nothing is deleted. */
+  @IsIn(['daily', 'weekly', 'monthly']) frequency!: 'daily' | 'weekly' | 'monthly';
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(52) interval?: number;
   /** First local date (in `timezone`). The DB refuses a past date (schedule_start_in_past). */
   @IsRealDate() startDate!: string;

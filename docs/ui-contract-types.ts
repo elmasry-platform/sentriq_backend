@@ -31,7 +31,7 @@ export interface SaveFormRequest extends FormBody { expectedRevision: number }  
 export interface SubmitFormRequest { expectedRevision: number; changeNote: string } // POST /v1/forms/:id/submit -> 204
 export interface ApproveFormRequest { expectedRevision: number }                    // POST /v1/forms/:id/approve -> { version }
 export interface ReturnFormRequest { expectedRevision: number; reason: string }     // POST /v1/forms/:id/return -> 204
-export interface FormStatusRequest { expectedRevision: number; status: 'retired' | 'archived' | 'draft'; reason?: string /* required to retire or archive */ } // POST /v1/forms/:id/status -> 204
+export interface FormStatusRequest { expectedRevision: number; status: 'retired' | 'draft' /* 'archived' is refused (400): Retire replaces Archive */; reason?: string /* required to retire or archive */ } // POST /v1/forms/:id/status -> 204
 export interface CloneFormRequest { title?: Record<string, string> }               // POST /v1/forms/:id/clone -> { id }
 export interface ValidateFormRequest { tenantId: Uuid; title: Record<string, string>; languages?: string[]; definition: Record<string, unknown> } // POST /v1/forms/validate
 
@@ -120,7 +120,7 @@ export interface ReviewQueueItem {
 // ---- Schedules (DB 069, DE draft v3, LOCAL: NOT on TEST; routes answer 502 database_error there). Tenant managers only (the DB decides); an inspector may READ their own schedules.
 /** POST /v1/schedules -> 201 ScheduleCreateResponse. Pins the LATEST published version at creation; the DB generates 30 days of draft inspections at once. */
 export interface ScheduleCreateRequest {
-  tenantId: Uuid; siteId: Uuid; templateId: Uuid; title: string /* 1-200 */; frequency: 'daily' | 'weekly' | 'monthly' | 'yearly'; interval?: number /* 1-52, default 1 */;
+  tenantId: Uuid; siteId: Uuid; templateId: Uuid; title: string /* 1-200 */; frequency: 'daily' | 'weekly' | 'monthly' /* 'yearly' is refused (400) on create until approved; the read type below still shows existing yearly rows */; interval?: number /* 1-52, default 1 */;
   startDate: string /* YYYY-MM-DD, local date in timezone, not in the past */; endDate?: string; timezone: string /* IANA, e.g. Africa/Cairo */; dueAfterDays: number /* 0-365 */;
   inspectorMembershipId: Uuid /* a MEMBERSHIP id */; reviewerMembershipId?: Uuid /* stored only, not used for routing yet */;
 }

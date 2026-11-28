@@ -26,7 +26,8 @@ export class ReturnFormDto {
 }
 export class StatusFormDto {
   @Type(() => Number) @IsInt() @Min(1) expectedRevision!: number;
-  @IsIn(['retired', 'archived', 'draft']) status!: 'retired' | 'archived' | 'draft';
+  /** Retire replaces Archive (Mohamed, Nov 28): `archived` is no longer accepted from the API. The DB function still knows it; existing archived templates are untouched. */
+  @IsIn(['retired', 'draft']) status!: 'retired' | 'draft';
   /** Mandatory (DB 059 fixup 2) when retiring or archiving. */
   @IsOptional() @IsString() @MaxLength(2000) reason?: string;
 }
