@@ -22,6 +22,6 @@ export class FormsController {
   @Post(':id/status') @HttpCode(204) async status(@Req() r: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() d: StatusFormDto) { await this.forms.setStatus(tok(r), id, d); }
   @Post(':id/clone') async clone(@Req() r: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() d: CloneFormDto) { return { id: await this.forms.clone(tok(r), id, d) }; }
   @Get(':id/versions') versions(@Req() r: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string) { return this.forms.versions(tok(r), id); }
-  @Get(':id/versions/:version') version(@Req() r: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string, @Param('version', new BoundedIntPipe()) v: number) { return this.forms.version(tok(r), id, v); }
-  @Get(':id/compare') compare(@Req() r: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string, @Query('from', new BoundedIntPipe()) from: number, @Query('to', new BoundedIntPipe()) to: number) { return this.forms.compare(tok(r), id, from, to); }
+  @Get(':id/versions/:version') version(@Req() r: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string, @Param('version', new BoundedIntPipe()) v: number | string /* union type: the global ValidationPipe must not turn Arabic digits into NaN before BoundedIntPipe runs */) { return this.forms.version(tok(r), id, Number(v)); }
+  @Get(':id/compare') compare(@Req() r: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string, @Query('from', new BoundedIntPipe()) from: number | string, @Query('to', new BoundedIntPipe()) to: number | string) { return this.forms.compare(tok(r), id, Number(from), Number(to)); }
 }

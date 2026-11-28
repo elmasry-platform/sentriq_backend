@@ -1,4 +1,4 @@
-import { Type } from 'class-transformer';
+import { AsciiInt } from '../common/ascii-digits';
 import { IsArray, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
 
 export class FormBodyDto {
@@ -11,21 +11,21 @@ export class CreateFormDto extends FormBodyDto {
   @IsUUID() tenantId!: string;
 }
 export class SaveFormDto extends FormBodyDto {
-  @Type(() => Number) @IsInt() @Min(1) expectedRevision!: number;
+  @AsciiInt() @IsInt() @Min(1) expectedRevision!: number;
 }
 export class SubmitFormDto {
-  @Type(() => Number) @IsInt() @Min(1) expectedRevision!: number;
+  @AsciiInt() @IsInt() @Min(1) expectedRevision!: number;
   @IsString() @MaxLength(2000) changeNote!: string;
 }
 export class ApproveFormDto {
-  @Type(() => Number) @IsInt() @Min(1) expectedRevision!: number;
+  @AsciiInt() @IsInt() @Min(1) expectedRevision!: number;
 }
 export class ReturnFormDto {
-  @Type(() => Number) @IsInt() @Min(1) expectedRevision!: number;
+  @AsciiInt() @IsInt() @Min(1) expectedRevision!: number;
   @IsString() @MaxLength(2000) reason!: string;
 }
 export class StatusFormDto {
-  @Type(() => Number) @IsInt() @Min(1) expectedRevision!: number;
+  @AsciiInt() @IsInt() @Min(1) expectedRevision!: number;
   /** Retire replaces Archive: `archived` is no longer accepted from the API. The DB function still knows it; existing archived templates are untouched. */
   @IsIn(['retired', 'draft']) status!: 'retired' | 'draft';
   /** Mandatory (DB 059 fixup 2) when retiring or archiving. */
@@ -44,6 +44,6 @@ export class ValidateFormDto {
 /** GET /v1/forms: same paging style as the other lists. Default and maximum 200 (the old fixed limit); over the maximum is 400, not clamped. */
 export class ListFormsQuery {
   @IsUUID() tenantId!: string;
-  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
-  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100000) offset?: number;
+  @IsOptional() @AsciiInt() @IsInt() @Min(1) @Max(200) limit?: number;
+  @IsOptional() @AsciiInt() @IsInt() @Min(0) @Max(100000) offset?: number;
 }

@@ -1,4 +1,5 @@
-import { Transform, Type } from 'class-transformer';
+import { AsciiInt } from '../common/ascii-digits';
+import { Transform } from 'class-transformer';
 import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsUUID, Max, Min } from 'class-validator';
 
 export const INSPECTION_STATUSES = ['draft', 'submitted', 'in_review', 'returned', 'approved'] as const;
@@ -14,8 +15,8 @@ export class ListInspectionsQuery {
   @IsArray() @ArrayMaxSize(INSPECTION_STATUSES.length) @ArrayUnique() @IsIn(INSPECTION_STATUSES as unknown as string[], { each: true }) status?: string[];
   /** mine=true keeps only inspections assigned to the caller (inspectorId = the verified user id from the token, never from the request). */
   @IsOptional() @Transform(({ value }) => (value === 'true' ? true : value === 'false' ? false : value)) @IsBoolean() mine?: boolean;
-  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(MAX_LIST_LIMIT) limit?: number;
-  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100000) offset?: number;
+  @IsOptional() @AsciiInt() @IsInt() @Min(1) @Max(MAX_LIST_LIMIT) limit?: number;
+  @IsOptional() @AsciiInt() @IsInt() @Min(0) @Max(100000) offset?: number;
 }
 
 /** GET /v1/inspections/review-queue (reads api.v_review_queue, DB 070, local draft: NOT on TEST). */
@@ -24,6 +25,6 @@ export class ReviewQueueQuery {
   @IsOptional() @IsUUID() siteId?: string;
   /** assignedToMe=true keeps only rows where the reader holds the review key. */
   @IsOptional() @Transform(({ value }) => (value === 'true' ? true : value === 'false' ? false : value)) @IsBoolean() assignedToMe?: boolean;
-  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(MAX_LIST_LIMIT) limit?: number;
-  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100000) offset?: number;
+  @IsOptional() @AsciiInt() @IsInt() @Min(1) @Max(MAX_LIST_LIMIT) limit?: number;
+  @IsOptional() @AsciiInt() @IsInt() @Min(0) @Max(100000) offset?: number;
 }
