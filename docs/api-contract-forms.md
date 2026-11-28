@@ -106,7 +106,7 @@ Whole-call failures: 403 forbidden, 409 inspection_revision_conflict, 503 busy_r
 ## Route status vs the database (as of DE contract 060-067)
 | Route | DB function | Status |
 |---|---|---|
-| forms (11 routes) | api.form_* | on TEST, argument names verified against the live catalog |
+| forms (11 routes) | api.form_* | on TEST (057-059), argument names verified against the live catalog. DB 064 (conflict SQLSTATE P0409, lock timeout 55P03, status_unchanged, reason rule) is NOT on TEST: there the form conflict is still SQLSTATE 40001 until 064 is applied. The API maps by message name (form_revision_conflict), so it works with either code |
 | POST /v1/inspections/sync | api.inspection_sync(p_ops) | in DE contract 061/067, NOT on TEST |
 | POST /v1/inspections/:id/review | api.inspection_review_decide | in DE contract 062, NOT on TEST |
 | POST /v1/inspections/:id/resubmit | api.inspection_resubmit | in DE contract 062, NOT on TEST |
