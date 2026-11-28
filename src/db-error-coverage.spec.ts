@@ -21,7 +21,8 @@ describe('DB error name coverage (fixed list, no database)', () => {
     const doc = readFileSync(join(__dirname, '..', 'docs', 'api-contract-forms.md'), 'utf8');
     const sec = doc.slice(doc.indexOf('## UI error table'), doc.indexOf('## UI must know'));
     expect((list.mapped_http as string[]).filter((n) => !sec.includes(n))).toEqual([]);
-    const rows = sec.split('\n').filter((l) => l.startsWith('| ') && !l.startsWith('| DB name'));
+    const rows = sec.split('\n').filter((l) => l.startsWith('| ') && !l.startsWith('| DB name or Backend code'));
+    for (const n of ['bearer_token_required', 'invalid_or_expired_token', 'invalid_token_payload', 'identity_provider_unreachable', 'identity_provider_error']) expect(sec).toContain(n);
     expect(rows.filter((l) => !/[\u0600-\u06FF]/.test(l))).toEqual([]); // every row carries Arabic text
   });
   it('names on the intentionally_502 list are NOT mapped in the Backend (so the list stays honest)', () => {

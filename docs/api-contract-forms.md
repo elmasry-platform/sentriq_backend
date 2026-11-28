@@ -180,10 +180,11 @@ GET /v1/forms, /v1/inspections, /v1/inspections/review-queue, /v1/schedules, /v1
 The body is `{code}` (and `message` only where noted). Show the UI text for the `code`, never the raw server text. AR is a DRAFT for a native review. Statuses are the Backend's choice (mocked tests in db-error-map.http.spec.ts); DB names are DE's. The 413 limits come from Mohamed's 10/25/100 MB decision.
 
 ### Any route
-| DB name | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
+| DB name or Backend code | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
 |---|---|---|---|---|
 | forbidden | 403 | same | You do not have permission to do this. | ليس لديك صلاحية للقيام بذلك. |
-| unauthorized | 401 | same | Please sign in again. | يرجى تسجيل الدخول مرة أخرى. |
+| bearer_token_required / invalid_or_expired_token / invalid_token_payload | 401 | none: body is {statusCode, message, error}; key the UI on HTTP 401 (the same words come back in `message`; `unauthorized` with a code appears only on mine=true without a user, unreachable behind the guard) | Please sign in again. | يرجى تسجيل الدخول مرة أخرى. |
+| identity_provider_unreachable / identity_provider_error | 503 | none: body message is the name (no code, no Retry-After); a transient fault of the sign-in service, safe to try again | The sign-in service is unreachable. Try again in a moment. | خدمة تسجيل الدخول غير متاحة. حاول مرة أخرى بعد قليل. |
 | (rate limit) | 429 | Retry-After header | Too many requests. Wait a moment and try again. | طلبات كثيرة جدًا. انتظر قليلًا ثم حاول مرة أخرى. |
 | (lock timeout 55P03) | 503 | busy_retry | The system is busy. Try again in a moment. | النظام مشغول. حاول مرة أخرى بعد قليل. |
 | (unmapped DB error) | 502 | database_error (text only) | Something went wrong on our side. Try again, and contact support if it continues. | حدث خطأ من جانبنا. حاول مرة أخرى، وتواصل مع الدعم إذا استمر الخطأ. |
@@ -191,7 +192,7 @@ The body is `{code}` (and `message` only where noted). Show the UI text for the 
 | tenant_mismatch | 400 | same | This change belongs to a different company. | هذا التغيير يخص شركة أخرى. |
 
 ### Forms
-| DB name | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
+| DB name or Backend code | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
 |---|---|---|---|---|
 | form_not_found / form_version_not_found | 404 | same | This form or version no longer exists. | هذا النموذج أو الإصدار لم يعد موجودًا. |
 | form_revision_conflict | 409 | same | Someone else changed this form. Reload and try again. | قام شخص آخر بتعديل هذا النموذج. أعد التحميل وحاول مرة أخرى. |
@@ -210,7 +211,7 @@ The body is `{code}` (and `message` only where noted). Show the UI text for the 
 | form_change_note_required / form_return_reason_required / form_reason_required | 422 | same | Write a short reason first. | اكتب سببًا قصيرًا أولًا. |
 
 ### Inspections and reviews
-| DB name | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
+| DB name or Backend code | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
 |---|---|---|---|---|
 | inspection_not_found | 404 | same | This inspection does not exist, or you cannot see it. | هذا التفتيش غير موجود أو لا يمكنك رؤيته. |
 | inspection_revision_conflict / inspection_review_stale (40001, P0409) | 409 | same | This inspection was changed by someone else. Reload it. | تم تعديل هذا التفتيش من قبل شخص آخر. أعد تحميله. |
@@ -231,7 +232,7 @@ The body is `{code}` (and `message` only where noted). Show the UI text for the 
 | reopen_not_available | 501 | same | Reopening is not available yet. | إعادة الفتح غير متاحة بعد. |
 
 ### Sync results (HTTP 200, read results[].status and reason; never show the raw reason)
-| DB name | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
+| DB name or Backend code | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
 |---|---|---|---|---|
 | template_version_retired_or_missing | 200 | reason | This form is no longer available to you. (Also shown when only the create permission is held.) | هذا النموذج لم يعد متاحًا لك. (يظهر أيضًا عند امتلاك صلاحية الإنشاء فقط.) |
 | assignment_revoked | 200 | reason | This inspection was reassigned. Your changes were not saved. | تمت إعادة إسناد هذا التفتيش. لم يتم حفظ تغييراتك. |
@@ -240,7 +241,7 @@ The body is `{code}` (and `message` only where noted). Show the UI text for the 
 | revision_conflict | 200 | reason | This inspection changed on the server. Reload it. | تغيّر هذا التفتيش على الخادم. أعد تحميله. |
 
 ### Schedules
-| DB name | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
+| DB name or Backend code | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
 |---|---|---|---|---|
 | schedule_not_found | 404 | same | This schedule does not exist, or you cannot see it. | هذا الجدول غير موجود أو لا يمكنك رؤيته. |
 | schedule_revision_conflict | 409 | same | This schedule was changed by someone else. Reload it. | تم تعديل هذا الجدول من قبل شخص آخر. أعد تحميله. |
@@ -255,7 +256,7 @@ The body is `{code}` (and `message` only where noted). Show the UI text for the 
 | schedule_end_before_start | 422 | same | The end date must be after the start date. | يجب أن يكون تاريخ الانتهاء بعد تاريخ البدء. |
 
 ### Evidence (spec only until DB 068 is on TEST)
-| DB name | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
+| DB name or Backend code | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
 |---|---|---|---|---|
 | evidence_not_found / evidence_target_missing | 404 | same | The file or the inspection it belongs to was not found. | لم يتم العثور على الملف أو التفتيش التابع له. |
 | evidence_not_pending | 409 | same | This upload is already finished. | اكتمل رفع هذا الملف بالفعل. |
