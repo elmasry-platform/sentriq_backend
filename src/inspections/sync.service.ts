@@ -1,3 +1,4 @@
+import { isUUID } from 'class-validator';
 import { BadGatewayException, PayloadTooLargeException, BadRequestException, ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { PostgrestError, PostgrestService, BusyException, isLockTimeout } from '../supabase/postgrest.service';
 import { SyncBatchDto, SyncOpDto } from './dto';
@@ -53,6 +54,12 @@ export function toDbOp(batchTenantId: string, o: SyncOpDto): Record<string, unkn
   const kind = op ?? type ?? '';
   if (kind === 'submit' && flat.reply !== undefined && (typeof flat.reply !== 'string' || flat.reply.length > MAX_REPLY_LENGTH)) {
     throw new BadRequestException({ code: 'reply_invalid', clientOpId: o.clientOpId });
+  }
+  // payload.siteId and payload.templateId are not covered by the DTO validators: same uuid check here, a clear 400 for the batch instead of the DB's op_failed.
+  if (kind === 'start') {
+    for (const f of ['siteId', 'templateId']) {
+      if (flat[f] !== undefined && (typeof flat[f] !== 'string' || !isUUID(flat[f] as string))) throw new BadRequestException({ code: 'invalid_uuid', field: f, clientOpId: o.clientOpId });
+    }
   }
   const out: Record<string, unknown> = {};
   for (const k of OP_KEYS[kind] ?? []) {

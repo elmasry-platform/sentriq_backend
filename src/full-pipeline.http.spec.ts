@@ -137,6 +137,14 @@ describe('full pipeline (real AppModule, mocked network)', () => {
         expect(r.status).toBe(400);
       }
     });
+    it('sync: start with a bad payload.siteId is 400 invalid_uuid (field, clientOpId), no DB call', async () => {
+      const r = await post('/v1/inspections/sync', { tenantId: T, ops: [{ clientOpId: V, op: 'start', inspectionId: S, payload: { siteId: 'nope', templateId: T } }] });
+      expect(r.status).toBe(400); expect(r.body).toMatchObject({ code: 'invalid_uuid', field: 'siteId', clientOpId: V }); expect(restCalls()).toHaveLength(0);
+    });
+    it('sync: a DTO error names the op position in message (ops.N.field), so a client can find the bad op', async () => {
+      const r = await post('/v1/inspections/sync', { tenantId: T, ops: [op({}), { ...op({}), clientOpId: 'nope' }] });
+      expect(r.status).toBe(400); expect(JSON.stringify(r.body.message)).toMatch(/ops\.1\.clientOpId/);
+    });
     it('sync: a huge stray key that the allow-list drops does NOT count toward the size limit and is never sent', async () => {
       const r = await post('/v1/inspections/sync', { tenantId: T, ops: [op({ blob: 'x'.repeat(950_000) })] });
       expect(r.status).not.toBe(413);

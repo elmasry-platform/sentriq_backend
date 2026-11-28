@@ -76,6 +76,14 @@ describe('InspectionSyncService', () => {
     const out = await svc.sync('tok', { tenantId: T, ops: [{ clientOpId: up, op: 'start', inspectionId: B, payload: {} }] } as never);
     expect(out.results).toEqual([{ clientOpId: up, status: 'applied', revision: 2 }]);
   });
+  it('start with a bad uuid in payload.siteId or payload.templateId is 400 invalid_uuid with field and clientOpId; a good one and other ops are not affected', () => {
+    const S = '66666666-6666-4666-8666-666666666666';
+    for (const [f, v] of [['siteId', 'nope'], ['templateId', 5], ['siteId', `{${S}}`], ['templateId', S.replace(/-/g, '')]] as const) {
+      expect(() => toDbOp(T, { clientOpId: A, op: 'start', inspectionId: B, payload: { [f]: v } } as never)).toThrow(expect.objectContaining({ response: { code: 'invalid_uuid', field: f, clientOpId: A } }));
+    }
+    expect(toDbOp(T, { clientOpId: A, op: 'start', inspectionId: B, payload: { siteId: S, templateId: S } } as never).siteId).toBe(S);
+    expect(() => toDbOp(T, { clientOpId: A, op: 'answers', inspectionId: B, payload: { siteId: 'nope' } } as never)).not.toThrow();
+  });
   describe('payload allow-list per op type', () => {
     const F = '55555555-5555-4555-8555-555555555555';
     const S = '66666666-6666-4666-8666-666666666666';
