@@ -14,7 +14,7 @@ export function enablePortalCors(app: INestApplication): void {
       }
     },
     allowedHeaders: ['authorization', 'content-type'],
-    methods: ['GET', 'POST', 'OPTIONS'],
+    methods: ['GET', 'POST', 'PUT', 'OPTIONS'], // PUT: PUT /v1/forms/:id (save draft) is called from the browser
     maxAge: 600,
   });
 }

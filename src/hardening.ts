@@ -20,5 +20,7 @@ export function applyHardening(app: INestApplication): void {
   // One proxy hop (Vercel) sits in front: use the client address for rate limits.
   express.set('trust proxy', 1);
   app.use(helmet());
+  // Every API answer is per-user data (or a signed link): never let a browser or proxy cache it.
+  app.use((_req: unknown, res: { setHeader: (k: string, v: string) => void }, next: () => void) => { res.setHeader('Cache-Control', 'no-store'); next(); });
   app.useGlobalFilters(new BusyFilter());
 }

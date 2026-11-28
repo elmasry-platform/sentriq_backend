@@ -1,3 +1,4 @@
+import { BadRequestException, PipeTransform } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 
@@ -21,4 +22,13 @@ export class ReassignDto {
 }
 export class CancelDto {
   @IsString() @MinLength(5) @MaxLength(2000) reason!: string;
+}
+
+/** Optional ?status=: one lowercase word (letters and underscore). Blocks repeated params (arrays) and filter syntax. The DB owns the real status names. */
+export class StatusFilterPipe implements PipeTransform<unknown, string | undefined> {
+  transform(v: unknown): string | undefined {
+    if (v === undefined || v === '') return undefined;
+    if (typeof v !== 'string' || !/^[a-z_]{1,30}$/.test(v)) throw new BadRequestException('invalid_status');
+    return v;
+  }
 }
