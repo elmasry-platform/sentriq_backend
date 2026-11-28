@@ -13,7 +13,7 @@ describe('inspection read routes over HTTP (guard and services mocked: NOTHING h
   const read = { list: jest.fn(), get: jest.fn(), reviews: jest.fn(), history: jest.fn(), findings: jest.fn(), reviewQueue: jest.fn() };
   beforeAll(async () => {
     const mod = await Test.createTestingModule({ controllers: [InspectionsController], providers: [{ provide: InspectionSyncService, useValue: {} }, { provide: InspectionReadService, useValue: read }] })
-      .overrideGuard(SupabaseAuthGuard).useValue({ canActivate: (c: { switchToHttp: () => { getRequest: () => { accessToken?: string } } }) => { c.switchToHttp().getRequest().accessToken = 'user-token'; return true; } }).compile();
+      .overrideGuard(SupabaseAuthGuard).useValue({ canActivate: (c: { switchToHttp: () => { getRequest: () => { accessToken?: string; authUser?: { id: string } } } }) => { const r = c.switchToHttp().getRequest(); r.accessToken = 'user-token'; r.authUser = { id: 'user-1' }; return true; } }).compile();
     app = mod.createNestApplication();
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
     await app.init();
@@ -25,11 +25,11 @@ describe('inspection read routes over HTTP (guard and services mocked: NOTHING h
   it('list: parsed query reaches the service with the caller token; status list is split', async () => {
     const r = await get(`/v1/inspections?tenantId=${T}&status=submitted,in_review&limit=5&offset=10`);
     expect(r.status).toBe(200);
-    expect(read.list).toHaveBeenCalledWith('user-token', expect.objectContaining({ tenantId: T, status: ['submitted', 'in_review'], limit: 5, offset: 10 }), undefined);
+    expect(read.list).toHaveBeenCalledWith('user-token', expect.objectContaining({ tenantId: T, status: ['submitted', 'in_review'], limit: 5, offset: 10 }), 'user-1');
   });
   it('list: mine=true passes the verified user id; mine cannot carry an id, bad values are 400', async () => {
     expect((await get(`/v1/inspections?tenantId=${T}&mine=true`)).status).toBe(200);
-    expect(read.list).toHaveBeenLastCalledWith('user-token', expect.objectContaining({ mine: true }), expect.anything());
+    expect(read.list).toHaveBeenLastCalledWith('user-token', expect.objectContaining({ mine: true }), 'user-1');
     for (const q of ['mine=yes', 'mine=1', 'inspectorId=' + T, 'userId=' + T]) expect((await get(`/v1/inspections?tenantId=${T}&${q}`)).status).toBe(400);
   });
   it('list: pagination bounds, status allowlist and unknown params are 400 and never reach the service', async () => {

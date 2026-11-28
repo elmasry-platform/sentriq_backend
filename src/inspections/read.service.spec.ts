@@ -25,7 +25,7 @@ describe('inspection read routes (thin views)', () => {
     const select = jest.fn().mockResolvedValue([]);
     await svc(select).list('tok', q({ mine: true }), 'user-1');
     expect(select.mock.calls[0][1]).toMatchObject({ inspectorId: 'eq.user-1' });
-    await expect(svc(select).list('tok', q({ mine: true }))).rejects.toMatchObject({ status: 401 });
+    expect(() => svc(select).list('tok', q({ mine: true }))).toThrow(expect.objectContaining({ status: 401 }));
     await svc(select).list('tok', q({ mine: false }), 'user-1');
     expect(select.mock.calls[1][1].inspectorId).toBeUndefined();
   });

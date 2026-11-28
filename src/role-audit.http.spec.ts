@@ -35,7 +35,7 @@ describe('role audit over HTTP (real controllers, services and pipes; PostgREST 
       controllers: [FormsController, InspectionsController, ReviewsController, EvidenceController, SchedulesController],
       providers: [FormsService, InspectionSyncService, InspectionReadService, ReviewsService, EvidenceService, SchedulesService,
         { provide: PostgrestService, useValue: { rpc, select } }, { provide: StorageService, useValue: {} }],
-    }).overrideGuard(SupabaseAuthGuard).useValue({ canActivate: (c: { switchToHttp: () => { getRequest: () => { accessToken?: string; authUser?: { id: string } } } }) => { c.switchToHttp().const r = c.switchToHttp().getRequest(); r.accessToken = 'caller-token'; r.authUser = { id: U }; return true; } }).compile();
+    }).overrideGuard(SupabaseAuthGuard).useValue({ canActivate: (c: { switchToHttp: () => { getRequest: () => { accessToken?: string; authUser?: { id: string } } } }) => { const r = c.switchToHttp().getRequest(); r.accessToken = 'caller-token'; r.authUser = { id: U }; return true; } }).compile();
     app = mod.createNestApplication();
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
     await app.init();
