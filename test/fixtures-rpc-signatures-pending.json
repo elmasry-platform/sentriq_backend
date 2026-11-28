@@ -144,6 +144,36 @@
    ],
    "migration": "065",
    "warning": "Not in DE contract 060-067 (063/065 absent from the file): still unverified"
+  },
+  "inspection_reassign": {
+   "verified": true,
+   "required": [
+    "p_id",
+    "p_expected_revision",
+    "p_membership_id"
+   ],
+   "optional": [],
+   "sent": [
+    "p_id",
+    "p_expected_revision",
+    "p_membership_id"
+   ],
+   "migration": "062",
+   "source": "DB read contracts (REVIEW 176, M062 lines 483-513)"
+  },
+  "evidence_discard": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_evidence_id"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant_id",
+    "p_evidence_id"
+   ],
+   "migration": "068",
+   "source": "DB read contracts (REVIEW 176, M068 lines 249-262)"
   }
  }
 }

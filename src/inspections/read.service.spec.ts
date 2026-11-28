@@ -1,0 +1,64 @@
+import 'reflect-metadata';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { BadGatewayException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { InspectionReadService } from './read.service';
+import { ListInspectionsQuery } from './read.dto';
+import { PostgrestError, PostgrestService } from '../supabase/postgrest.service';
+
+const T = '33333333-3333-4333-8333-333333333333', I = '44444444-4444-4444-8444-444444444444';
+const svc = (select: jest.Mock) => new InspectionReadService({ select } as unknown as PostgrestService);
+const q = (o: Record<string, unknown>) => plainToInstance(ListInspectionsQuery, { tenantId: T, ...o });
+const errs = async (o: Record<string, unknown>) => (await validate(q(o), { whitelist: true, forbidNonWhitelisted: true })).length;
+
+describe('inspection read routes (thin views)', () => {
+  it('list: filters by workspaceId, never selects answers, orders newest first, default limit 50', async () => {
+    const select = jest.fn().mockResolvedValue([]);
+    await svc(select).list('tok', q({}));
+    const [view, query, token] = select.mock.calls[0];
+    expect(view).toBe('v_inspections'); expect(token).toBe('tok');
+    expect(query).toMatchObject({ workspaceId: `eq.${T}`, order: 'updatedAt.desc,id.desc', limit: '50', offset: '0' });
+    expect(query.select.split(',')).not.toContain('answers');
+    expect(query.select).toContain('revision');
+  });
+  it('list: status and site filters; a reviewer queue is status=submitted,in_review', async () => {
+    const select = jest.fn().mockResolvedValue([]);
+    await svc(select).list('t', plainToInstance(ListInspectionsQuery, { tenantId: T, siteId: I, status: 'submitted,in_review', limit: '10', offset: '20' }));
+    expect(select.mock.calls[0][1]).toMatchObject({ siteId: `eq.${I}`, status: 'in.(submitted,in_review)', limit: '10', offset: '20' });
+  });
+  it('list query validation: tenantId required, status names, limit 1..200, no unknown fields', async () => {
+    expect(await errs({})).toBe(0);
+    expect(await errs({ tenantId: 'x' })).toBeGreaterThan(0);
+    expect(await errs({ status: 'submitted,in_review' })).toBe(0);
+    expect(await errs({ status: 'bogus' })).toBeGreaterThan(0);
+    expect(await errs({ status: 'draft,draft' })).toBeGreaterThan(0);
+    expect(await errs({ limit: '0' })).toBeGreaterThan(0);
+    expect(await errs({ limit: '201' })).toBeGreaterThan(0);
+    expect(await errs({ limit: '200' })).toBe(0);
+    expect(await errs({ offset: '-1' })).toBeGreaterThan(0);
+    expect(await errs({ evil: '1' })).toBeGreaterThan(0);
+  });
+  it('detail: full row with answers; missing or invisible is the same 404 inspection_not_found', async () => {
+    const select = jest.fn().mockResolvedValueOnce([{ id: I, answers: [] }]).mockResolvedValueOnce([]);
+    expect(await svc(select).get('t', I)).toEqual({ id: I, answers: [] });
+    expect(select.mock.calls[0][1]).toMatchObject({ select: '*', id: `eq.${I}`, limit: '1' });
+    await expect(svc(select).get('t', I)).rejects.toBeInstanceOf(NotFoundException);
+  });
+  it('reviews, history and findings use their views and the inspection id, sorted oldest first (history by createdAt)', async () => {
+    const select = jest.fn().mockResolvedValue([]);
+    const s = svc(select);
+    await s.reviews('t', I); await s.history('t', I); await s.findings('t', I);
+    expect(select.mock.calls.map((c) => c[0])).toEqual(['v_inspection_reviews', 'v_inspection_history', 'v_findings']);
+    for (const c of select.mock.calls) expect(c[1]).toMatchObject({ inspectionId: `eq.${I}` });
+    expect(select.mock.calls[0][1].order).toBe('at.asc,id.asc');
+    expect(select.mock.calls[1][1].order).toBe('createdAt.asc,id.asc');
+    expect(select.mock.calls[2][1].order).toBe('createdAt.asc,id.asc');
+  });
+  it('database errors: RLS or auth is 403 forbidden, anything else is a generic 502 with no DB text', async () => {
+    const fail = (e: unknown) => svc(jest.fn().mockRejectedValue(e)).reviews('t', I).catch((x) => x);
+    expect(await fail(new PostgrestError(403, '42501', 'x'))).toBeInstanceOf(ForbiddenException);
+    const bad = await fail(new PostgrestError(500, 'XX000', 'secret detail'));
+    expect(bad).toBeInstanceOf(BadGatewayException);
+    expect(JSON.stringify(bad.getResponse())).not.toContain('secret');
+  });
+});

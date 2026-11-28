@@ -56,4 +56,12 @@ describe('EvidenceService', () => {
     const sign = jest.fn().mockRejectedValue(new Error('storage_sign_400'));
     await expect(mk(jest.fn().mockResolvedValue({ storagePath: 'p', scanStatus: 'clean' }), sign).download('t', U)).rejects.toBeInstanceOf(ForbiddenException);
   });
+  it('discard sends tenant and evidence id; not pending is 409, other uploader or unknown is 403 (one answer), 22023 type rules are not leaked', async () => {
+    const rpc = jest.fn().mockResolvedValue(null);
+    await expect(mk(rpc).discard('tokD', U, { tenantId: U })).resolves.toBeUndefined();
+    expect(rpc).toHaveBeenCalledWith('evidence_discard', { p_tenant_id: U, p_evidence_id: U }, 'tokD');
+    const run = (m: string, code: string) => mk(jest.fn().mockRejectedValue(new PostgrestError(400, code, m))).discard('t', U, { tenantId: U }).catch((x) => x);
+    expect(await run('evidence_not_pending', '22023')).toBeInstanceOf(ConflictException);
+    expect(await run('insufficient_privilege', '42501')).toBeInstanceOf(ForbiddenException);
+  });
 });

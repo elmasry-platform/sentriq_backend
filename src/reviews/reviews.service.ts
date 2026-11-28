@@ -1,6 +1,6 @@
 import { BadGatewayException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { PostgrestError, PostgrestService, BusyException, isLockTimeout } from '../supabase/postgrest.service';
-import { ReopenDto, ResubmitDto, ReviewDecisionDto } from './dto';
+import { ReassignDto, ReopenDto, ResubmitDto, ReviewDecisionDto } from './dto';
 
 /**
  * Review chain, resubmission and reopen are enforced in the DB (DE, M04): stage order, submitter cannot review own inspection,
@@ -18,7 +18,11 @@ export class ReviewsService {
       if (m === 'inspection_not_found') return new NotFoundException({ code: m });
       if (m === 'inspection_revision_conflict' || m === 'inspection_review_stale' || e.code === '40001' || e.code === 'P0409') return new ConflictException({ code: 'inspection_revision_conflict' });
       if (['inspection_not_reviewable', 'inspection_not_returned', 'inspection_not_reassignable'].includes(m)) return new ConflictException({ code: m });
-      if (['self_review_not_allowed', 'inspection_review_not_permitted'].includes(m)) return new ForbiddenException({ code: m });
+      if (['self_review_not_allowed', 'inspection_review_not_permitted', 'cannot_reassign_own_inspection'].includes(m)) return new ForbiddenException({ code: m });
+      // reassign (062): the DB's immutability message has spaces; the HTTP codes below are the Backend's choice (the DB only gives names and SQLSTATE).
+      if (m === 'approved inspection is immutable') return new ConflictException({ code: 'inspection_approved_immutable' });
+      if (m === 'inspector_unchanged') return new ConflictException({ code: m });
+      if (['inspector_not_in_tenant', 'inspector_no_site_access'].includes(m)) return new UnprocessableEntityException({ code: m });
       if (['flag_unknown_question', 'flags_only_on_return', 'reason_too_short'].includes(m)) return new UnprocessableEntityException({ code: m });
       // inspection_resubmit / inspection_reopen: names not in the DB contract yet (reopen has no DB function), kept as spec only.
       if (m === 'reply_required_when_unchanged') return new UnprocessableEntityException({ code: m });
@@ -39,6 +43,10 @@ export class ReviewsService {
   }
   resubmit(token: string, id: string, d: ResubmitDto) {
     return this.run(this.pg.rpc('inspection_resubmit', { p_id: id, p_expected_revision: d.expectedRevision, p_reply: d.reply ?? null }, token));
+  }
+  /** api.inspection_reassign(p_id, p_expected_revision, p_membership_id) -> {inspectionId, inspectorMembershipId, revision}. DB 062, not on TEST. */
+  reassign(token: string, id: string, d: ReassignDto) {
+    return this.run(this.pg.rpc('inspection_reassign', { p_id: id, p_expected_revision: d.expectedRevision, p_membership_id: d.membershipId }, token));
   }
   reopen(token: string, id: string, d: ReopenDto) {
     return this.run(this.pg.rpc('inspection_reopen', { p_id: id, p_expected_revision: d.expectedRevision, p_reason: d.reason }, token));

@@ -19,3 +19,7 @@ export class EvidenceIntentDto {
 export class EvidenceConfirmDto {
   @Matches(/^[a-f0-9]{64}$/) sha256!: string;
 }
+/** POST /v1/evidence/:id/discard (DB 068 api.evidence_discard). Spec only until 068 is applied and verified. */
+export class EvidenceDiscardDto {
+  @IsUUID() tenantId!: string;
+}

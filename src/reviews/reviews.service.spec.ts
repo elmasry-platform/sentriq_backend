@@ -69,4 +69,16 @@ describe('ReviewsService', () => {
     expect((await run('inspection_not_found', '22023')).getStatus()).toBe(404);
     expect((await run('reply_required_when_unchanged', '23514')).getStatus()).toBe(422);
   });
+  it('reassign sends the membership id (not a user id) and maps the DB errors', async () => {
+    const rpc = jest.fn().mockResolvedValue({ inspectionId: U, inspectorMembershipId: U, revision: 3 });
+    await mk(rpc).reassign('tokR', U, { expectedRevision: 2, membershipId: U });
+    expect(rpc).toHaveBeenCalledWith('inspection_reassign', { p_id: U, p_expected_revision: 2, p_membership_id: U }, 'tokR');
+    const run = (m: string, code = '22023') => mk(err(m, code)).reassign('t', U, { expectedRevision: 1, membershipId: U }).catch((x) => x);
+    expect(await run('inspection_not_found')).toBeInstanceOf(NotFoundException);
+    expect(await run('inspection_revision_conflict', 'P0409')).toBeInstanceOf(ConflictException);
+    for (const m of ['approved inspection is immutable', 'inspection_not_reassignable', 'inspector_unchanged']) expect(await run(m, '23514')).toBeInstanceOf(ConflictException);
+    expect(await run('cannot_reassign_own_inspection', '42501')).toBeInstanceOf(ForbiddenException);
+    for (const m of ['inspector_not_in_tenant', 'inspector_no_site_access']) expect(await run(m)).toBeInstanceOf(UnprocessableEntityException);
+    expect(((await run('approved inspection is immutable', '23514')) as ConflictException).getResponse()).toMatchObject({ code: 'inspection_approved_immutable' });
+  });
 });

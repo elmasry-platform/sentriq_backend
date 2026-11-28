@@ -11,6 +11,7 @@ import { CapabilitiesController } from './capabilities/capabilities.controller';
 import { FormsService } from './forms/forms.service';
 import { FormsController } from './forms/forms.controller';
 import { InspectionSyncService } from './inspections/sync.service';
+import { InspectionReadService } from './inspections/read.service';
 import { InspectionsController } from './inspections/inspections.controller';
 import { StorageService } from './supabase/storage.service';
 import { EvidenceService } from './evidence/evidence.service';
@@ -25,6 +26,6 @@ import { ReviewsController } from './reviews/reviews.controller';
   controllers: [HealthController, CapabilitiesController, FormsController, InspectionsController, EvidenceController, SchedulesController, ReviewsController],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
-    IdentityService, SupabaseAuthGuard, PostgrestService, CapabilitiesService, FormsService, InspectionSyncService, StorageService, EvidenceService, SchedulesService, ReviewsService],
+    IdentityService, SupabaseAuthGuard, PostgrestService, CapabilitiesService, FormsService, InspectionSyncService, InspectionReadService, StorageService, EvidenceService, SchedulesService, ReviewsService],
 })
 export class AppModule {}

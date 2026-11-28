@@ -3,7 +3,7 @@ import { PostgrestError, PostgrestService, BusyException, isLockTimeout } from '
 import { StorageService } from '../supabase/storage.service';
 import { EVIDENCE_POLICY as P } from '../policy/policy';
 import { canDownload, checkEvidenceUpload } from '../policy/evidence-check';
-import { EvidenceConfirmDto, EvidenceIntentDto } from './dto';
+import { EvidenceConfirmDto, EvidenceDiscardDto, EvidenceIntentDto } from './dto';
 
 export const EVIDENCE_BUCKET = 'sentriq-hse-evidence';
 
@@ -15,6 +15,7 @@ export class EvidenceService {
   private fail(e: unknown): Error {
     if (isLockTimeout(e)) return new BusyException();
     if (e instanceof PostgrestError) {
+      if (e.message === 'evidence_not_pending') return new ConflictException({ code: 'evidence_not_pending' });
       if (e.message === 'evidence_not_found') return new NotFoundException({ code: 'evidence_not_found' });
       if (e.message === 'evidence_payload_mismatch') return new ConflictException({ code: 'payload_mismatch' });
       if (e.message === 'evidence_submission_too_large') return new UnprocessableEntityException({ code: 'submission_too_large' });
@@ -50,5 +51,10 @@ export class EvidenceService {
     } catch {
       throw new ForbiddenException({ code: 'forbidden' });
     }
+  }
+
+  /** api.evidence_discard(p_tenant_id, p_evidence_id) -> void. Uploader only, pending only; sets status rejected, does NOT delete the storage object (no cleanup owner exists). DB 068, not on TEST. */
+  async discard(token: string, id: string, d: EvidenceDiscardDto): Promise<void> {
+    try { await this.pg.rpc('evidence_discard', { p_tenant_id: d.tenantId, p_evidence_id: id }, token); } catch (e) { throw this.fail(e); }
   }
 }

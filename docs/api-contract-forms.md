@@ -126,6 +126,11 @@ Op `findings`: `{clientOpId, op:"findings", inspectionId, expectedRevision, find
 The endpoint answers HTTP 200 with one result per op. Finding errors are NOT HTTP codes: a rejected op is `{status:"rejected", reason:"validation_failed", errors:[{code, question_id, detail}]}`. Codes: finding_id_required, finding_title_invalid, finding_description_invalid, finding_priority_invalid, finding_unknown_question, finding_on_hidden_question, finding_photo_refs_invalid, finding_id_conflict, finding_not_removable, too_many_findings. Applied: `{status:"applied", revision, findingIds, removedFindingIds}`. A rejected op does not move the revision: send the next op with the same expectedRevision. Other reject reasons are passed through as the DB sends them (site_access_lost, assignment_revoked, inspection_already_submitted, payload_mismatch, revision_conflict, inspection_returned, not_permitted, previous_op_rejected, op_not_supported, op_malformed).
 Whole-call failures: 403 forbidden, 409 inspection_revision_conflict, 503 busy_retry (Retry-After: 1), 502 database_error.
 
+## Read routes and reassign (thin views, local code; DB 062 not on TEST)
+- GET /v1/inspections?tenantId=&siteId=&status=a,b&limit=&offset= (v_inspections, no answers, newest updated first), GET /v1/inspections/:id (full row with answers), /:id/reviews (v_inspection_reviews), /:id/history (v_inspection_history, sorted by createdAt, exists only after 062, snake_case tenant_id), /:id/findings (v_findings). All use the caller's token; the views are security_invoker, so RLS decides rows. Types: ui-contract-types.ts.
+- POST /v1/inspections/:id/reassign {expectedRevision, membershipId} -> api.inspection_reassign (a MEMBERSHIP id). POST /v1/evidence/:id/discard {tenantId} -> api.evidence_discard (068).
+- Known gaps (DB, not hidden): no review queue (use status=submitted,in_review; "overdue" has no DB field); v_inspection_reviews lacks flagged_question_ids (they are in history for return events); v_findings lacks photo_refs and needs findings.read, so a reviewer holding only the review permission sees ZERO findings (DE decision pending). DE's DB 070 plans: api.v_review_queue, flagged_question_ids on v_inspection_reviews, photo_refs on v_findings, and a review-key read on findings. AFTER 070 those columns and the queue become available; nothing here uses them yet.
+
 ## Route status vs the database (as of DE contract 060-067)
 | Route | DB function | Status |
 |---|---|---|
@@ -133,6 +138,9 @@ Whole-call failures: 403 forbidden, 409 inspection_revision_conflict, 503 busy_r
 | POST /v1/inspections/sync | api.inspection_sync(p_ops) | in DE contract 061/067, NOT on TEST |
 | POST /v1/inspections/:id/review | api.inspection_review_decide | in DE contract 062, NOT on TEST |
 | POST /v1/inspections/:id/resubmit | api.inspection_resubmit | in DE contract 062, NOT on TEST |
+| GET /v1/inspections, /:id, /:id/reviews, /:id/findings | v_inspections, v_inspection_reviews, v_findings (on TEST) | thin reads, columns from DE's read contracts; gaps listed above |
+| GET /v1/inspections/:id/history | api.v_inspection_history | DB 062, NOT on TEST |
+| POST /v1/inspections/:id/reassign | api.inspection_reassign | DB 062, NOT on TEST |
 | POST /v1/inspections/:id/reopen | none (DE has inspection_reassign only) | SPEC ONLY, no DB function |
 | evidence routes (intent, confirm, discard, download) | 068 (at the Reviewer, NOT on TEST) | SPEC ONLY. TEST has only the old api.confirm_evidence(uuid,uuid), which 068 makes always refuse |
 | schedules routes | none in 060-067 | SPEC ONLY, no DB function |

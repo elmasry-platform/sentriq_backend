@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, MaxLength, MinLength, Min, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLength, MinLength, Min, ValidateIf } from 'class-validator';
 
 export class ReviewDecisionDto {
   @Type(() => Number) @IsInt() @Min(1) expectedRevision!: number;
@@ -18,4 +18,9 @@ export class ResubmitDto {
 export class ReopenDto {
   @Type(() => Number) @IsInt() @Min(1) expectedRevision!: number;
   @IsString() @MinLength(5) @MaxLength(2000) reason!: string;
+}
+export class ReassignDto {
+  @Type(() => Number) @IsInt() @Min(1) expectedRevision!: number;
+  /** A MEMBERSHIP id (not a user id): the new inspector's membership in this company. */
+  @IsUUID() membershipId!: string;
 }

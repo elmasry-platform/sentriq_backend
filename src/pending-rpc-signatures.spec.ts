@@ -19,6 +19,7 @@ beforeAll(async () => {
   const r = new ReviewsService(pg);
   await go(r.decide('t', U, { expectedRevision: 1, decision: 'return', reason: 'r', flaggedQuestionIds: ['q'] } as never));
   await go(r.resubmit('t', U, { expectedRevision: 1, reply: 'x' } as never));
+  await go(r.reassign('t', U, { expectedRevision: 1, membershipId: U } as never));
   await go(r.reopen('t', U, { expectedRevision: 1, reason: 'r' } as never));
   const s = new SchedulesService(pg);
   await go(s.create('t', { tenantId: U, templateId: U, siteId: U, assigneeMembershipId: U, frequency: 'daily', startDate: '2026-12-01', timezone: 'Africa/Cairo', dueAfterDays: 1 } as never));
@@ -28,6 +29,7 @@ beforeAll(async () => {
   await go(e.createIntent('t', { tenantId: U, clientEvidenceId: U, inspectionId: U, questionId: 'q', fileName: 'a.jpg', mimeType: 'image/jpeg', bytes: 10, sha256: 'a'.repeat(64) } as never));
   await go(e.confirm('t', U, { sha256: 'a'.repeat(64) } as never));
   await go(e.download('t', U));
+  await go(e.discard('t', U, { tenantId: U } as never));
   await go(new InspectionSyncService(pg).sync('t', { tenantId: U, ops: [{ clientOpId: U, type: 'submit', inspectionId: U, payload: {} }] } as never));
 });
 
