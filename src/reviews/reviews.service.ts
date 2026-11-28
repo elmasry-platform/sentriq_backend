@@ -17,7 +17,7 @@ export class ReviewsService {
       // Names are the DB's own (062, DE contract 060-067). The DB decides; we only translate.
       if (m === 'inspection_not_found') return new NotFoundException({ code: m });
       if (m === 'inspection_revision_conflict' || m === 'inspection_review_stale' || e.code === '40001' || e.code === 'P0409') return new ConflictException({ code: 'inspection_revision_conflict' });
-      if (m === 'inspection_not_reviewable') return new ConflictException({ code: m });
+      if (['inspection_not_reviewable', 'inspection_not_returned', 'inspection_not_reassignable'].includes(m)) return new ConflictException({ code: m });
       if (['self_review_not_allowed', 'inspection_review_not_permitted'].includes(m)) return new ForbiddenException({ code: m });
       if (['flag_unknown_question', 'flags_only_on_return', 'reason_too_short'].includes(m)) return new UnprocessableEntityException({ code: m });
       // inspection_resubmit / inspection_reopen: names not in the DB contract yet (reopen has no DB function), kept as spec only.

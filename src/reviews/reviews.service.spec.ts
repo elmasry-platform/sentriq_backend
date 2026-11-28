@@ -31,7 +31,7 @@ describe('ReviewsService', () => {
   it.each([
     ['inspection_not_reviewable', '22023', 409], ['self_review_not_allowed', '42501', 403], ['inspection_review_not_permitted', '42501', 403],
     ['flag_unknown_question', '22023', 422], ['flags_only_on_return', '22023', 422], ['reason_too_short', '22023', 422],
-    ['inspection_not_found', '22023', 404], ['inspection_revision_conflict', 'P0409', 409], ['inspection_review_stale', 'P0409', 409],
+    ['inspection_not_returned', '22023', 409], ['inspection_not_reassignable', '22023', 409], ['inspection_not_found', '22023', 404], ['inspection_revision_conflict', 'P0409', 409], ['inspection_review_stale', 'P0409', 409],
   ])('DB error %s (%s) -> HTTP %i', async (m, code, http) => {
     const e = (await mk(err(m, code)).decide('t', U, { expectedRevision: 1, decision: 'approve', reason: 'all good' }).catch((x: unknown) => x)) as HttpException;
     expect(e.getStatus()).toBe(http);
@@ -62,5 +62,11 @@ describe('ReviewsService', () => {
     const rpc = jest.fn().mockResolvedValue({ revision: 3 });
     await mk(rpc).reopen('tokA', U, { expectedRevision: 1, reason: 'new evidence found' });
     expect(rpc).toHaveBeenCalledWith('inspection_reopen', { p_id: U, p_expected_revision: 1, p_reason: 'new evidence found' }, 'tokA');
+  });
+  it('resubmit: inspection_not_returned is 409, inspection_not_found 404, reply_required_when_unchanged 422 (not 502)', async () => {
+    const run = async (m: string, c: string) => (await mk(err(m, c)).resubmit('t', U, { expectedRevision: 1 }).catch((x: unknown) => x)) as HttpException;
+    expect((await run('inspection_not_returned', '22023')).getStatus()).toBe(409);
+    expect((await run('inspection_not_found', '22023')).getStatus()).toBe(404);
+    expect((await run('reply_required_when_unchanged', '23514')).getStatus()).toBe(422);
   });
 });

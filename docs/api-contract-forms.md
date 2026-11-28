@@ -113,4 +113,7 @@ Whole-call failures: 403 forbidden, 409 inspection_revision_conflict, 503 busy_r
 | POST /v1/inspections/:id/reopen | none (DE has inspection_reassign only) | SPEC ONLY, no DB function |
 | evidence routes (intent, confirm, download) | none in 060-067 | SPEC ONLY, no DB function (TEST has an older api.confirm_evidence(p_tenant_id, p_evidence_id), a different shape) |
 | schedules routes | none in 060-067 | SPEC ONLY, no DB function |
+Resubmit errors: 409 inspection_not_returned, 404 inspection_not_found, 422 reply_required_when_unchanged (SQLSTATE 23514). inspection_not_reassignable is mapped to 409 (a state conflict like inspection_not_reviewable; there is no API route for reassign yet).
+
+**Read "tests pass" with this:** the jest run reports 7 SKIPPED specs on purpose. They are the signature checks for functions that do not exist in the database yet, so these routes are NOT proven to work: `inspection_reopen`, `evidence_create_intent`, `evidence_confirm`, `evidence_get_download`, `schedule_create`, `schedule_cancel`, `schedule_reassign` (spec names in src/pending-rpc-signatures.spec.ts, one `it.skip` each, driven by `verified:false` in test/fixtures-rpc-signatures-pending.json). Planned DB names for these are not final.
 Spec-only routes must not be part of any deploy, QA or acceptance claim until a DB function exists and its signature is added to test/fixtures-rpc-signatures-pending.json (verified:true).
