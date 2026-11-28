@@ -106,7 +106,7 @@ A returned submission resumes at the returning stage only if every changed answe
 
 ## Review, resubmit, reopen (M04) - DB pending (DE): api.inspection_review_decide(p_id, p_expected_revision, p_decision, p_reason), api.inspection_resubmit(p_id, p_expected_revision, p_reply), api.inspection_reopen(p_id, p_expected_revision, p_reason) (name proposed)
 - POST /v1/inspections/:id/review {expectedRevision, decision: approve|return, reason, flaggedQuestionIds?}. The API sends the DB strings "approved" / "returned" as p_decision. Errors (DB names): 403 self_review_not_allowed / inspection_review_not_permitted, 404 inspection_not_found, 409 inspection_not_reviewable, 409 inspection_revision_conflict (DB P0409 inspection_revision_conflict or inspection_review_stale), 422 flag_unknown_question / flags_only_on_return / reason_too_short, 503 busy_retry (lock timeout).
-- POST /v1/inspections/:id/resubmit {expectedRevision, reply}: routing per hybrid rule from STORED answers; `reply` is an optional note (DB 076 draft); 422 resubmit_no_real_change when nothing really changed.
+- POST /v1/inspections/:id/resubmit {expectedRevision, reply}: routing from STORED answers (flagged-only change resumes at the returning stage, any unflagged change restarts at stage 1); `reply` is an optional note (DB 076 draft); 422 resubmit_no_real_change when nothing really changed.
 - POST /v1/inspections/:id/reopen {expectedRevision, reason}: separate privilege, only from approved, new revision, 403 reopen_not_permitted, 409 inspection_not_approved.
 - Evidence intent also accepts originalSha256 (hash of the original before compression), supersedes and clientEvidenceId (required). Schedules: frequency daily|weekly|monthly|yearly, interval 1..52; reason_too_short = 422.
 
