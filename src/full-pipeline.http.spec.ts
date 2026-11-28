@@ -111,6 +111,12 @@ describe('full pipeline (real AppModule, mocked network)', () => {
       const r = await post('/v1/inspections/sync', { tenantId: T, ops: [{ clientOpId: V, op: 'answers', inspectionId: S, payload: { expectedRevision: 1, answers: [{ questionId: 'q1', value: 'x'.repeat(950_000) }] } }] });
       expect(r.status).toBe(413); expect(r.body).toMatchObject({ code: 'payload_too_large' }); expect(restCalls()).toHaveLength(0);
     });
+    it('sync: submit with payload.reply reaches the RPC op over real HTTP', async () => {
+      const r = await post('/v1/inspections/sync', { tenantId: T, ops: [{ clientOpId: V, op: 'submit', inspectionId: S, payload: { expectedRevision: 2, reply: 'Nothing changed, see the earlier note.', stray: 1 } }] });
+      expect(r.status).not.toBe(400);
+      const sent = JSON.stringify(restCalls());
+      expect(sent).toContain('Nothing changed, see the earlier note.'); expect(sent).not.toContain('stray');
+    });
     it('sync: a huge stray key that the allow-list drops does NOT count toward the size limit and is never sent', async () => {
       const r = await post('/v1/inspections/sync', { tenantId: T, ops: [op({ blob: 'x'.repeat(950_000) })] });
       expect(r.status).not.toBe(413);

@@ -66,6 +66,11 @@ describe('InspectionSyncService', () => {
       const o = toDbOp(T, { ...base, op: 'submit', payload: { expectedRevision: 4, confirmHiddenQuestionIds: 'bad', answers: [], title: 'x' } } as never);
       expect(o).toEqual({ expectedRevision: 4, confirmHiddenQuestionIds: 'bad', clientOpId: A, op: 'submit', tenantId: T, inspectionId: B });
     });
+    it('submit keeps payload.reply (the written reply on an unchanged resubmit, DB 062); a non-string passes through for the DB to refuse', () => {
+      expect(toDbOp(T, { ...base, op: 'submit', payload: { expectedRevision: 4, reply: 'Nothing changed, see the earlier note.', stray: 1 } } as never))
+        .toEqual({ expectedRevision: 4, reply: 'Nothing changed, see the earlier note.', clientOpId: A, op: 'submit', tenantId: T, inspectionId: B });
+      expect(toDbOp(T, { ...base, op: 'submit', payload: { expectedRevision: 4, reply: 5 } } as never).reply).toBe(5);
+    });
     it('attach_evidence sends only the envelope; unknown op sends only the envelope', () => {
       expect(toDbOp(T, { ...base, op: 'attach_evidence', payload: { evidenceId: F } } as never)).toEqual({ clientOpId: A, op: 'attach_evidence', tenantId: T, inspectionId: B });
     });

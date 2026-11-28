@@ -27,7 +27,7 @@ const OP_KEYS: Record<string, readonly string[]> = {
   start: ['siteId', 'templateId', 'title'],
   answers: ['expectedRevision', 'answers'],
   findings: ['expectedRevision', 'findings', 'removeFindingIds', 'confirmHiddenQuestionIds'],
-  submit: ['expectedRevision', 'confirmHiddenQuestionIds'],
+  submit: ['expectedRevision', 'confirmHiddenQuestionIds', 'reply'],
   attach_evidence: [], // the DB refuses this op (op_not_supported); only the envelope is sent
 };
 const ANSWER_KEYS = ['questionId', 'value'] as const;
