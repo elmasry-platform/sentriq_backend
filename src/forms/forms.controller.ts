@@ -2,7 +2,7 @@ import { BoundedIntPipe } from '../common/bounded-int.pipe';
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { AuthenticatedRequest, SupabaseAuthGuard } from '../identity/supabase-auth.guard';
 import { FormsService } from './forms.service';
-import { ApproveFormDto, CloneFormDto, CreateFormDto, ReturnFormDto, SaveFormDto, StatusFormDto, SubmitFormDto, ValidateFormDto } from './dto';
+import { ApproveFormDto, CloneFormDto, CreateFormDto, ReturnFormDto, SaveFormDto, StatusFormDto, SubmitFormDto, ValidateFormDto, ListFormsQuery } from './dto';
 
 const tok = (r: AuthenticatedRequest) => r.accessToken as string;
 
@@ -11,7 +11,7 @@ const tok = (r: AuthenticatedRequest) => r.accessToken as string;
 export class FormsController {
   constructor(private readonly forms: FormsService) {}
 
-  @Get() list(@Req() r: AuthenticatedRequest, @Query('tenantId', ParseUUIDPipe) t: string) { return this.forms.list(tok(r), t); }
+  @Get() list(@Req() r: AuthenticatedRequest, @Query() q: ListFormsQuery) { return this.forms.list(tok(r), q); }
   @Post('validate') @HttpCode(200) validate(@Req() r: AuthenticatedRequest, @Body() d: ValidateFormDto) { return this.forms.validate(tok(r), d); }
   @Post() async create(@Req() r: AuthenticatedRequest, @Body() d: CreateFormDto) { return { id: await this.forms.create(tok(r), d) }; }
   @Get(':id') get(@Req() r: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string) { return this.forms.get(tok(r), id); }

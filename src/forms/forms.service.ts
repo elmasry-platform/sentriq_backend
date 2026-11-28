@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PostgrestService } from '../supabase/postgrest.service';
 import { mapFormError } from './form-errors';
-import { ApproveFormDto, CloneFormDto, CreateFormDto, ReturnFormDto, SaveFormDto, StatusFormDto, SubmitFormDto, ValidateFormDto } from './dto';
+import { ApproveFormDto, CloneFormDto, CreateFormDto, ReturnFormDto, SaveFormDto, StatusFormDto, SubmitFormDto, ValidateFormDto, ListFormsQuery } from './dto';
 
 const DEFAULT_LANGS = ['en', 'ar'];
 
@@ -14,8 +14,8 @@ export class FormsService {
     try { return await p; } catch (e) { throw mapFormError(e); }
   }
 
-  list(token: string, tenantId: string) {
-    return this.run(this.pg.select('v_forms', { select: '*', workspaceId: `eq.${tenantId}`, order: 'updatedAt.desc', limit: '200' }, token));
+  list(token: string, q: ListFormsQuery) {
+    return this.run(this.pg.select('v_forms', { select: '*', workspaceId: `eq.${q.tenantId}`, order: 'updatedAt.desc,id.desc', limit: String(q.limit ?? 200), offset: String(q.offset ?? 0) }, token));
   }
   async get(token: string, id: string) {
     const rows = await this.run(this.pg.select<unknown[]>('v_forms', { select: '*', id: `eq.${id}`, limit: '1' }, token));

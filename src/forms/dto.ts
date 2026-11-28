@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
+import { IsArray, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
 
 export class FormBodyDto {
   @IsObject() title!: Record<string, string>;
@@ -38,4 +38,11 @@ export class ValidateFormDto {
   @IsObject() title!: Record<string, string>;
   @IsOptional() @IsArray() @IsString({ each: true }) languages?: string[];
   @IsObject() definition!: Record<string, unknown>;
+}
+
+/** GET /v1/forms: same paging style as the other lists. Default and maximum 200 (the old fixed limit); over the maximum is 400, not clamped. */
+export class ListFormsQuery {
+  @IsUUID() tenantId!: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100000) offset?: number;
 }

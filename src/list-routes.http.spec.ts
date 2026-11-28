@@ -33,6 +33,7 @@ describe('list routes: pagination and filters at HTTP level (mocked DB)', () => 
   type L = { name: string; path: string; table: string; defLimit: string; maxLimit: number; filters: Array<[string, string, string, string]> };
   // filters: [query param, value, DB column, expected DB filter]
   const LISTS: L[] = [
+    { name: 'GET /v1/forms', path: '/v1/forms', table: 'v_forms', defLimit: '200', maxLimit: 200, filters: [] },
     { name: 'GET /v1/inspections', path: '/v1/inspections', table: 'v_inspections', defLimit: '50', maxLimit: 200,
       filters: [['siteId', S, 'siteId', `eq.${S}`], ['status', 'submitted,in_review', 'status', 'in.(submitted,in_review)'], ['mine', 'true', 'inspectorId', `eq.${USER}`]] },
     { name: 'GET /v1/inspections/review-queue', path: '/v1/inspections/review-queue', table: 'v_review_queue', defLimit: '50', maxLimit: 200,
@@ -65,7 +66,8 @@ describe('list routes: pagination and filters at HTTP level (mocked DB)', () => 
       for (const p of [l.path, `${l.path}?tenantId=nope`, `${l.path}?tenantId=${T}&workspaceId=${S}`, `${l.path}?tenantId=${T}&userId=${S}`]) expect((await get(p)).status).toBe(400);
       expect(select).not.toHaveBeenCalled();
     });
-    it.each(l.filters)('filter %s=%s becomes %s %s in the DB query', async (param, value, col, expected) => {
+    (l.filters.length ? it.each(l.filters) : it.each([['-', '-', '-', '-']]))('filter %s=%s becomes %s %s in the DB query', async (param, value, col, expected) => {
+      if (param === '-') return;
       expect((await get(`${l.path}?tenantId=${T}&${param}=${value}`)).status).toBe(200);
       expect(sent()[col]).toBe(expected);
     });
@@ -100,12 +102,9 @@ describe('list routes: pagination and filters at HTTP level (mocked DB)', () => 
   it('schedules: status outside active/cancelled is 400', async () => {
     expect((await get(`/v1/schedules?tenantId=${T}&status=paused`)).status).toBe(400);
   });
-  it('KNOWN LIMIT: forms list has a fixed limit of 200 and NO paging: limit/offset are silently ignored (200), so form 201 and later cannot be reached', async () => {
-    expect((await get(`/v1/forms?tenantId=${T}`)).status).toBe(200);
-    expect(sent().limit).toBe('200');
-    select.mockClear();
-    expect((await get(`/v1/forms?tenantId=${T}&limit=10&offset=5`)).status).toBe(200);
-    expect(sent().limit).toBe('200'); expect(sent().offset).toBeUndefined();
+  it('forms: newest first with a stable tiebreak; limit and offset reach the DB', async () => {
+    await get(`/v1/forms?tenantId=${T}&limit=10&offset=20`);
+    expect(sent()).toMatchObject({ order: 'updatedAt.desc,id.desc', limit: '10', offset: '20' });
   });
   it('KNOWN LIMIT: per-inspection reads (reviews, history, findings) and form versions send NO limit to the DB (bounded only by the DB row count for one record)', async () => {
     for (const p of [`/v1/inspections/${T}/reviews`, `/v1/inspections/${T}/history`, `/v1/inspections/${T}/findings`, `/v1/forms/${T}/versions`]) {
