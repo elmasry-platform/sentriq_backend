@@ -1,7 +1,7 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsObject, IsOptional, IsUUID, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsISO8601, IsObject, IsOptional, IsUUID, ValidateNested } from 'class-validator';
 
-export const SYNC_OP_TYPES = ['start', 'answers', 'attach_evidence', 'submit'] as const;
+export const SYNC_OP_TYPES = ['start', 'answers', 'attach_evidence', 'findings', 'submit'] as const;
 export const MAX_SYNC_OPS = 100;
 
 export class SyncOpDto {
@@ -12,6 +12,8 @@ export class SyncOpDto {
   @IsUUID() inspectionId!: string;
   @IsObject() payload!: Record<string, unknown>;
   @IsOptional() @IsObject() clientMeta?: Record<string, unknown>;
+  /** Device clock (ISO 8601) when the op was sent. Forwarded as is; the DB strips it before computing the payload hash, so a retry with a new value is still the same op. */
+  @IsOptional() @IsISO8601({ strict: true }) deviceNowAtSend?: string;
 }
 export class SyncBatchDto {
   @IsUUID() tenantId!: string;

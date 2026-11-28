@@ -39,7 +39,8 @@ All routes: `Authorization: Bearer <user JWT>`. The backend forwards the JWT; Po
 | Anything unexpected | 502 database_error (no internals) |
 
 ## Offline sync (M03): POST /v1/inspections/sync
-Body `{tenantId, ops[1..100]}`; op = `{clientOpId, type: start|answers|attach_evidence|submit, inspectionId, payload, clientMeta?}`; ids are client-generated UUIDs, stable across retries.
+Body `{tenantId, ops[1..100]}`; op = `{clientOpId, type: start|answers|attach_evidence|findings|submit, inspectionId, payload, clientMeta?, deviceNowAtSend?}`; ids are client-generated UUIDs, stable across retries.
+`deviceNowAtSend` is an optional ISO 8601 device clock time per op. It is forwarded as is; the DB removes it before computing the payload hash, so a retry with a new value stays the same op (duplicate). Needs DB 067 (findings op); until then do not send findings ops.
 Response 200 `{results:[{clientOpId, status: applied|duplicate|rejected, reason?, details?}]}`, one per op, same order.
 - Same clientOpId + same payload: `duplicate` with the stored outcome. Same id + different payload: `rejected payload_mismatch`, nothing overwritten.
 - Reasons: payload_mismatch, assignment_revoked, inspection_already_submitted, template_version_retired_or_missing, site_access_lost, validation_failed, evidence_missing, server_conflict. A missing result is returned as rejected `server_no_result`, never as applied.
