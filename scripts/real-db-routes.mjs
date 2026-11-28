@@ -5,11 +5,12 @@
 // It has no database access, never writes auth tables, never deletes, and refuses any case outside the chosen --step.
 import fs from 'node:fs';
 import { execSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 
 const CASES = [
   // step '058' (forms; already on TEST). expect = [status, code|null]. src = where the expectation comes from (Backend source or Jest case), so a FAIL is not just a wrong expectation.
   { step: '058', id: 'forms-list-own', role: 'owner', method: 'GET', path: '/v1/forms?tenantId={CO1}', expect: [200, null], src: 'forms.service.ts list: v_forms select, RLS decides rows' },
-  { step: '058', id: 'forms-list-outsider-empty', role: 'outsider', method: 'GET', path: '/v1/forms?tenantId={CO1}', expect: [200, null], emptyArray: true, src: 'forms.service.ts list has no 403 path; RLS returns no rows (expected [] to be confirmed by this run)' },
+  { step: '058', id: 'forms-list-outsider-empty', role: 'outsider', method: 'GET', path: '/v1/forms?tenantId={CO1}', expect: [200, null], emptyArray: true, src: 'forms.service.ts list returns the v_forms rows array as is (no wrapper seen in src); no 403 path; RLS filters. CONFIRM on the real run, not a pass until the shape is seen' },
   { step: '058', id: 'forms-get-other-company', role: 'co2user', method: 'GET', path: '/v1/forms/{FORM_CO1}', expect: [404, 'form_not_found'], src: 'forms.service.ts get -> form-errors.ts:32 NotFoundException(form_not_found)' },
   { step: '058', id: 'forms-no-token', role: null, method: 'GET', path: '/v1/forms?tenantId={CO1}', expect: [401, null], message: 'bearer_token_required', src: 'full-pipeline.http.spec.ts:60 (401, message bearer_token_required, body.code undefined)' },
   { step: '058', id: 'forms-status-archived-api-refusal', role: 'owner', method: 'POST', path: '/v1/forms/{FORM_CO1}/status', body: { expectedRevision: 1, status: 'archived', reason: 'rt test' }, expect: [400, null], src: 'forms/dto.ts IsIn([retired, draft]); needs a real FORM_CO1 (a created row, needs approval)' },
@@ -26,10 +27,16 @@ const base = new URL(process.env.BASE_URL ?? 'http://invalid');
 if (!['127.0.0.1', 'localhost'].includes(base.hostname) || base.protocol !== 'http:') { console.error('refused: BASE_URL must be http://127.0.0.1 or http://localhost (a local Backend)'); process.exit(2); }
 const mb = arg('--migrations-before'), ma = arg('--migrations-after');   // outputs of the approved read-only SQL wrapper, taken by a separate step before and after
 if (!mb || !ma || !fs.existsSync(mb) || !fs.existsSync(ma)) { console.error('refused: need --migrations-before FILE and --migrations-after FILE (read-only wrapper output)'); process.exit(2); }
-const fileInfo = (f) => ({ file: f, sha256: execSync(`sha256sum ${JSON.stringify(f)}`).toString().slice(0, 64), lines: fs.readFileSync(f, 'utf8').split('\n').length });
+const fileInfo = (f) => ({ file: f, sha256: createHash('sha256').update(fs.readFileSync(f)).digest('hex'), lines: fs.readFileSync(f, 'utf8').split('\n').length });
 const head = execSync('git rev-parse HEAD').toString().trim(); const tree = execSync('git rev-parse HEAD^{tree}').toString().trim();
 const sub = (s) => s.replace('{CO1}', process.env.CO1 ?? '').replace('{FORM_CO1}', process.env.FORM_CO1 ?? '');
 const results = [];
+const missing = [...new Set(chosen.filter((c) => c.role).map((c) => c.role))].filter((r) => !process.env['JWT_FILE_' + r.toUpperCase()] || !fs.existsSync(process.env['JWT_FILE_' + r.toUpperCase()]));
+if (missing.length) {
+  for (const r of missing) console.error(`refused: JWT file for role ${r} missing`);
+  fs.writeFileSync('results.json', JSON.stringify({ head, tree, step, migrationsBefore: fileInfo(mb), migrationsAfter: fileInfo(ma), refused: `JWT file missing for: ${missing.join(', ')}`, results: [] }, null, 1));
+  process.exit(2);
+}
 for (const c of chosen) {
   const headers = { 'content-type': 'application/json' };
   if (c.role) headers.authorization = 'Bearer ' + fs.readFileSync(process.env['JWT_FILE_' + c.role.toUpperCase()], 'utf8').trim();
