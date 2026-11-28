@@ -3,9 +3,9 @@ export const EVIDENCE_POLICY = {
   maxImageBytes: 10 * 1024 * 1024,
   maxFileBytes: 25 * 1024 * 1024,
   maxPerSubmissionBytes: 100 * 1024 * 1024,
-  maxFilesPerSubmission: undefined as number | undefined, // UNDECIDED
+  maxFilesPerSubmission: 20, // temporary limit, same as the DB and the UI
   signedLinkTtlSeconds: 10 * 60,
-  imageTypes: ['image/jpeg', 'image/png', 'image/heic'],
+  imageTypes: ['image/jpeg', 'image/png'],
   fileTypes: ['application/pdf'],
   allowVideo: false,
   downloadRequiresScanStatus: 'clean',

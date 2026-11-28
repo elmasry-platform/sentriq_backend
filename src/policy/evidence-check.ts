@@ -18,18 +18,18 @@ export function canDownload(scanStatus: string): boolean { return scanStatus ===
 
 /**
  * Declared-data checks only. The Backend never receives file bytes (the client uploads to Storage), so NOTHING here proves a file really is a JPEG, PNG,
- * HEIC or PDF. Real content proof is the DB scan path (scan_detected_mime, evidence_content_mismatch at confirm), which needs a scanner that does not exist yet.
- * Allowed extensions jpg, jpeg, png, heic, pdf (no .heif name); the mime must match the extension EXACTLY. image/heif is refused outright: a .heic name or a client-declared
- * mime is not proof of content, and no content check exists yet (owner, Telegram 32580880, relayed by the parent). Note: the DB 068 draft still maps heif to heic; that is DE's file.
+ * or PDF. Real content proof is the DB scan path (scan_detected_mime, evidence_content_mismatch at confirm), which needs a scanner that does not exist yet.
+ * Allowed extensions jpg, jpeg, png, pdf; the mime must match the extension EXACTLY. HEIC is closed completely: .heic and .heif names and image/heic and image/heif are all refused,
+ * whatever the name or declared mime. A name or a declared mime is not proof of content for any type.
  */
-const EXT_MIME: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', heic: 'image/heic', pdf: 'application/pdf' };
+const EXT_MIME: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', pdf: 'application/pdf' };
 
 export function evidenceExtension(fileName: string): string | null {
   const parts = fileName.trim().split('.');
   if (parts.length < 2 || parts[0] === '') return null;
   return parts[parts.length - 1].toLowerCase();
 }
-/** Lower-case and drop parameters (";..."). No other rewriting: image/heif is NOT turned into image/heic. */
+/** Lower-case and drop parameters (";..."). No other rewriting. */
 export function normaliseEvidenceMime(_fileName: string, mimeType: string): string {
   return mimeType.split(';')[0].trim().toLowerCase();
 }

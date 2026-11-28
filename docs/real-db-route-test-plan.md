@@ -50,7 +50,7 @@ Which migration owns each function is taken from DE's names file (names_all-dc85
 | 25 | POST /v1/inspections/:id/reassign | inspection_reassign | 062 | reviewer swap |
 | 26 | POST /v1/inspections/:id/resubmit | inspection_resubmit | 062 | a flagged change resumes at the returning stage; any unflagged change restarts at stage 1; no real change = 422 resubmit_no_real_change; history kept |
 | 27 | POST /v1/inspections/:id/reopen | reopen function (DB not on TEST) | not scheduled | not testable until DE confirms a function and step |
-| 28 | POST /v1/evidence/intents | evidence_create_intent | 064/067 (verify) | allowed types jpeg/png/heic/pdf; webp and video refused; size limits |
+| 28 | POST /v1/evidence/intents | evidence_create_intent | 064/067 (verify) | allowed types jpeg/png/pdf; heic, heif, webp and video refused; size limits |
 | 29 | POST /v1/evidence/:id/confirm | evidence_confirm | 067 | confirm after upload; scan state |
 | 30 | POST /v1/evidence/:id/discard | evidence_discard | 067 | 204; not after submit |
 | 31 | GET /v1/evidence/:id/download | evidence_get_download | 067 | clean file ok; unscanned refused 409; locked form 423 |
