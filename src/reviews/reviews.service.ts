@@ -29,7 +29,7 @@ export class ReviewsService {
       // DB 076 draft (DE decision, final hash pending): evidence ids in a photo/file answer. Same company and inspection, not superseded or rejected / the same id in two questions. HTTP 422 is the Backend's choice.
       if (m === 'evidence_ref_invalid' || m === 'evidence_ref_duplicate') return new UnprocessableEntityException({ code: m });
       if (m === 'no_independent_reviewer') return new ConflictException({ code: m });
-      // DB 076 draft: resubmit_no_real_change REPLACES reply_required_when_unchanged (076 no longer raises the old one; the old mapping stays for a DB without 076). The DB detail with the unchanged flagged ids is not carried by the Backend error type, so it is not in the body.
+      // DB 076 draft: resubmit_no_real_change REPLACES reply_required_when_unchanged (076 no longer raises the old one; the old mapping stays only for a DB without 076, and the docs no longer list it). The DB detail with the unchanged flagged ids is not carried by the Backend error type, so it is not in the body.
       if (m === 'resubmit_no_real_change') return new UnprocessableEntityException({ code: m });
       if (m === 'reply_required_when_unchanged') return new UnprocessableEntityException({ code: m });
       if (e.code === '42501' || e.status === 401 || e.status === 403) return new ForbiddenException({ code: 'forbidden' });

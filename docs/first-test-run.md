@@ -60,7 +60,7 @@ All through POST /v1/inspections/sync, HTTP 200 every time: read results[].statu
 | POST /:id/review {expectedRevision, decision:'return', reason, flaggedQuestionIds} | 200 | 422 flag_unknown_question or flags_only_on_return: body wrong; 409 inspection_not_reviewable: wrong status |
 | same by the inspector who submitted | 403 self_review_not_allowed | 200 = self review allowed, stop |
 | stale expectedRevision | 409 inspection_revision_conflict | 200 = lost-update protection broken |
-| POST /:id/resubmit with no change and no reply | 422 reply_required_when_unchanged | 200 = hybrid return rule not enforced |
+| POST /:id/resubmit with no change (DB 076 draft; the reply is an optional note) | 422 resubmit_no_real_change | 200 = hybrid return rule not enforced |
 | resubmit with a reply | 200 | 409 inspection_not_returned: not in returned |
 | POST /:id/review decision:'approve' (reviewer) | 200, status approved | |
 | reassign by a manager | 200 {inspectionId, inspectorMembershipId, revision} | 404 for a manager: view or role problem |
@@ -103,8 +103,8 @@ All through POST /v1/inspections/sync, HTTP 200 every time: read results[].statu
 Write down every status you saw against this table. Anything different goes to the parent with the route, status, code and (for 502) the DB name from the DB log, never the token. Close the local Backend. Nothing from this run is a deploy or a production claim.
 
 | (needs DB 072 on TEST, Reviewer-YES draft, NOT approved) sync `answers`/`submit` on a RETURNED inspection | applied (067 alone: refused inspection_returned; that result means 072 is missing) | |
-| (072) sync `submit` with payload.reply of 10 or more characters on a returned inspection with no changed answer | applied; the reply is stored with the resubmitted review row | rejected reply_required_when_unchanged = reply not read, stop and report |
-| (072) same with a reply shorter than 10 characters (or none) | rejected with reason `reply_required_when_unchanged` (the DB puts the error name in `reason`, and an errors array) in the per-op result, HTTP 200 | applied = rule broken, stop |
+| (072) sync `submit` with payload.reply of 10 or more characters on a returned inspection with no changed answer | applied; the reply is stored with the resubmitted review row | rejected resubmit_no_real_change = stop and report |
+| (072) same with a reply shorter than 10 characters (or none) | (DB 076 draft) a reply is only an optional note: with no changed answer it is rejected with reason `resubmit_no_real_change` (the DB puts the error name in `reason`) in the per-op result, HTTP 200 | applied = rule broken, stop |
 | sync `submit` with reply not text, or over 2000 characters | 400 reply_invalid before any DB call (Backend rule) | |
 
 **DB 073 (draft, NOT approved, not on TEST).** When the sync log cap (5000 rows per user, tenant and hour by default) is reached, the DB fails the whole sync call (SY001 sync_log_cap_reached). The Backend answers 429 `sync_log_cap_reached` with `Retry-After: 60`, nothing else is stored for that call. Expected only with 073 applied; the app waits and resends the same batch. An unknown DB error from sync stays 502 `database_error` (the app backs off, see the sync queue table). Not testable on TEST without writing thousands of log rows: do not try.

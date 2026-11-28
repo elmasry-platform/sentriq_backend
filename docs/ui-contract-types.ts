@@ -66,7 +66,7 @@ export interface SyncResponse { results: SyncResult[] } // HTTP 200, one result 
 
 // ---- Reviews (POST /v1/inspections/:id/review and /resubmit). DB 062 NOT on TEST yet.
 export interface ReviewDecisionRequest { expectedRevision: number; decision: 'approve' | 'return'; reason?: string /* min 5 chars; required for return */; flaggedQuestionIds?: string[] /* max 300, only with return */ }
-export interface ResubmitRequest { expectedRevision: number; reply?: string /* max 2000; the DB requires one when no answer changed: 422 reply_required_when_unchanged */ }
+export interface ResubmitRequest { expectedRevision: number; reply?: string /* max 2000; an optional note (DB 076 draft); nothing changed = 422 resubmit_no_real_change */ }
 // Errors: 409 inspection_revision_conflict, 409 inspection_not_returned, 409 inspection_not_reviewable, 404 inspection_not_found, 403 self_review_not_allowed.
 // Responses: the DB's JSON (unverified until 062 is on TEST).
 
