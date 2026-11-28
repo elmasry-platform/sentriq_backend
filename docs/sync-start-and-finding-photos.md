@@ -38,5 +38,11 @@ A finding on a question hidden by a rule is rejected `validation_failed` with er
 - Until 068 exists the UI sends labels only, keeps blobs and upload status on the device, and must not show a photo as "uploaded" on the strength of a photoRef.
 - The backend DTO also refuses a label outside 1 to 200 characters (400) before it reaches the DB.
 
+## Limits clients meet (Backend limits are the ones that apply)
+- Per request: at most 100 ops and, per findings op, at most 100 findings and 100 removals (Backend). The DB allows 200 of each, so the Backend limit is hit first; send smaller batches.
+- Size: the JSON body limit is 1 MB. The Backend also refuses, BEFORE any database call, a request whose ops text (after the tenantId is added to every op) is over 900 KB: HTTP 413 `payload_too_large`. The DB has its own limit of 1,048,576 bytes and answers the same name; that is also mapped to 413. The client fixes it by sending fewer ops per request.
+- Other 22023 answers from the DB (`ops_not_an_array`, `too_many_ops`) mean a Backend bug: logged on the server, 502 `database_error` for the client.
+- Errors: 409 `inspection_revision_conflict` (whole request), 503 `busy_retry` with Retry-After 1 (retry once after a second), per-op rejections inside a 200.
+
 ## Not in this doc
 reopen, schedules and evidence routes (spec only), the reply and return-rule fields (come with DB 062 api.inspection_resubmit(uuid,integer,text)).

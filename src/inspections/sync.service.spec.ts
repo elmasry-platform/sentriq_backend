@@ -1,4 +1,4 @@
-import { BadGatewayException, BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { PayloadTooLargeException, BadGatewayException, BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { InspectionSyncService, toDbOp } from './sync.service';
 import { BusyException, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 
@@ -79,6 +79,20 @@ describe('InspectionSyncService', () => {
     });
     it('55P03 (lock timeout) is 503 busy_retry (BusyException)', async () => {
       await expect(fail(new PostgrestError(503, '55P03', 'canceling statement due to lock timeout'))).rejects.toBeInstanceOf(BusyException);
+    });
+    it('22023 with the exact message payload_too_large is 413 payload_too_large; ops_not_an_array and too_many_ops stay 502 (our bugs, logged)', async () => {
+      const big = await fail(new PostgrestError(400, '22023', 'payload_too_large')).catch((x) => x);
+      expect(big).toBeInstanceOf(PayloadTooLargeException);
+      expect(big.getResponse()).toMatchObject({ code: 'payload_too_large' });
+      for (const m of ['ops_not_an_array', 'too_many_ops']) expect(await fail(new PostgrestError(400, '22023', m)).catch((x) => x)).toBeInstanceOf(BadGatewayException);
+    });
+    it('a request whose p_ops text is over 900 KB gets 413 BEFORE any rpc call; just under goes through', async () => {
+      const rpc = jest.fn().mockResolvedValue({ results: [] });
+      const withAnswers = (n: number) => ({ clientOpId: A, type: 'answers' as const, inspectionId: T, answers: [{ questionId: 'q', value: 'x'.repeat(n) }] });
+      await expect(svc(rpc).sync('t', { tenantId: T, ops: [withAnswers(950_000)] })).rejects.toBeInstanceOf(PayloadTooLargeException);
+      expect(rpc).not.toHaveBeenCalled();
+      await svc(rpc).sync('t', { tenantId: T, ops: [withAnswers(800_000)] });
+      expect(rpc).toHaveBeenCalledTimes(1);
     });
     it('22023 (DB rule error) is NOT turned into a conflict or busy: today it is a generic 502 database_error with no DB text leaked', async () => {
       const e = await fail(new PostgrestError(400, '22023', 'secret internal detail')).catch((x) => x);

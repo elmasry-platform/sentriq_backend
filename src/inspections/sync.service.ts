@@ -1,6 +1,9 @@
-import { BadGatewayException, BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadGatewayException, PayloadTooLargeException, BadRequestException, ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { PostgrestError, PostgrestService, BusyException, isLockTimeout } from '../supabase/postgrest.service';
 import { SyncBatchDto, SyncOpDto } from './dto';
+
+/** The DB refuses p_ops text above 1,048,576 bytes (after the tenantId is added to each op). We stop at 900 KB, before any DB call: the client can fix it by sending fewer ops. */
+export const SYNC_MAX_BYTES = 900_000;
 
 export type SyncStatus = 'applied' | 'duplicate' | 'rejected';
 export interface SyncResult { clientOpId: string; status: SyncStatus; reason?: string; details?: unknown }
@@ -31,15 +34,23 @@ export function toDbOp(batchTenantId: string, o: SyncOpDto): Record<string, unkn
 /** Forwards the batch to api.inspection_sync (DB-owned, idempotent). The backend never decides outcomes itself. */
 @Injectable()
 export class InspectionSyncService {
+  private readonly log = new Logger(InspectionSyncService.name);
   constructor(private readonly pg: PostgrestService) {}
 
   async sync(token: string, dto: SyncBatchDto): Promise<{ results: SyncResult[] }> {
     const ids = new Set(dto.ops.map((o) => o.clientOpId));
+    const pOps = dto.ops.map((o) => toDbOp(dto.tenantId, o));
+    if (Buffer.byteLength(JSON.stringify(pOps), 'utf8') > SYNC_MAX_BYTES) throw new PayloadTooLargeException({ code: 'payload_too_large' });
     let raw: unknown;
     try {
-      raw = await this.pg.rpc('inspection_sync', { p_ops: dto.ops.map((o) => toDbOp(dto.tenantId, o)) }, token);
+      raw = await this.pg.rpc('inspection_sync', { p_ops: pOps }, token);
     } catch (e) {
       if (isLockTimeout(e)) throw new BusyException();
+      // The DB's own size refusal (22023, message payload_too_large) is the client's to fix: 413. Other 22023 (ops_not_an_array, too_many_ops) are OUR bugs: log, 502.
+      if (e instanceof PostgrestError && e.code === '22023') {
+        if (e.message === 'payload_too_large') throw new PayloadTooLargeException({ code: 'payload_too_large' });
+        this.log.error(`inspection_sync 22023 ${e.message}`);
+      }
       if (e instanceof PostgrestError && (e.code === 'P0409' || e.message === 'inspection_review_stale')) {
         throw new ConflictException({ code: 'inspection_revision_conflict' });
       }
