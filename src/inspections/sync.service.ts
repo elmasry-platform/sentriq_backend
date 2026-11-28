@@ -101,8 +101,11 @@ export class InspectionSyncService {
     // Every submitted op must get exactly one answer, in request order; anything missing is reported rejected, never assumed applied.
     const byId = new Map(rows.filter((r) => ids.has(r.clientOpId)).map((r) => [r.clientOpId, r]));
     return {
-      results: dto.ops.map((o) => {
-        const r = byId.get(o.clientOpId);
+      results: dto.ops.map((o, idx) => {
+        // The DB answers an op with a malformed uuid WITHOUT clientOpId. The Backend refuses bad uuids first (400), so this should not happen; if it does,
+        // a row without clientOpId at the same position (same count of rows as ops) is taken as this op's answer and gets its clientOpId.
+        const byPos = rows.length === dto.ops.length && rows[idx] && !rows[idx].clientOpId ? { ...rows[idx], clientOpId: o.clientOpId } : undefined;
+        const r = byId.get(o.clientOpId) ?? byPos;
         if (!r) return { clientOpId: o.clientOpId, status: 'rejected' as const, reason: 'server_no_result' };
         if (r.status === 'rejected' && r.reason && !REASONS.has(r.reason) && !SAFE_REASON.test(r.reason)) return { ...r, reason: 'server_conflict' };
         return r;

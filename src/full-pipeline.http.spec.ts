@@ -302,7 +302,7 @@ describe('full pipeline (real AppModule, mocked network)', () => {
       const ok = { clientOpId: V, op: 'answers', inspectionId: S, payload: {} };
       const bodies: Array<[string, unknown]> = [
         ['0 ops', { tenantId: T, ops: [] }], ['101 ops', { tenantId: T, ops: Array.from({ length: 101 }, () => ok) }], ['no ops', { tenantId: T }], ['bad kind', { tenantId: T, ops: [{ ...ok, op: 'delete' }] }],
-        ['bad time', { tenantId: T, ops: [{ ...ok, deviceNowAtSend: '2026-11-28 06:00' }] }], ['bad op id', { tenantId: T, ops: [{ ...ok, clientOpId: 'nope' }] }], ['bad tenant', { tenantId: 'x', ops: [ok] }],
+        ['bad time', { tenantId: T, ops: [{ ...ok, deviceNowAtSend: '2026-11-28 06:00' }] }], ['bad inspection id', { tenantId: T, ops: [{ ...ok, inspectionId: 'nope' }] }], ['bad op id', { tenantId: T, ops: [{ ...ok, clientOpId: 'nope' }] }], ['bad tenant', { tenantId: 'x', ops: [ok] }],
         ['payload not object', { tenantId: T, ops: [{ ...ok, payload: 'x' }] }],
       ];
       for (const [n, b] of bodies) expect({ n, s: (await post('/v1/inspections/sync', b)).status }).toEqual({ n, s: 400 });

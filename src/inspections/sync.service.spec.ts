@@ -52,6 +52,15 @@ describe('InspectionSyncService', () => {
     const out = await new InspectionSyncService(pg).sync('tok', { tenantId: T, ops: [{ clientOpId: A, op: 'submit', inspectionId: B, payload: { expectedRevision: 3, reply: 'short' } }] } as never);
     expect(out.results[0]).toEqual(rej);
   });
+  it('a DB result WITHOUT clientOpId (malformed uuid in the DB) is matched by position when counts agree; otherwise server_no_result, never applied', async () => {
+    const C = '77777777-7777-4777-8777-777777777777';
+    const ops = [{ clientOpId: A, op: 'start', inspectionId: B, payload: {} }, { clientOpId: C, op: 'start', inspectionId: B, payload: {} }];
+    const run = async (rows: unknown[]) => new InspectionSyncService({ rpc: jest.fn().mockResolvedValue({ results: rows }) } as unknown as PostgrestService).sync('tok', { tenantId: T, ops } as never);
+    const same = await run([{ clientOpId: A, status: 'applied' }, { status: 'rejected', reason: 'validation_failed', errors: [{ code: 'op_malformed' }] }]);
+    expect(same.results).toEqual([{ clientOpId: A, status: 'applied' }, { clientOpId: C, status: 'rejected', reason: 'validation_failed', errors: [{ code: 'op_malformed' }] }]);
+    const fewer = await run([{ status: 'applied' }]);
+    expect(fewer.results).toEqual([{ clientOpId: A, status: 'rejected', reason: 'server_no_result' }, { clientOpId: C, status: 'rejected', reason: 'server_no_result' }]);
+  });
   describe('payload allow-list per op type', () => {
     const F = '55555555-5555-4555-8555-555555555555';
     const S = '66666666-6666-4666-8666-666666666666';
