@@ -104,5 +104,5 @@ Write down every status you saw against this table. Anything different goes to t
 
 | (needs DB 072 on TEST, Reviewer-YES draft, NOT approved) sync `answers`/`submit` on a RETURNED inspection | applied (067 alone: refused inspection_returned; that result means 072 is missing) | |
 | (072) sync `submit` with payload.reply of 10 or more characters on a returned inspection with no changed answer | applied; the reply is stored with the resubmitted review row | rejected reply_required_when_unchanged = reply not read, stop and report |
-| (072) same with a reply shorter than 10 characters (or none) | rejected, validation_failed with reply_required_when_unchanged in errors (HTTP 200 per-op result) | applied = rule broken, stop |
+| (072) same with a reply shorter than 10 characters (or none) | rejected with reason `reply_required_when_unchanged` (the DB puts the error name in `reason`, and an errors array) in the per-op result, HTTP 200 | applied = rule broken, stop |
 | sync `submit` with reply not text, or over 2000 characters | 400 reply_invalid before any DB call (Backend rule) | |

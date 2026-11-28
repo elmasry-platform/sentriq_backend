@@ -46,6 +46,12 @@ describe('InspectionSyncService', () => {
     const o = toDbOp(T, { clientOpId: A, type: 'answers', inspectionId: B, payload: { answers: [{ questionId: 'q1', value: 'x' }], expectedRevision: 3, op: 'evil', tenantId: 'evil', clientOpId: 'evil' }, clientMeta: { a: 1 }, deviceNowAtSend: '2026-11-28T00:00:00Z' } as never);
     expect(o).toEqual({ answers: [{ questionId: 'q1', value: 'x' }], expectedRevision: 3, clientOpId: A, op: 'answers', tenantId: T, inspectionId: B, deviceNowAtSend: '2026-11-28T00:00:00Z' });
   });
+  it('DB 062/072 reject: reason reply_required_when_unchanged (SY001 message becomes the reason) and its errors array pass through untouched', async () => {
+    const rej = { clientOpId: A, inspectionId: B, status: 'rejected', reason: 'reply_required_when_unchanged', errors: [{ code: 'reply_required_when_unchanged' }] };
+    const pg = { rpc: jest.fn().mockResolvedValue({ results: [rej] }) } as unknown as PostgrestService;
+    const out = await new InspectionSyncService(pg).sync('tok', { tenantId: T, ops: [{ clientOpId: A, op: 'submit', inspectionId: B, payload: { expectedRevision: 3, reply: 'short' } }] } as never);
+    expect(out.results[0]).toEqual(rej);
+  });
   describe('payload allow-list per op type', () => {
     const F = '55555555-5555-4555-8555-555555555555';
     const S = '66666666-6666-4666-8666-666666666666';

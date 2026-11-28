@@ -12,7 +12,7 @@ export interface SyncResult { clientOpId: string; status: SyncStatus; reason?: s
 const REASONS = new Set([
   'payload_mismatch', 'assignment_revoked', 'inspection_already_submitted', 'template_version_retired_or_missing',
   'site_access_lost', 'validation_failed', 'evidence_missing', 'server_conflict',
-  'revision_conflict', 'inspection_returned', 'not_permitted', 'previous_op_rejected', 'op_not_supported', 'op_malformed',
+  'revision_conflict', 'inspection_returned', 'not_permitted', 'previous_op_rejected', 'op_not_supported', 'op_malformed', 'reply_required_when_unchanged',
 ]);
 const SAFE_REASON = /^[a-z][a-z0-9_]{2,59}$/;
 
