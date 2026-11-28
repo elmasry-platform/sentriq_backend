@@ -116,6 +116,8 @@ A returned submission resumes at the returning stage only if every changed answe
 - Schedules: one-off ("once") frequency is deliberately out (brief: daily, weekly, monthly, yearly). A one-off inspection is a normal assignment, not a schedule.
 
 ## DEPLOY ORDER (hard rule)
+DEPLOY NOTE (proxy): `trust proxy` is set to 1 in src/hardening.ts, which is correct ONLY when exactly one proxy hop (Vercel) sits in front of the Backend. With more hops (a CDN or another proxy in front) the client IP, and so the per-IP rate limit, is wrong or can be spoofed by a forged X-Forwarded-For; change it to the real hop count first.
+
 Do NOT deploy this backend to any environment until every object in `src/db-contract.ts` marked `pending` exists on that environment's database (M03 inspection_sync = 061, M04 review/resubmit/reopen incl. `p_flagged_question_ids` = 062, M05 evidence = 068, M07 schedules = 065). Applied on TEST today: 057, 058, 059. A contract test fails if the code calls a DB object missing from the manifest. No live backend deploy is approved.
 
 ## Scripts (QA / Reviewer)

@@ -35,7 +35,7 @@ export class IdentityService {
     const key = createHash('sha256').update(token).digest('hex');
     const now = Date.now();
     const hit = this.cache.get(key);
-    if (hit && hit.until > now) return hit.user;
+    if (hit && hit.until > now) return { ...hit.user };
     if (hit) this.cache.delete(key);
     const user = await this.verifyRemote(token);
     const exp = this.expMs(token);
@@ -45,7 +45,7 @@ export class IdentityService {
         for (const [k, v] of this.cache) if (v.until <= now) this.cache.delete(k);
         if (this.cache.size >= IdentityService.CACHE_MAX) this.cache.delete(this.cache.keys().next().value as string);
       }
-      this.cache.set(key, { user, until });
+      this.cache.set(key, { user: { ...user }, until });
     }
     return user;
   }

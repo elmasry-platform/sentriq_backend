@@ -85,4 +85,15 @@ describe('IdentityService auth cache (AUTH_CACHE_TTL_SECONDS; off by default)', 
     await s.verifyAccessToken(t);
     expect(f).toHaveBeenCalledTimes(2);
   });
+  it('returns a COPY of the cached user: changing a returned object never changes later results', async () => {
+    jest.spyOn(globalThis, 'fetch').mockImplementation(mockFetch(200, { id: 'u-1', email: 'a@b.c' }));
+    const s = withTtl(15);
+    const first = await s.verifyAccessToken('tok');
+    first.id = 'attacker'; first.email = 'x@y.z';
+    const second = await s.verifyAccessToken('tok');
+    expect(second).toEqual({ id: 'u-1', email: 'a@b.c' });
+    second.id = 'changed';
+    expect(await s.verifyAccessToken('tok')).toEqual({ id: 'u-1', email: 'a@b.c' });
+    expect(second).not.toBe(await s.verifyAccessToken('tok'));
+  });
 });
