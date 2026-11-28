@@ -34,7 +34,7 @@ Which migration owns each function is taken from DE's names file (names_all-dc85
 | 9 | POST /v1/forms/:id/submit | form_submit_for_approval | 058/060 (verify) | 204; submitter cannot approve |
 | 10 | POST /v1/forms/:id/return | form_return_to_draft | 058 | 204; reason required |
 | 11 | POST /v1/forms/:id/approve | form_approve_publish | 058 | independent approver only; creator, last editor, submitter refused; company with no other reviewer cannot publish |
-| 12 | POST /v1/forms/:id/status | form_set_status | 058/064 | retired needs reason; draft (un-retire) path; archived refused by API (400); retired keeps existing assignments |
+| 12 | POST /v1/forms/:id/status | form_set_status | 058/064 | retired needs reason; published (un-retire, 077 draft) path; draft refused by API (400); archived refused by API (400); retired keeps existing assignments |
 | 13 | POST /v1/forms/:id/clone | form_clone | 058 | new draft, independent |
 | 14 | GET /v1/forms/:id/versions | read | 058 | list in order |
 | 15 | GET /v1/forms/:id/versions/:v | form_version_get | 058 | content equals published |
