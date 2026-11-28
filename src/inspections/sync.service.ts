@@ -51,7 +51,7 @@ export class InspectionSyncService {
         if (e.message === 'payload_too_large') throw new PayloadTooLargeException({ code: 'payload_too_large' });
         this.log.error('inspection_sync code=22023'); // code only: never the DB message
       }
-      if (e instanceof PostgrestError && (e.code === 'P0409' || e.message === 'inspection_review_stale')) {
+      if (e instanceof PostgrestError && (e.code === 'P0409' || e.code === '40001' || e.message === 'inspection_review_stale')) {
         throw new ConflictException({ code: 'inspection_revision_conflict' });
       }
       if (e instanceof PostgrestError && (e.code === '42501' || e.status === 401 || e.status === 403)) {

@@ -19,7 +19,7 @@ export function mapFormError(error: unknown): Error {
     // DB 071 adds a HINT sentence: pass it through as a clear message (code stays stable for the UI).
     return new ForbiddenException(error.hint ? body(m, { message: error.hint }) : body(m));
   }
-  if (m === 'form_publish_requires_approval' || m === 'form_not_permitted') {
+  if (['form_publish_requires_approval', 'form_not_permitted', 'form_approve_not_permitted', 'form_retire_not_permitted'].includes(m)) {
     return new ForbiddenException(body(m));
   }
   if (m === 'form_validation_failed') return new UnprocessableEntityException(body(m));

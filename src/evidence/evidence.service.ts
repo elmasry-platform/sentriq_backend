@@ -8,6 +8,16 @@ import { EvidenceConfirmDto, EvidenceDiscardDto, EvidenceIntentDto } from './dto
 export const EVIDENCE_BUCKET = 'sentriq-hse-evidence';
 
 /** DB (DE, M05/062) owns rows, scan_status, aggregate limit and authz. Expected RPCs: evidence_create_intent, evidence_confirm, evidence_get_download. */
+/** DB 068 evidence error names (all SQLSTATE 22023 unless noted). The DB owns the names; the HTTP status is the Backend's choice and each keeps its own code so the UI can say why.
+ *  422 = the content or request is wrong. 409 = the record's state does not allow it now. 413 = ONE file over its own limit. Per-inspection totals (full, bytes_exceeded) are 422, like submission_too_large. */
+export const EVIDENCE_ERROR_STATUS: Record<string, number> = {
+  evidence_infected: 422, evidence_hash_mismatch: 422, evidence_hash_invalid: 422, evidence_content_mismatch: 422, evidence_detected_mime_invalid: 422, evidence_object_mismatch: 422,
+  evidence_name_invalid: 422, evidence_type_blocked: 422, evidence_type_not_allowed: 422, evidence_size_invalid: 422, evidence_archive_refused: 422, evidence_mime_mismatch: 422,
+  evidence_inspection_full: 422, evidence_inspection_bytes_exceeded: 422,
+  evidence_file_too_large: 413, evidence_photo_too_large: 413,
+  evidence_scan_required: 409, evidence_scan_state_invalid: 409, evidence_pending_expired: 409, evidence_object_missing: 409, evidence_supersede_invalid: 409, evidence_request_id_reused: 409, evidence_not_available: 409,
+};
+
 @Injectable()
 export class EvidenceService {
   constructor(private readonly pg: PostgrestService, private readonly storage: StorageService) {}
@@ -21,6 +31,8 @@ export class EvidenceService {
       if (e.message === 'evidence_target_missing') return new NotFoundException({ code: 'evidence_target_missing' });
       if (e.message === 'evidence_payload_mismatch') return new ConflictException({ code: 'payload_mismatch' });
       if (e.message === 'evidence_submission_too_large') return new UnprocessableEntityException({ code: 'submission_too_large' });
+      const status = EVIDENCE_ERROR_STATUS[e.message];
+      if (status) return new HttpException({ code: e.message }, status);
       if (e.code === '42501' || e.status === 401 || e.status === 403) return new ForbiddenException({ code: 'forbidden' });
     }
     return new BadGatewayException('database_error');
