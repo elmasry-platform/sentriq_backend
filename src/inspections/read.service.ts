@@ -1,4 +1,4 @@
-import { BadGatewayException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadGatewayException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 import { DEFAULT_LIST_LIMIT, ListInspectionsQuery, ReviewQueueQuery } from './read.dto';
 
@@ -24,11 +24,15 @@ export class InspectionReadService {
   private async run<T>(p: Promise<T>): Promise<T> { try { return await p; } catch (e) { throw this.fail(e); } }
 
   /** List WITHOUT answers (they can be large); the detail route returns them. */
-  list(token: string, q: ListInspectionsQuery) {
+  list(token: string, q: ListInspectionsQuery, userId?: string) {
     const query: Record<string, string> = {
       select: LIST_COLUMNS, workspaceId: `eq.${q.tenantId}`, order: 'updatedAt.desc,id.desc', limit: String(q.limit ?? DEFAULT_LIST_LIMIT), offset: String(q.offset ?? 0),
     };
     if (q.siteId) query.siteId = `eq.${q.siteId}`;
+    if (q.mine) {
+      if (!userId) throw new UnauthorizedException({ code: 'unauthorized' });
+      query.inspectorId = `eq.${userId}`;
+    }
     if (q.status?.length) query.status = `in.(${q.status.join(',')})`;
     return this.run(this.pg.select<unknown[]>('v_inspections', query, token));
   }

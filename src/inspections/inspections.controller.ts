@@ -14,7 +14,7 @@ export class InspectionsController {
   @Post('sync') @HttpCode(200)
   syncBatch(@Req() r: AuthenticatedRequest, @Body() d: SyncBatchDto) { return this.sync.sync(tok(r), d); }
 
-  @Get() list(@Req() r: AuthenticatedRequest, @Query() q: ListInspectionsQuery) { return this.read.list(tok(r), q); }
+  @Get() list(@Req() r: AuthenticatedRequest, @Query() q: ListInspectionsQuery) { return this.read.list(tok(r), q, r.authUser?.id); }
   /** Declared before ':id' so the path is not parsed as a uuid. */
   @Get('review-queue') reviewQueue(@Req() r: AuthenticatedRequest, @Query() q: ReviewQueueQuery) { return this.read.reviewQueue(tok(r), q); }
   @Get(':id') get(@Req() r: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string) { return this.read.get(tok(r), id); }

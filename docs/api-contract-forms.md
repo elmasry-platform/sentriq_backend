@@ -169,6 +169,14 @@ Approve template refusal (DB 071, stopgap, Reviewer YES REVIEW 184): form_approv
 - An assigned inspector without hse.findings.manage can create and edit their own open findings through sync, but cannot read findings back: v_findings gives 0 rows. GET /v1/inspections/:id/findings is NOT a list inspectors can rely on (an empty list is normal for them). The app must keep its own findings from the sync result. Only holders of findings.read (and, after DB 070, the review key) get rows.
 - No Backend code change: /:id/findings forwards the caller's token and returns whatever RLS allows.
 
+## UI must know (from the role audit, mocked; see role-audit.md)
+- My Work: send `mine=true` on GET /v1/inspections. Without it the site read key returns every inspection at the site. The filter uses the token's user id; the caller cannot choose another.
+- Sync returns HTTP 200 even when ops are rejected. Read results[].status and reason, never the HTTP code alone.
+- template_version_retired_or_missing is also what an employee with only the create key gets. Do not tell the user "template retired" without checking their keys.
+- A non-manager reassigning an inspection or schedule gets 404 (not found), not 403. The UI cannot tell "not allowed" from "does not exist"; show one neutral message.
+- Employees without findings read or manage see findings as [] and cannot read their own back. Keep findings from the sync result.
+- A manager cannot start an inspection for someone else through sync. Work reaches an inspector by schedule or reassign. Whether that changes is Mohamed's decision.
+
 ## Rate limits and the token cache (local, mocked tests only)
 - Limits: 300 requests per minute per IP and 100 per minute per session (hash of the bearer token). Both must pass. Requests with no token count against the IP only. HTTP 429 when exceeded. Counters live in the memory of ONE server instance (on Vercel each warm function instance counts alone), so this limits bursts and is not a global quota. A real global limit needs shared storage (Mohamed/infra decision).
 - Auth cache: AUTH_CACHE_TTL_SECONDS (0 to 60, default 0 = OFF). When set, a token that Supabase Auth has verified is remembered in memory for that many seconds (never longer than the token's own exp, never a failure, hash key, max 1000 entries). Cost: a signed-out or revoked session still passes for up to that long. Turning it on is Mohamed's decision; no env change is made by the code.

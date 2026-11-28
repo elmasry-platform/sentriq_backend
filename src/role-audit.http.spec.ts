@@ -35,7 +35,7 @@ describe('role audit over HTTP (real controllers, services and pipes; PostgREST 
       controllers: [FormsController, InspectionsController, ReviewsController, EvidenceController, SchedulesController],
       providers: [FormsService, InspectionSyncService, InspectionReadService, ReviewsService, EvidenceService, SchedulesService,
         { provide: PostgrestService, useValue: { rpc, select } }, { provide: StorageService, useValue: {} }],
-    }).overrideGuard(SupabaseAuthGuard).useValue({ canActivate: (c: { switchToHttp: () => { getRequest: () => { accessToken?: string } } }) => { c.switchToHttp().getRequest().accessToken = 'caller-token'; return true; } }).compile();
+    }).overrideGuard(SupabaseAuthGuard).useValue({ canActivate: (c: { switchToHttp: () => { getRequest: () => { accessToken?: string; authUser?: { id: string } } } }) => { c.switchToHttp().const r = c.switchToHttp().getRequest(); r.accessToken = 'caller-token'; r.authUser = { id: U }; return true; } }).compile();
     app = mod.createNestApplication();
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
     await app.init();
@@ -53,6 +53,12 @@ describe('role audit over HTTP (real controllers, services and pipes; PostgREST 
       }
       expect((await http().get(`/v1/inspections/${U}`)).status).toBe(200);
       for (const c of select.mock.calls) expect(c[2]).toBe('caller-token');
+    });
+    it('My Work: mine=true sends inspectorId = the token user, taken from the guard and never from the request', async () => {
+      select.mockResolvedValue([]);
+      expect((await http().get(`/v1/inspections?tenantId=${U}&mine=true`)).status).toBe(200);
+      expect(select.mock.calls[0][1]).toMatchObject({ inspectorId: `eq.${U}` });
+      expect((await http().get(`/v1/inspections?tenantId=${U}&inspectorId=${V}`)).status).toBe(400);
     });
     it('findings: RLS gives this role zero rows, the Backend returns 200 [] (never an error, never a promise of a list)', async () => {
       select.mockResolvedValue([]);

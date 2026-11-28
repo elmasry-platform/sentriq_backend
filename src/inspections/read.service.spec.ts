@@ -21,6 +21,14 @@ describe('inspection read routes (thin views)', () => {
     expect(query.select.split(',')).not.toContain('answers');
     expect(query.select).toContain('revision');
   });
+  it('list: mine filters by the verified user id (inspectorId), refuses without one, mine=false adds nothing', async () => {
+    const select = jest.fn().mockResolvedValue([]);
+    await svc(select).list('tok', q({ mine: true }), 'user-1');
+    expect(select.mock.calls[0][1]).toMatchObject({ inspectorId: 'eq.user-1' });
+    await expect(svc(select).list('tok', q({ mine: true }))).rejects.toMatchObject({ status: 401 });
+    await svc(select).list('tok', q({ mine: false }), 'user-1');
+    expect(select.mock.calls[1][1].inspectorId).toBeUndefined();
+  });
   it('list: status and site filters; a reviewer queue is status=submitted,in_review', async () => {
     const select = jest.fn().mockResolvedValue([]);
     await svc(select).list('t', plainToInstance(ListInspectionsQuery, { tenantId: T, siteId: I, status: 'submitted,in_review', limit: '10', offset: '20' }));

@@ -25,7 +25,12 @@ describe('inspection read routes over HTTP (guard and services mocked: NOTHING h
   it('list: parsed query reaches the service with the caller token; status list is split', async () => {
     const r = await get(`/v1/inspections?tenantId=${T}&status=submitted,in_review&limit=5&offset=10`);
     expect(r.status).toBe(200);
-    expect(read.list).toHaveBeenCalledWith('user-token', expect.objectContaining({ tenantId: T, status: ['submitted', 'in_review'], limit: 5, offset: 10 }));
+    expect(read.list).toHaveBeenCalledWith('user-token', expect.objectContaining({ tenantId: T, status: ['submitted', 'in_review'], limit: 5, offset: 10 }), undefined);
+  });
+  it('list: mine=true passes the verified user id; mine cannot carry an id, bad values are 400', async () => {
+    expect((await get(`/v1/inspections?tenantId=${T}&mine=true`)).status).toBe(200);
+    expect(read.list).toHaveBeenLastCalledWith('user-token', expect.objectContaining({ mine: true }), expect.anything());
+    for (const q of ['mine=yes', 'mine=1', 'inspectorId=' + T, 'userId=' + T]) expect((await get(`/v1/inspections?tenantId=${T}&${q}`)).status).toBe(400);
   });
   it('list: pagination bounds, status allowlist and unknown params are 400 and never reach the service', async () => {
     for (const qs of ['limit=0', 'limit=201', 'limit=abc', 'offset=-1', 'offset=100001', 'status=bogus', 'status=draft,draft', 'evil=1', '']) {
