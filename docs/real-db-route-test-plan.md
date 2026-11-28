@@ -2,7 +2,7 @@
 
 Status: plan only, NOT approved to run. Revision 2 (Reviewer notes a to i applied).
 Status (original): plan only. Every row below is "not proven" until it is run against TEST and the result is attached. Jest and the mocked HTTP tests do not prove any of this (they never touch a database).
-Run only after: the DB steps below are applied on TEST by the approved, Reviewer-gated process; the Reviewer says YES to this plan and to the exact runner; and the parent relays the go. This document grants nothing.
+Run only after: the DB steps below are applied on TEST by the process in the owner's relayed decisions (Telegram 30191513/14, 30679820); the Reviewer says YES to this plan and to the exact runner; the parent relays the go; and the owner approves the test accounts, the JWT hand-over and the FORM_CO1 row (NOT approved yet). This document grants nothing.
 
 ## Rules for the run
 - Base: the Backend built from a named commit, running locally (not deployed), pointed at TEST with the anon key. No service-role key. User JWTs come from test users signed in through the normal auth flow; the runner never creates users or writes auth tables.
@@ -12,7 +12,7 @@ Run only after: the DB steps below are applied on TEST by the approved, Reviewer
 - Stop on the first unexpected 5xx. No retries of conflicts (P0409/40001 are 409).
 - Report: per route, request, status, code, pass/fail, plus the head and tree hash of the Backend. Say "real DB" only for what actually ran.
 
-## Step order (follows the approved DB order)
+## Step order (follows the DB order in the owner's relayed decisions, Telegram 30191513/14, 30679820)
 Needs 058/059 (already on TEST): forms.
 Needs 060, 061, 062, 064 (each applied separately): inspection start/answers/findings/submit paths, review, history, reasons.
 Needs 067 then 072 as a pair: evidence and sync.
