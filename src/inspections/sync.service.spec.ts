@@ -1,6 +1,6 @@
 import { BadGatewayException, BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { InspectionSyncService, toDbOp } from './sync.service';
-import { PostgrestError, PostgrestService } from '../supabase/postgrest.service';
+import { BusyException, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 
 const A = '11111111-1111-4111-8111-111111111111', B = '22222222-2222-4222-8222-222222222222', T = '33333333-3333-4333-8333-333333333333';
 const op = (id: string) => ({ clientOpId: id, type: 'submit' as const, inspectionId: T, payload: {} });
@@ -68,5 +68,39 @@ describe('InspectionSyncService', () => {
     const other = '99999999-9999-4999-8999-999999999999';
     expect(() => toDbOp(T, { clientOpId: A, op: 'start', inspectionId: B, tenantId: other } as never)).toThrow(BadRequestException);
     expect(toDbOp(T, { clientOpId: A, op: 'start', inspectionId: B, tenantId: T } as never).tenantId).toBe(T);
+  });
+
+  describe('DB error mapping on the sync route', () => {
+    const fail = (e: unknown) => svc(jest.fn().mockRejectedValue(e)).sync('t', { tenantId: T, ops: [op(A)] });
+    it('P0409 (any message) is 409 inspection_revision_conflict and is never retried', async () => {
+      const rpc = jest.fn().mockRejectedValue(new PostgrestError(409, 'P0409', 'inspection_revision_conflict'));
+      await expect(svc(rpc).sync('t', { tenantId: T, ops: [op(A)] })).rejects.toMatchObject({ response: { code: 'inspection_revision_conflict' }, status: 409 });
+      expect(rpc).toHaveBeenCalledTimes(1);
+    });
+    it('55P03 (lock timeout) is 503 busy_retry (BusyException)', async () => {
+      await expect(fail(new PostgrestError(503, '55P03', 'canceling statement due to lock timeout'))).rejects.toBeInstanceOf(BusyException);
+    });
+    it('22023 (DB rule error) is NOT turned into a conflict or busy: today it is a generic 502 database_error with no DB text leaked', async () => {
+      const e = await fail(new PostgrestError(400, '22023', 'secret internal detail')).catch((x) => x);
+      expect(e).toBeInstanceOf(BadGatewayException);
+      expect(JSON.stringify(e.getResponse())).not.toContain('secret');
+    });
+  });
+  it('a start, answers, findings, submit chain keeps each expectedRevision as sent (start has none); a DB revision_conflict result is a per-op rejection that passes through', async () => {
+    const ids = [A, B, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'];
+    const ops = [
+      { clientOpId: ids[0], op: 'start' as const, inspectionId: T, templateId: B, siteId: B, title: 't' },
+      { clientOpId: ids[1], op: 'answers' as const, inspectionId: T, expectedRevision: 1, answers: [] },
+      { clientOpId: ids[2], op: 'findings' as const, inspectionId: T, expectedRevision: 2, findings: [{ id: A, title: 'x', priority: 'high' as const, photoRefs: ['a.jpg'] }] },
+      { clientOpId: ids[3], op: 'submit' as const, inspectionId: T, expectedRevision: 3 },
+    ];
+    const rpc = jest.fn().mockResolvedValue({ results: [
+      { clientOpId: ids[0], status: 'applied', revision: 1 }, { clientOpId: ids[1], status: 'applied', revision: 2 },
+      { clientOpId: ids[2], status: 'rejected', reason: 'revision_conflict' }, { clientOpId: ids[3], status: 'rejected', reason: 'previous_op_rejected' } ] });
+    const out = await svc(rpc).sync('t', { tenantId: T, ops });
+    const sent = rpc.mock.calls[0][1].p_ops as Array<Record<string, unknown>>;
+    expect(sent.map((o) => [o.op, o.expectedRevision])).toEqual([['start', undefined], ['answers', 1], ['findings', 2], ['submit', 3]]);
+    expect(sent[2].findings).toEqual([expect.objectContaining({ priority: 'high', photoRefs: ['a.jpg'] })]);
+    expect(out.results.map((r) => r.reason)).toEqual([undefined, undefined, 'revision_conflict', 'previous_op_rejected']);
   });
 });
