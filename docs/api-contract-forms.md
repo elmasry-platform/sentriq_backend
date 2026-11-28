@@ -1,5 +1,7 @@
 # Forms and inspections API contract (staging, draft)
 
+> See also: [sync-start-and-finding-photos.md](sync-start-and-finding-photos.md) (sync ops and limits), [plans/](plans/test-apply-060-067.md) (draft apply plans), [README.md](README.md) (index).
+
 All routes: `Authorization: Bearer <user JWT>`. The backend forwards the JWT; PostgreSQL RLS and api.* guards decide. No service key.
 
 ## Templates (M01/M02)

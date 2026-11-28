@@ -1,5 +1,7 @@
 # Sync: the `start` op and finding photos (what the UI must send)
 
+> See also: [api-contract-forms.md](api-contract-forms.md) (routes, errors, Evidence section), [plans/test-apply-060-067.md](plans/test-apply-060-067.md) (061 and 067 apply plan), [README.md](README.md) (index).
+
 Source: DE's API_CONTRACT_060_067 (api.inspection_sync, DB 061 and 067). Not verified on TEST: 061 and 067 are not applied there yet. Route: POST /v1/inspections/sync, body `{ tenantId, ops: [...] }` (1 to 100 ops, applied in order).
 
 ## Common fields on every op
