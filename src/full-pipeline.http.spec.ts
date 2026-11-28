@@ -246,12 +246,12 @@ describe('full pipeline (real AppModule, mocked network)', () => {
       expect(JSON.parse(String(restCalls()[0].init?.body))).toEqual({ p_tenant_id: S, p_evidence_id: T });
       expect((await post(`/v1/evidence/${T}/discard`, {})).status).toBe(400);
     });
-    it('download: clean = 200 {url, expiresInSeconds} signed with the CALLER token; pending = 423 evidence_not_available with scanStatus; no path = 404; sign failure = 403', async () => {
+    it('download: clean = 200 {url, expiresInSeconds} signed with the CALLER token; pending = 409 evidence_not_available with scanStatus; no path = 404; sign failure = 403', async () => {
       rest = (u) => (u.includes('/storage/v1/object/sign/') ? { status: 200, body: { signedURL: '/object/sign/b/p?token=abc' } } : { status: 200, body: { storagePath: 'c/i/f.jpg', scanStatus: 'clean' } });
       const ok = await get(`/v1/evidence/${T}/download`, 'tok-dl'); expect(ok.status).toBe(200); expect(ok.body.url).toContain('https://ref.supabase.co/storage/v1/object/sign/'); expect(typeof ok.body.expiresInSeconds).toBe('number');
       const sign = calls.find((c) => c.url.includes('/storage/v1/object/sign/')); expect((sign?.init?.headers as Record<string, string>).authorization).toBe('Bearer tok-dl');
       rest = () => ({ status: 200, body: { storagePath: 'c/i/f.jpg', scanStatus: 'pending' } });
-      const pend = await get(`/v1/evidence/${T}/download`); expect(pend.status).toBe(423); expect(pend.body).toMatchObject({ code: 'evidence_not_available', scanStatus: 'pending' });
+      const pend = await get(`/v1/evidence/${T}/download`); expect(pend.status).toBe(409); expect(pend.body).toMatchObject({ code: 'evidence_not_available', scanStatus: 'pending' });
       rest = () => ({ status: 200, body: {} }); expect((await get(`/v1/evidence/${T}/download`)).status).toBe(404);
       rest = (u) => (u.includes('/storage/') ? { status: 400, body: { error: 'x' } } : { status: 200, body: { storagePath: 'p', scanStatus: 'clean' } });
       const f = await get(`/v1/evidence/${T}/download`); expect(f.status).toBe(403); expect(f.body).toMatchObject({ code: 'forbidden' });

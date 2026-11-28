@@ -94,9 +94,9 @@ All through POST /v1/inspections/sync, HTTP 200 every time: read results[].statu
 | intent that would exceed the per-inspection count or total (100 MB) | 422 evidence_inspection_full / evidence_inspection_bytes_exceeded (DB aggregate checks; 422, not 413) | 413 here = the mapping changed |
 | confirm before the file is uploaded | 409 evidence_object_missing | |
 | confirm with a wrong sha256 | 422 evidence_hash_mismatch | |
-| download while scan is pending | 423 `evidence_not_available` with `scanStatus` (the Backend's own gate; same code name as the DB's 409) | 200 before a clean scan = scan gate broken, stop |
+| download while scan is pending | 409 `evidence_not_available` with `scanStatus` (the Backend's own gate; same code and status as the DB's) | 200 before a clean scan = scan gate broken, stop |
 | download when the signed link cannot be made | 403 forbidden | |
-| download an infected file | 423 evidence_not_available (scanStatus infected) or 422 evidence_infected from the DB | 200 = stop |
+| download an infected file | 409 evidence_not_available (scanStatus infected) or 422 evidence_infected from the DB | 200 = stop |
 | discard | 204 | |
 
 ## 7. After the run

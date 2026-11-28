@@ -266,8 +266,7 @@ The body is `{code}` (and `message` only where noted). Show the UI text for the 
 | evidence_object_missing | 409 | same | The file did not finish uploading. Upload it again. | لم يكتمل رفع الملف. ارفعه مرة أخرى. |
 | evidence_supersede_invalid | 409 | same | This file cannot be replaced. | لا يمكن استبدال هذا الملف. |
 | evidence_request_id_reused | 409 | same | This upload id was already used. Start the upload again. | تم استخدام معرّف الرفع هذا من قبل. ابدأ الرفع من جديد. |
-| evidence_not_available (DB name) | 409 | same | This file is not available to download. | هذا الملف غير متاح للتنزيل. |
-| evidence_not_available (Backend download gate, body also has scanStatus) | 423 | same | The file is still being checked or was blocked, so it cannot be opened yet. | الملف قيد الفحص أو تم حظره، لذلك لا يمكن فتحه الآن. |
+| evidence_not_available (DB, and the Backend download gate, which adds `scanStatus` to the body) | 409 | same | This file is not available to download. | هذا الملف غير متاح للتنزيل. |
 | evidence_infected | 422 | same | The file was blocked because it may contain a virus. | تم حظر الملف لأنه قد يحتوي على فيروس. |
 | evidence_hash_mismatch / evidence_hash_invalid / evidence_content_mismatch / evidence_object_mismatch | 422 | same | The file changed or was damaged during upload. Upload it again. | تغيّر الملف أو تضرر أثناء الرفع. ارفعه مرة أخرى. |
 | evidence_detected_mime_invalid / evidence_mime_mismatch / evidence_type_not_allowed / evidence_type_blocked / evidence_archive_refused | 422 | same | This file type is not allowed. | نوع هذا الملف غير مسموح. |
@@ -291,3 +290,7 @@ The body is `{code}` (and `message` only where noted). Show the UI text for the 
 ## Rate limits and the token cache (local, mocked tests only)
 - Limits: 300 requests per minute per IP and 100 per minute per session (hash of the bearer token). Both must pass. Requests with no token count against the IP only. HTTP 429 when exceeded. Counters live in the memory of ONE server instance (on Vercel each warm function instance counts alone), so this limits bursts and is not a global quota. A real global limit needs shared storage (Mohamed/infra decision).
 - Auth cache: AUTH_CACHE_TTL_SECONDS (0 to 60, default 0 = OFF). When set, a token that Supabase Auth has verified is remembered in memory for that many seconds (never longer than the token's own exp, never a failure, hash key, max 1000 entries). Cost: a signed-out or revoked session still passes for up to that long. Turning it on is Mohamed's decision; no env change is made by the code.
+
+
+## Unknown query parameters
+Routes with a query DTO (the list routes) answer 400 for an unknown parameter. Routes without one (capabilities, compare, reviews, history, findings, versions, evidence download) IGNORE unknown parameters and answer as if they were absent (200). The UI must not rely on a 400 there.

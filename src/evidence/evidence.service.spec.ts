@@ -40,10 +40,10 @@ describe('EvidenceService', () => {
     expect(sign).toHaveBeenCalledWith('sentriq-hse-evidence', 'p/a.jpg', 600, 'tokA');
     expect(out.expiresInSeconds).toBe(600);
   });
-  it.each(['pending', 'quarantined', 'failed'])('download is 423 and never signs while scan_status=%s', async (s) => {
+  it.each(['pending', 'quarantined', 'failed'])('download is 409 and never signs while scan_status=%s', async (s) => {
     const sign = jest.fn();
     const e = await mk(jest.fn().mockResolvedValue({ storagePath: 'p', scanStatus: s }), sign).download('t', U).catch((x) => x);
-    expect((e as HttpException).getStatus()).toBe(423);
+    expect((e as HttpException).getStatus()).toBe(409);
     expect(sign).not.toHaveBeenCalled();
   });
   it('download of an invisible row (other company/site) is 404 or 403, never a link', async () => {

@@ -7,9 +7,9 @@ Written for Mohamed and the team. Plain version: the Backend code behaves as des
 - HTTP-level tests (supertest, real Nest pipeline): full-pipeline 95, DB error map 62, list routes 81, role audit 14, plus 6 smaller. In the full-pipeline file the real AppModule runs (auth guard, identity service, throttler, PostgREST client, controllers, services), with the production body limits, security headers, CORS and strict validation. ONLY the network is faked: global fetch answers the Supabase auth endpoint and PostgREST with the JSON shape PostgREST uses.
 - A name list test compares every error name raised in DE's real 058 to 071 files with how the Backend treats it (97 names, all listed).
 
-## Proven (given the assumptions below)
+## Proven in tests (given the assumptions below)
 - Every route except /health is refused without a valid token (401, no DB call). The caller's own token is the only credential sent to the database; the anon key is the only key; no service-role key exists in the code.
-- No caller can name another user: unknown body or query fields are 400, and `mine=true` uses the user id from the verified token.
+- No caller can name another user in the body or query (the `payload` object of a sync op is free-form, but the DB ignores keys it does not read): unknown body or query fields are 400 on routes with a DTO (routes with no query DTO ignore unknown query parameters), and `mine=true` uses the user id from the verified token.
 - Bodies: sync up to 900,000 bytes, other routes up to 100 KB; above that 413, before any database call.
 - Each DB error name in DE's files becomes the documented HTTP status and body code (table in the contract doc); an unknown name is 502 with no database text; a lock timeout is retried once then 503 with Retry-After; conflicts (P0409, 40001) are never retried.
 - Paging bounds, filters, no-store and security headers, CORS for the portal origin only, rate limit per session and per IP (one instance).
@@ -27,3 +27,6 @@ Written for Mohamed and the team. Plain version: the Backend code behaves as des
 
 ## What would change the picture
 The first TEST run (docs/first-test-run.md): each row there turns an assumption above into an observed answer, or shows which one was wrong.
+
+## Open
+- The sync `payload` object is not allow-listed in the Backend. Extra keys reach the DB, which reads only named keys (extra keys do change the payload hash). Allow-listing would risk dropping a key DE reads, so it waits for DE's key list per op type.

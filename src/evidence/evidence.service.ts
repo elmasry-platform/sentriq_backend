@@ -58,7 +58,7 @@ export class EvidenceService {
     let row: { storagePath?: string; scanStatus?: string };
     try { row = await this.pg.rpc('evidence_get_download', { p_id: id }, token); } catch (e) { throw this.fail(e); }
     if (!row?.storagePath) throw new NotFoundException({ code: 'evidence_not_found' });
-    if (!canDownload(row.scanStatus ?? '')) throw new HttpException({ code: 'evidence_not_available', scanStatus: row.scanStatus ?? 'unknown' }, 423);
+    if (!canDownload(row.scanStatus ?? '')) throw new HttpException({ code: 'evidence_not_available', scanStatus: row.scanStatus ?? 'unknown' }, 409);
     try {
       const url = await this.storage.signedDownloadUrl(EVIDENCE_BUCKET, row.storagePath, P.signedLinkTtlSeconds, token);
       return { url, expiresInSeconds: P.signedLinkTtlSeconds };
