@@ -40,10 +40,11 @@ export class EvidenceService {
     return new BadGatewayException('database_error');
   }
 
-  /** Draft api.evidence_usage(p_tenant_id, p_linked_type, p_linked_id, p_supersedes) -> {count, bytes, maxFiles?, maxBytes?}. NOT in any migration I hold; only called when evidenceFlags.usageRpc is on. Fails closed. */
+  /** Draft api.evidence_usage(p_tenant_id, p_linked_type, p_linked_id) -> {inspectionId, count, bytes, maxFiles, maxBytes} (DE redraft: callable with the user's token, permission-checked, not service_role).
+   *  NOT in any migration I hold; only called when evidenceFlags.usageRpc is on. Fails closed. The user's token is forwarded; the Backend holds no service key. */
   private async usage(token: string, d: EvidenceIntentDto): Promise<EvidenceUsage> {
     let u: unknown;
-    try { u = await this.pg.rpc('evidence_usage', { p_tenant_id: d.tenantId, p_linked_type: d.linkedType, p_linked_id: d.linkedId, p_supersedes: d.supersedes ?? null }, token); } catch (e) { throw this.fail(e); }
+    try { u = await this.pg.rpc('evidence_usage', { p_tenant_id: d.tenantId, p_linked_type: d.linkedType, p_linked_id: d.linkedId }, token); } catch (e) { throw this.fail(e); }
     const o = u as Partial<EvidenceUsage> | null;
     const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
     if (!o || !num(o.count) || !num(o.bytes) || (o.maxFiles !== undefined && !num(o.maxFiles)) || (o.maxBytes !== undefined && !num(o.maxBytes))) throw new BadGatewayException('database_error');
@@ -55,7 +56,8 @@ export class EvidenceService {
     const mime = normaliseEvidenceMime(d.fileName, d.mimeType);
     const reject = checkEvidenceUpload({ mimeType: mime, bytes: d.bytes }, []) ?? checkEvidenceName(d.fileName, mime);
     if (reject) throw new UnprocessableEntityException({ code: reject });
-    if (evidenceFlags.usageRpc) {
+    // A replacement (supersedes) frees the old row's share, which the 3-argument usage numbers cannot subtract: skip the early check there and let the DB trigger decide.
+    if (evidenceFlags.usageRpc && !d.supersedes) {
       const full = checkEvidenceTotals(await this.usage(token, d), d.bytes);
       if (full) throw new UnprocessableEntityException({ code: full });
     }
