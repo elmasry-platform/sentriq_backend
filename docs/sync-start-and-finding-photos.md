@@ -36,7 +36,7 @@ A finding on a question hidden by a rule is rejected `validation_failed` with er
 - Server proof of a photo is an hse.evidence_files row linked to the finding through evidence_create_intent (DB 068, being built, not on TEST).
 - Working rule (DE's 068 design, pending Mohamed's confirmation): nothing joins photoRefs to evidence. The app matches a label to evidence by the client label stored in the evidence `original_name`. So the UI sends the same label in photoRefs that it uses as the file name when it creates the evidence intent.
 - Until 068 exists the UI sends labels only, keeps blobs and upload status on the device, and must not show a photo as "uploaded" on the strength of a photoRef.
-- Note: the backend DTO currently does not enforce the 1 to 200 character limit per label (it checks only that each is a string, max 10); the DB is the check.
+- The backend DTO also refuses a label outside 1 to 200 characters (400) before it reaches the DB.
 
 ## Not in this doc
 reopen, schedules and evidence routes (spec only), the reply and return-rule fields (come with DB 062 api.inspection_resubmit(uuid,integer,text)).

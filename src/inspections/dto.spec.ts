@@ -23,6 +23,9 @@ describe('sync DTO (after 067)', () => {
     expect(await bad({ title: 'a'.repeat(201) })).not.toHaveLength(0);
     expect(await bad({ priority: 'urgent' })).not.toHaveLength(0);
     expect(await bad({ photoRefs: Array.from({ length: 11 }, () => 'p') })).not.toHaveLength(0);
+    expect(await bad({ photoRefs: [''] })).not.toHaveLength(0);
+    expect(await bad({ photoRefs: ['a'.repeat(201)] })).not.toHaveLength(0);
+    expect(await bad({ photoRefs: ['a'.repeat(200), 'b.jpg'] })).toHaveLength(0);
     expect(await bad({ description: 'a'.repeat(4001) })).not.toHaveLength(0);
     expect(await check([{ clientOpId: U, op: 'findings', inspectionId: I }])).not.toHaveLength(0);
   });
