@@ -82,7 +82,8 @@
   "self_review_not_allowed",
   "template_not_published",
   "template_retired",
-  "too_many_questions"
+  "too_many_questions",
+  "sync_log_cap_reached"
  ],
  "forbidden_by_sqlstate_42501": [
   "insufficient_privilege",
@@ -115,7 +116,8 @@
   "inspection must start as draft or submitted",
   "new inspection revision must be 1",
   "invalid_decision",
-  "evidence_confirm_moved_to_evidence_confirm"
+  "evidence_confirm_moved_to_evidence_confirm",
+  "sync_log_row_invalid"
  ],
  "not_error_names": [
   "submitted inspection must carry submitted_at",
