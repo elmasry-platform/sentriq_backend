@@ -60,12 +60,12 @@ Which migration owns each function is taken from DE's names file (names_all-dc85
 | 35 | POST /v1/schedules/:id/reassign | schedule_reassign | 069 | inspector swap on future occurrences |
 | 36 | POST /v1/schedules/:id/upgrade | schedule_upgrade | 069 | template version upgrade |
 | 37 | GET /v1/occurrences | read | 069 | occurrences in range |
-| 38 | POST /v1/inspections/:id/resubmit | inspection_resubmit | 076 (draft) | flagged question unchanged and an unflagged answer changed = 422 resubmit_no_real_change |
+| 38 | POST /v1/inspections/:id/resubmit | inspection_resubmit | 076 (draft) | flagged question unchanged and an unflagged answer changed = 422 resubmit_no_real_change; check the 422 response body has `details.questionIds` (route is camelCase; not proven that PostgREST carries DETAIL) |
 | 39 | POST /v1/inspections/:id/resubmit | inspection_resubmit | 076 (draft) | flagged answer changed (nothing else) = 200, resumes at the returning stage |
 | 40 | POST /v1/inspections/:id/resubmit | inspection_resubmit | 076 (draft) | flagged and unflagged both changed = 200, restarts at stage 1 |
 | 41 | POST /v1/inspections/:id/resubmit | inspection_resubmit | 076 (draft) | returned inspection, flagged question unchanged except the same file re-uploaded = 422 resubmit_no_real_change (confirming a second copy is allowed; the refusal comes at resubmit; needs DE's fix) |
 | 41b | POST /v1/inspections/sync (submit op) | inspection_sync | 076 (draft) | same case as 41 = HTTP 200 with reason resubmit_no_real_change in the per-op result |
-| 42 | POST /v1/inspections/sync (answers) and resubmit | inspection_sync, inspection_resubmit | 076 (draft) | the same evidence id in two questions: 422 evidence_ref_duplicate on the resubmit route; HTTP 200 with reason evidence_ref_duplicate in the per-op result on sync |
+| 42 | POST /v1/inspections/sync (answers) and resubmit | inspection_sync, inspection_resubmit | 076 (draft) | the same evidence id in two questions: 422 evidence_ref_duplicate on the resubmit route; HTTP 200 with reason evidence_ref_duplicate in the per-op result on sync; check the 422 response body has `details` with `questionId` (and `evidenceId` once v4 exists); on sync the per-op `errors[]` stays snake_case (`question_id`, `detail`) |
 
 Row count: 37 including /health and route 27, plus rows 38-42 (076 draft cases, not part of the step-058 run); DE and QA should agree the list that counts as "the 36".
 
