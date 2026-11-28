@@ -288,7 +288,7 @@ describe('full pipeline (real AppModule, mocked network)', () => {
     it('Backend pre-check refuses BEFORE any DB call: video, unknown type, over-size photo and file are 422 with their own code', async () => {
       const cases: Array<[Record<string, unknown>, string]> = [
         [{ mimeType: 'video/mp4' }, 'video_not_allowed'], [{ mimeType: 'application/x-msdownload' }, 'unsupported_type'],
-        [{ bytes: 10 * 1024 * 1024 + 1 }, 'file_too_large'], [{ mimeType: 'application/pdf', bytes: 25 * 1024 * 1024 + 1 }, 'file_too_large'],
+        [{ bytes: 10 * 1024 * 1024 + 1 }, 'file_too_large'], [{ fileName: 'a.pdf', mimeType: 'application/pdf', bytes: 25 * 1024 * 1024 + 1 }, 'file_too_large'],
       ];
       for (const [over, code] of cases) { const r = await post('/v1/evidence/intents', { ...intent, ...over }); expect({ over, s: r.status, c: r.body.code }).toEqual({ over, s: 422, c: code }); }
       expect(restCalls()).toHaveLength(0);
@@ -296,7 +296,7 @@ describe('full pipeline (real AppModule, mocked network)', () => {
     it('exactly at the limits is accepted by the pre-check (10 MB photo, 25 MB pdf) and reaches the DB', async () => {
       rest = () => ({ status: 200, body: { id: V } });
       expect((await post('/v1/evidence/intents', { ...intent, bytes: 10 * 1024 * 1024 })).status).toBe(200);
-      expect((await post('/v1/evidence/intents', { ...intent, mimeType: 'application/pdf', bytes: 25 * 1024 * 1024 })).status).toBe(200);
+      expect((await post('/v1/evidence/intents', { ...intent, fileName: 'a.pdf', mimeType: 'application/pdf', bytes: 25 * 1024 * 1024 })).status).toBe(200);
       expect(restCalls()).toHaveLength(2);
     });
     it.each([[{ bytes: 0 }], [{ bytes: 'abc' }], [{ bytes: 1.5 }], [{ originalSha256: 'A'.repeat(64) }], [{ originalSha256: 'a'.repeat(63) }], [{ tenantId: 'nope' }], [{ fileName: 'x'.repeat(256) }], [{ linkedType: 'question' }], [{ linkedId: 'nope' }], [{ supersedes: 'nope' }], [{ sha256: 'a'.repeat(64) }], [{ inspectionId: S }], [{ uploadedBy: V }], [{ storagePath: 'x/y' }], [{ originalSha256: 'zz' }]])('intent body %j is 400 and no DB call', async (over) => {

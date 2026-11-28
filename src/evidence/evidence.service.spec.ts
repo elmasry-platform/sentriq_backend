@@ -2,6 +2,7 @@ import { BadGatewayException, ConflictException, ForbiddenException, HttpExcepti
 import { EvidenceService } from './evidence.service';
 import { PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 import { StorageService } from '../supabase/storage.service';
+import { evidenceFlags } from '../policy/policy';
 
 const U = '11111111-1111-4111-8111-111111111111';
 const V = '22222222-2222-4222-8222-222222222222';
@@ -93,5 +94,52 @@ describe('EvidenceService', () => {
     const e = (await mk(jest.fn().mockRejectedValue(new PostgrestError(400, '22023', 'evidence_target_missing'))).createIntent('t', intent as never).catch((x) => x)) as HttpException;
     expect(e).toBeInstanceOf(NotFoundException);
     expect(e.getResponse()).toEqual({ code: 'evidence_target_missing' });
+  });
+
+  describe('limits and names in the Backend (mocked; the DB stays the authority)', () => {
+    const MB = 1024 * 1024;
+    it('heif for a .heic name is sent to the DB as image/heic; .heif and extension/mime mismatches are 422 with no DB call', async () => {
+      const rpc = jest.fn().mockResolvedValue({ id: 'e1' });
+      await mk(rpc).createIntent('t', { ...dto, fileName: 'IMG.HEIC', mimeType: 'image/heif' });
+      expect(rpc.mock.calls[0][1]).toMatchObject({ p_file_name: 'IMG.HEIC', p_mime_type: 'image/heic' });
+      const bad: Array<[string, string, string]> = [['a.heif', 'image/heif', 'unsupported_type'], ['a.heif', 'image/heic', 'evidence_type_not_allowed'], ['a.pdf', 'image/jpeg', 'evidence_mime_mismatch'], ['a.exe', 'image/jpeg', 'evidence_type_not_allowed'], ['a.jpg', '', 'unsupported_type']];
+      for (const [fileName, mimeType, code] of bad) {
+        const r = jest.fn(); const e = await mk(r).createIntent('t', { ...dto, fileName, mimeType }).catch((x) => x);
+        expect({ fileName, s: (e as HttpException).getStatus(), c: (e as HttpException).getResponse() }).toEqual({ fileName, s: 422, c: { code } }); expect(r).not.toHaveBeenCalled();
+      }
+    });
+    describe('totals (api.evidence_usage is a draft RPC; flag off by default)', () => {
+      afterEach(() => { evidenceFlags.usageRpc = false; });
+      const pdf = { ...dto, fileName: 'a.pdf', mimeType: 'application/pdf', bytes: 25 * MB };
+      const rpcWith = (u: unknown) => jest.fn(async (fn: string, _a?: unknown, _t?: unknown) => (fn === 'evidence_usage' ? u : { id: 'e1' }));
+      it('flag off: the usage RPC is never called', async () => {
+        const rpc = rpcWith({ count: 99, bytes: 999 * MB }); await mk(rpc as unknown as jest.Mock).createIntent('t', pdf);
+        expect(rpc.mock.calls.map((c) => c[0])).toEqual(['evidence_create_intent']);
+      });
+      it('flag on: 4 x 25 MB pass, the 5th is 422 evidence_inspection_bytes_exceeded before evidence_create_intent', async () => {
+        evidenceFlags.usageRpc = true;
+        const ok = rpcWith({ count: 3, bytes: 75 * MB }); await mk(ok as unknown as jest.Mock).createIntent('tok', pdf);
+        expect(ok.mock.calls[0]).toEqual(['evidence_usage', { p_tenant_id: U, p_linked_type: 'inspection', p_linked_id: U, p_supersedes: null }, 'tok']);
+        expect(ok.mock.calls.map((c) => c[0])).toEqual(['evidence_usage', 'evidence_create_intent']);
+        const full = rpcWith({ count: 4, bytes: 100 * MB }); const e = await mk(full as unknown as jest.Mock).createIntent('t', pdf).catch((x) => x);
+        expect(e).toBeInstanceOf(UnprocessableEntityException); expect((e as HttpException).getResponse()).toEqual({ code: 'evidence_inspection_bytes_exceeded' });
+        expect(full.mock.calls.map((c) => c[0])).toEqual(['evidence_usage']);
+      });
+      it('flag on: the DB count limit gives 422 evidence_inspection_full; the supersedes id is passed so the DB can leave that row out', async () => {
+        evidenceFlags.usageRpc = true;
+        const rpc = rpcWith({ count: 20, bytes: 0, maxFiles: 20 });
+        const e = await mk(rpc as unknown as jest.Mock).createIntent('t', { ...dto, supersedes: V }).catch((x) => x);
+        expect((e as HttpException).getResponse()).toEqual({ code: 'evidence_inspection_full' }); expect(rpc.mock.calls[0][1]).toMatchObject({ p_supersedes: V });
+      });
+      it('flag on: a malformed or failing usage answer fails closed (502 database_error) and never reaches evidence_create_intent', async () => {
+        evidenceFlags.usageRpc = true;
+        for (const bad of [null, {}, { count: '1', bytes: 1 }, { count: 1, bytes: -1 }, { count: 1, bytes: 1, maxFiles: 'x' }]) {
+          const rpc = rpcWith(bad); const e = await mk(rpc as unknown as jest.Mock).createIntent('t', dto).catch((x) => x);
+          expect(e).toBeInstanceOf(BadGatewayException); expect(rpc.mock.calls.map((c) => c[0])).toEqual(['evidence_usage']);
+        }
+        const e2 = await mk(err('function_missing', '42883', 404)).createIntent('t', dto).catch((x) => x);
+        expect(e2).toBeInstanceOf(BadGatewayException);
+      });
+    });
   });
 });

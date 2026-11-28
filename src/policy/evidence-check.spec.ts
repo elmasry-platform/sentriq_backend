@@ -1,4 +1,4 @@
-import { canDownload, checkEvidenceUpload } from './evidence-check';
+import { canDownload, checkEvidenceName, checkEvidenceTotals, checkEvidenceUpload, evidenceExtension, normaliseEvidenceMime } from './evidence-check';
 const MB = 1024 * 1024;
 describe('evidence policy', () => {
   it('accepts image at 10 MB, rejects above', () => {
@@ -25,5 +25,43 @@ describe('evidence policy', () => {
   it('matches the DB 068 allowlist: photos jpeg, png, heic; files pdf only; webp and office types are refused', () => {
     for (const t of ['image/jpeg', 'image/png', 'image/heic', 'application/pdf']) expect(checkEvidenceUpload({ mimeType: t, bytes: 1 }, [])).toBeNull();
     for (const t of ['image/webp', 'image/svg+xml', 'text/csv', 'text/plain', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']) expect(checkEvidenceUpload({ mimeType: t, bytes: 1 }, [])).toBe('unsupported_type');
+  });
+  describe('totals per inspection (counts come from the DB; mocked numbers)', () => {
+    it('4 x 25 MB pdf fit in 100 MB, the 5th (even 1 byte) does not', () => {
+      expect(checkEvidenceTotals({ count: 3, bytes: 75 * MB }, 25 * MB)).toBeNull();
+      expect(checkEvidenceTotals({ count: 4, bytes: 100 * MB }, 1)).toBe('evidence_inspection_bytes_exceeded');
+      expect(checkEvidenceTotals({ count: 3, bytes: 75 * MB }, 25 * MB + 1)).toBe('evidence_inspection_bytes_exceeded');
+    });
+    it('file count uses the DB value when given; with no value and no policy decision the count is not checked', () => {
+      expect(checkEvidenceTotals({ count: 19, bytes: 0, maxFiles: 20 }, 1)).toBeNull();
+      expect(checkEvidenceTotals({ count: 20, bytes: 0, maxFiles: 20 }, 1)).toBe('evidence_inspection_full');
+      expect(checkEvidenceTotals({ count: 500, bytes: 0 }, 1)).toBeNull();
+    });
+    it('a DB maxBytes overrides the policy default; the count is checked before the bytes', () => {
+      expect(checkEvidenceTotals({ count: 0, bytes: 5, maxBytes: 10 }, 6)).toBe('evidence_inspection_bytes_exceeded');
+      expect(checkEvidenceTotals({ count: 1, bytes: 5, maxBytes: 10, maxFiles: 1 }, 6)).toBe('evidence_inspection_full');
+    });
+  });
+  describe('name and mime (declared data only, never proof of content)', () => {
+    const ok = (n: string, m: string) => checkEvidenceName(n, normaliseEvidenceMime(n, m));
+    it('the five allowed extensions with their mime, any case, mime parameters ignored', () => {
+      for (const [n, m] of [['a.jpg', 'image/jpeg'], ['a.JPEG', 'IMAGE/JPEG'], ['a.png', 'image/png'], ['A.HEIC', 'image/heic'], ['a.pdf', 'application/pdf; charset=binary'], ['x.y.pdf', 'application/pdf']]) expect(ok(n, m)).toBeNull();
+    });
+    it('image/heif is accepted for a .heic name only and becomes image/heic; a .heif name is refused', () => {
+      expect(normaliseEvidenceMime('a.heic', 'image/heif')).toBe('image/heic');
+      expect(ok('a.heic', 'image/heif')).toBeNull();
+      expect(ok('a.heif', 'image/heif')).toBe('evidence_type_not_allowed');
+      expect(ok('a.heif', 'image/heic')).toBe('evidence_type_not_allowed');
+      expect(normaliseEvidenceMime('a.jpg', 'image/heif')).toBe('image/heif');
+      expect(ok('a.jpg', 'image/heif')).toBe('evidence_mime_mismatch');
+      expect(ok('a.png', 'image/heif')).toBe('evidence_mime_mismatch');
+    });
+    it('extension and mime must agree; unknown or missing extensions and bare dots are refused', () => {
+      expect(ok('a.pdf', 'image/jpeg')).toBe('evidence_mime_mismatch');
+      expect(ok('a.jpg', 'application/pdf')).toBe('evidence_mime_mismatch');
+      expect(ok('a.heic', '')).toBe('evidence_mime_mismatch');
+      for (const n of ['a', '.jpg', '', 'a.webp', 'a.exe', 'a.zip', 'a.jpg.exe', 'a.']) expect(ok(n, 'image/jpeg')).toBe('evidence_type_not_allowed');
+      expect(evidenceExtension(' a.JPG ')).toBe('jpg');
+    });
   });
 });

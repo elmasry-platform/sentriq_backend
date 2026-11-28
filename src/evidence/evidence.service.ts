@@ -1,8 +1,8 @@
 import { BadGatewayException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { PostgrestError, PostgrestService, BusyException, isLockTimeout } from '../supabase/postgrest.service';
 import { StorageService } from '../supabase/storage.service';
-import { EVIDENCE_POLICY as P } from '../policy/policy';
-import { canDownload, checkEvidenceUpload } from '../policy/evidence-check';
+import { EVIDENCE_POLICY as P, evidenceFlags } from '../policy/policy';
+import { canDownload, checkEvidenceName, checkEvidenceTotals, checkEvidenceUpload, normaliseEvidenceMime, EvidenceUsage } from '../policy/evidence-check';
 import { EvidenceConfirmDto, EvidenceDiscardDto, EvidenceIntentDto } from './dto';
 
 export const EVIDENCE_BUCKET = 'sentriq-hse-evidence';
@@ -40,13 +40,29 @@ export class EvidenceService {
     return new BadGatewayException('database_error');
   }
 
+  /** Draft api.evidence_usage(p_tenant_id, p_linked_type, p_linked_id, p_supersedes) -> {count, bytes, maxFiles?, maxBytes?}. NOT in any migration I hold; only called when evidenceFlags.usageRpc is on. Fails closed. */
+  private async usage(token: string, d: EvidenceIntentDto): Promise<EvidenceUsage> {
+    let u: unknown;
+    try { u = await this.pg.rpc('evidence_usage', { p_tenant_id: d.tenantId, p_linked_type: d.linkedType, p_linked_id: d.linkedId, p_supersedes: d.supersedes ?? null }, token); } catch (e) { throw this.fail(e); }
+    const o = u as Partial<EvidenceUsage> | null;
+    const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+    if (!o || !num(o.count) || !num(o.bytes) || (o.maxFiles !== undefined && !num(o.maxFiles)) || (o.maxBytes !== undefined && !num(o.maxBytes))) throw new BadGatewayException('database_error');
+    return { count: o.count as number, bytes: o.bytes as number, maxFiles: o.maxFiles, maxBytes: o.maxBytes };
+  }
+
   async createIntent(token: string, d: EvidenceIntentDto) {
-    const reject = checkEvidenceUpload({ mimeType: d.mimeType, bytes: d.bytes }, []);
+    // Declared data only: the Backend never sees the bytes, so this does not prove the content. The DB scan path does, once a scanner exists.
+    const mime = normaliseEvidenceMime(d.fileName, d.mimeType);
+    const reject = checkEvidenceUpload({ mimeType: mime, bytes: d.bytes }, []) ?? checkEvidenceName(d.fileName, mime);
     if (reject) throw new UnprocessableEntityException({ code: reject });
+    if (evidenceFlags.usageRpc) {
+      const full = checkEvidenceTotals(await this.usage(token, d), d.bytes);
+      if (full) throw new UnprocessableEntityException({ code: full });
+    }
     try {
       return await this.pg.rpc('evidence_create_intent', {
         p_tenant_id: d.tenantId, p_linked_type: d.linkedType, p_linked_id: d.linkedId,
-        p_file_name: d.fileName, p_mime_type: d.mimeType, p_size_bytes: d.bytes,
+        p_file_name: d.fileName, p_mime_type: mime, p_size_bytes: d.bytes,
         p_original_sha256: d.originalSha256 ?? null, p_supersedes: d.supersedes ?? null, p_client_request_id: d.clientEvidenceId,
       }, token);
     } catch (e) { throw this.fail(e); }
