@@ -8,6 +8,9 @@
 //      optional SITE_ID, FORM_ID (a form the user can read), INSPECTION_ID (an inspection the user can read).
 // Never prints the token or any response body: a FAIL prints only the HTTP status and the error code. Exit 1 on any FAIL. A route that answers 502 database_error is reported as "NOT APPLIED?" and counts as FAIL.
 const e = process.env;
+// DRY_RUN=1: list every check and what it expects, call nothing (no network, no token, no target needed). Use it to read the plan.
+const DRY = e.DRY_RUN === '1';
+if (DRY) { e.CONFIRM_TARGET ??= 'ekwimtbmfouiobjwpuev'; e.BASE_URL ??= 'http://dry-run.invalid'; e.TOKEN ??= 'dry'; e.TENANT_ID ??= '00000000-0000-4000-8000-000000000000'; e.FORM_ID ??= e.TENANT_ID; e.INSPECTION_ID ??= e.TENANT_ID; e.SITE_ID ??= e.TENANT_ID; }
 for (const n of ['CONFIRM_TARGET', 'BASE_URL', 'TOKEN', 'TENANT_ID']) if (!e[n]) { console.error(`missing ${n}`); process.exit(2); }
 const TEST_REF = 'ekwimtbmfouiobjwpuev';
 if (e.CONFIRM_TARGET !== TEST_REF) { console.error(`refusing: CONFIRM_TARGET must equal the TEST project ref (${TEST_REF})`); process.exit(2); }
@@ -16,12 +19,14 @@ console.log(`TARGET ${TEST_REF} | BASE_URL ${base} | read-only checks, nothing i
 const U = () => crypto.randomUUID();
 const call = async (method, path, body, token = e.TOKEN) => {
   const h = { 'content-type': 'application/json' }; if (token) h.authorization = `Bearer ${token}`;
+  if (DRY) return { status: -1, body: null, headers: new Headers() };
   try { const r = await fetch(base + path, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
     const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {} return { status: r.status, body: j, headers: r.headers }; }
   catch (err) { return { status: 0, body: { fetchError: String(err.message).slice(0, 80) } }; }
 };
 let fails = 0; const rows = [];
 const check = (family, name, r, ok, expect) => {
+  if (DRY) { const l = `DRY  [${family}] ${name} | want ${expect}`; rows.push(l); console.log(l); return; }
   const pass = ok(r); if (!pass) fails++;
   const note = !pass && r.status === 502 ? ' NOT APPLIED? (502 database_error)' : '';
   const line = `${pass ? 'PASS' : 'FAIL'} [${family}] ${name} | want ${expect} | got ${r.status}${note}${pass ? '' : ` code=${typeof r.body?.code === 'string' && /^[a-z0-9_]{1,60}$/i.test(r.body.code) ? r.body.code : 'none'}`}`;
@@ -59,6 +64,7 @@ if (e.FORM_ID) {
 // inspections read (+ DB 062 history, DB 070 queue)
 const q = `tenantId=${T}${e.SITE_ID ? `&siteId=${e.SITE_ID}` : ''}`;
 check('read', 'GET /v1/inspections', await call('GET', `/v1/inspections?${q}&limit=5`), (r) => r.status === 200 && Array.isArray(r.body) && r.body.length <= 5 && r.body.every((x) => !('answers' in x)), '200, <=5 rows, no answers');
+check('read', 'GET /v1/inspections?mine=true (own rows only)', await call('GET', `/v1/inspections?${q}&mine=true`), (r) => r.status === 200 && Array.isArray(r.body), '200 array');
 check('read', 'GET /v1/inspections?status=submitted,in_review', await call('GET', `/v1/inspections?${q}&status=submitted,in_review`), is(200), '200');
 check('read', 'GET /v1/inspections?limit=0 (bad)', await call('GET', `/v1/inspections?${q}&limit=0`), is(400), '400');
 check('read', 'GET /v1/inspections/review-queue (DB 070)', await call('GET', `/v1/inspections/review-queue?${q}&limit=5`), (r) => r.status === 200 && Array.isArray(r.body) && r.body.every((x) => 'waitingHours' in x && 'assignedToMe' in x && 'templateTitle' in x), '200, queue columns');
@@ -101,5 +107,5 @@ check('schedules', 'GET /v1/occurrences?overdue=true (provisional rule)', await 
 const h = await call('GET', '/health', undefined, null);
 check('headers', 'Cache-Control: no-store and no x-powered-by', h, (r) => r.headers?.get('cache-control') === 'no-store' && !r.headers?.get('x-powered-by'), 'no-store');
 
-console.log(`\n${rows.length} checks, ${fails} FAIL`);
+console.log(DRY ? `\n${rows.length} checks listed. DRY RUN: nothing was called, nothing was checked.` : `\n${rows.length} checks, ${fails} FAIL`);
 process.exit(fails ? 1 : 0);
