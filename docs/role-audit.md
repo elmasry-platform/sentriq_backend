@@ -24,7 +24,7 @@ Three-key employee = hse.forms.read (tenant) + hse.inspections.read + hse.inspec
 | POST /v1/schedules/:id/cancel, reassign, upgrade | 404 schedule_not_found (the DB hides it) | 200; own schedule reassign: 403 cannot_reassign_own_schedule |
 
 Gaps, for DE or Mohamed (no code changed):
-1. FIXED locally: the site read key shows ALL inspections at the site. GET /v1/inspections?mine=true now keeps only rows where inspectorId equals the token's verified user id (never taken from the request; inspectorId/userId params are 400). My Work must send mine=true. The review queue is not filtered by this.
+1. FIXED locally: the site read key shows ALL inspections at the site. GET /v1/inspections?mine=true now keeps only rows where inspectorId equals the token's verified user id (never taken from the request; inspectorId/userId params are 400). My Work must send mine=true. The review queue is not filtered by this. mine is not an access control.
 2. hse.evidence.upload is not among the three keys. An employee with only those keys gets 403 on every evidence intent. DE to confirm whether the employee role holds it.
 3. DECISION FOR MOHAMED, no new DB function: a manager cannot start or sync an inspection as another inspector: sync ops carry no inspector field (a caller naming one gets 400, tested). Work reaches an inspector only through schedules or reassign. Say so if "manager starts it for the inspector" is a wanted flow: it needs a DB function.
 4. Findings: an inspector without findings.manage or read cannot read their own findings back (0 rows). The app keeps findings from the sync result.

@@ -170,7 +170,7 @@ Approve template refusal (DB 071, stopgap, Reviewer YES REVIEW 184): form_approv
 - No Backend code change: /:id/findings forwards the caller's token and returns whatever RLS allows.
 
 ## UI must know (from the role audit, mocked; see role-audit.md)
-- My Work: send `mine=true` on GET /v1/inspections. Without it the site read key returns every inspection at the site. The filter uses the token's user id; the caller cannot choose another.
+- My Work: send `mine=true` on GET /v1/inspections. Without it the site read key returns every inspection at the site. The filter uses the token's user id; the caller cannot choose another. mine is not an access control.
 - Sync returns HTTP 200 even when ops are rejected. Read results[].status and reason, never the HTTP code alone.
 - template_version_retired_or_missing is also what an employee with only the create key gets. Do not tell the user "template retired" without checking their keys.
 - A non-manager reassigning an inspection or schedule gets 404 (not found), not 403. The UI cannot tell "not allowed" from "does not exist"; show one neutral message.
