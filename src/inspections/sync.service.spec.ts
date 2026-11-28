@@ -70,6 +70,12 @@ describe('InspectionSyncService', () => {
     }
     expect(rpc).not.toHaveBeenCalled();
   });
+  it('upper-case clientOpId from the client, lower-case id from the DB: matched, applied, and returned with the client spelling', async () => {
+    const up = 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA';
+    const svc = new InspectionSyncService({ rpc: jest.fn().mockResolvedValue({ results: [{ clientOpId: up.toLowerCase(), status: 'applied', revision: 2 }] }) } as unknown as PostgrestService);
+    const out = await svc.sync('tok', { tenantId: T, ops: [{ clientOpId: up, op: 'start', inspectionId: B, payload: {} }] } as never);
+    expect(out.results).toEqual([{ clientOpId: up, status: 'applied', revision: 2 }]);
+  });
   describe('payload allow-list per op type', () => {
     const F = '55555555-5555-4555-8555-555555555555';
     const S = '66666666-6666-4666-8666-666666666666';

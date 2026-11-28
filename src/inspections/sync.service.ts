@@ -106,13 +106,16 @@ export class InspectionSyncService {
     const results = (raw as { results?: unknown } | null)?.results;
     const rows = Array.isArray(results) ? (results as SyncResult[]) : Array.isArray(raw) ? (raw as SyncResult[]) : [];
     // Every submitted op must get exactly one answer, in request order; anything missing is reported rejected, never assumed applied.
-    const byId = new Map(rows.filter((r) => ids.has(r.clientOpId)).map((r) => [r.clientOpId, r]));
+    // Keys are lowercase: the DB returns uuid text in lowercase, the client may have sent upper case. The result goes back with the spelling the client sent.
+    const lowerIds = new Set([...ids].map((x) => x.toLowerCase()));
+    const byId = new Map(rows.filter((r) => typeof r.clientOpId === 'string' && lowerIds.has(r.clientOpId.toLowerCase())).map((r) => [r.clientOpId.toLowerCase(), r]));
     return {
       results: dto.ops.map((o, idx) => {
         // The DB answers an op with a malformed uuid WITHOUT clientOpId. The Backend refuses bad uuids first (400), so this should not happen; if it does,
         // a row without clientOpId at the same position (same count of rows as ops) is taken as this op's answer and gets its clientOpId.
         const byPos = rows.length === dto.ops.length && rows[idx] && !rows[idx].clientOpId ? { ...rows[idx], clientOpId: o.clientOpId } : undefined;
-        const r = byId.get(o.clientOpId) ?? byPos;
+        const hit = byId.get(o.clientOpId.toLowerCase());
+        const r = hit ? { ...hit, clientOpId: o.clientOpId } : byPos;
         if (!r) return { clientOpId: o.clientOpId, status: 'rejected' as const, reason: 'server_no_result' };
         if (r.status === 'rejected' && r.reason && !REASONS.has(r.reason) && !SAFE_REASON.test(r.reason)) return { ...r, reason: 'server_conflict' };
         return r;

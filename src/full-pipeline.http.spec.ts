@@ -127,6 +127,16 @@ describe('full pipeline (real AppModule, mocked network)', () => {
       const r = await post('/v1/inspections/sync', { tenantId: T, ops: [op({}), op({})] });
       expect(r.status).toBe(400); expect(r.body).toMatchObject({ code: 'duplicate_client_op_id', clientOpId: V }); expect(restCalls()).toHaveLength(0);
     });
+    it('sync: spelling of the clientOpId: upper-case id over real HTTP gets the DB answer (lower-case) back as applied with the client spelling; braces and no-hyphen spellings are 400', async () => {
+      const up = V.toUpperCase();
+      rest = () => ({ status: 200, body: { results: [{ clientOpId: V.toLowerCase(), status: 'applied', revision: 1 }] } });
+      const ok = await post('/v1/inspections/sync', { tenantId: T, ops: [{ clientOpId: up, op: 'start', inspectionId: S, payload: {} }] });
+      expect(ok.status).toBe(200); expect(ok.body.results[0]).toMatchObject({ clientOpId: up, status: 'applied' });
+      for (const bad of [`{${V}}`, V.replace(/-/g, '')]) {
+        const r = await post('/v1/inspections/sync', { tenantId: T, ops: [{ clientOpId: bad, op: 'start', inspectionId: S, payload: {} }] });
+        expect(r.status).toBe(400);
+      }
+    });
     it('sync: a huge stray key that the allow-list drops does NOT count toward the size limit and is never sent', async () => {
       const r = await post('/v1/inspections/sync', { tenantId: T, ops: [op({ blob: 'x'.repeat(950_000) })] });
       expect(r.status).not.toBe(413);
