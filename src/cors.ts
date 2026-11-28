@@ -4,10 +4,11 @@ import type { INestApplication } from '@nestjs/common';
 // and call this API cross-origin with bearer tokens. No cookies are used.
 const pagesOrigin = /^https:\/\/([a-z0-9-]+\.)*sentriq-landing\.pages\.dev$/;
 
+// localhost:3000 is a dev origin: refused when NODE_ENV=production (decided 3:06). Read at request time.
 export function enablePortalCors(app: INestApplication): void {
   app.enableCors({
     origin: (origin, callback) => {
-      if (!origin || pagesOrigin.test(origin) || origin === 'http://localhost:3000') {
+      if (!origin || pagesOrigin.test(origin) || (origin === 'http://localhost:3000' && process.env.NODE_ENV !== 'production')) {
         callback(null, true);
       } else {
         callback(null, false);

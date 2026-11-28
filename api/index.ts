@@ -8,27 +8,21 @@ import { ExpressAdapter } from '@nestjs/platform-express';
 import { AppModule } from '../src/app.module';
 import { enablePortalCors } from '../src/cors';
 import { applyHardening } from '../src/hardening';
+import { memoizeUntilFailure } from '../src/common/retry-once-ready';
 
 const server = express();
-let ready: Promise<unknown> | null = null;
-
-function bootstrap(): Promise<unknown> {
-  if (!ready) {
-    ready = (async () => {
-      const app = await NestFactory.create(AppModule, new ExpressAdapter(server), {
-        logger: ['error', 'warn', 'log'],
-        bodyParser: false,
-      });
-      app.useGlobalPipes(
-        new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
-      );
-      applyHardening(app);
-      enablePortalCors(app);
-      await app.init();
-    })();
-  }
-  return ready;
-}
+const bootstrap = memoizeUntilFailure(async () => {
+  const app = await NestFactory.create(AppModule, new ExpressAdapter(server), {
+    logger: ['error', 'warn', 'log'],
+    bodyParser: false,
+  });
+  app.useGlobalPipes(
+    new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
+  );
+  applyHardening(app);
+  enablePortalCors(app);
+  await app.init();
+});
 
 export default async function handler(req: Request, res: Response) {
   await bootstrap();
