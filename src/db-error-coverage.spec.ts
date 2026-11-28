@@ -28,6 +28,8 @@ describe('DB error name coverage (fixed list, no database)', () => {
       for (const line of readFileSync(f, 'utf8').split('\n')) {
         if (line.startsWith('-')) continue; // removed lines in a patch
         for (const m of line.matchAll(/raise exception '([a-z_0-9 ]+)'/g)) raised.add(m[1]);
+        // computed names: raise exception '%', case ... then 'name' ...
+        if (/raise exception '%'/.test(line)) for (const m of line.matchAll(/then '([a-z_][a-z_0-9]+)'|else '([a-z_][a-z_0-9]+)'/g)) raised.add(m[1] ?? m[2]);
       }
     }
     expect([...raised].filter((n) => !all.includes(n)).sort()).toEqual([]);
