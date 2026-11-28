@@ -1,4 +1,4 @@
-# TEST apply plan v2: 068 evidence ONLY (DRAFT, not approved, NOTHING applied)
+# TEST apply plan v3: 068 evidence ONLY (DRAFT, not approved, NOTHING applied)
 
 > See also: [test-apply-060-067.md](test-apply-060-067.md) (must be applied first), [../api-contract-forms.md](../api-contract-forms.md) (Evidence section), [../README.md](../README.md).
 Project: SENTRIQ TEST, ref `ekwimtbmfouiobjwpuev`, only. No production, no service-role key. 068 comes AFTER 060, 061, 062, 064, 067 (plan file 1). Nothing here is applied or approved; the owner's go (relayed by the parent) is a separate approval line.
@@ -10,7 +10,7 @@ B. The one authenticated uploader insert test on TEST (check 7 below) writes one
 C. Nothing here approves a Backend deploy or any evidence route code; the scanner and cleanup owner is UNDECIDED (Mohamed, options in docs/api-contract-forms.md).
 
 ## What 068 changes on TEST (all LIVE changes, not only functions)
-Version 202611250068. Files (DE): supabase/migrations/202611250068_hse_evidence_intake.sql (332 lines, hash prefix cbf70154da) and supabase/rollbacks/202611250068_hse_evidence_intake.rollback.sql (76 lines, hash prefix 5b1dede228). Step table entry ('hse_evidence_intake', <head>): DE's real branch head is STILL MISSING (DE to send); the file hash is the real check, and the Reviewer reads the apply_step.py change before it is used.
+Version 202611250068. Files (DE): supabase/migrations/202611250068_hse_evidence_intake.sql (332 lines, hash prefix cbf70154da) and supabase/rollbacks/202611250068_hse_evidence_intake.rollback.sql (76 lines, hash prefix 5b1dede228). Branch (DE): feat/db-068-hse-evidence-intake, head 6b6b56f, on top of 067 bb9a88e. apply_step.py now has the step table entry ('202611250068': 'hse_evidence_intake', '6b6b56f'); the script refuses if the commit differs, and the file hashes (cbf70154da, 5b1dede228) are the second check. The Reviewer reads the apply_step.py change before it is used (plan v3 and the script are verified by the Reviewer only when the parent relays that; plan v2 was YES as a draft, REVIEW 175).
 1. Columns: 12 added (add column if not exists) to hse.evidence_files: original_name, sha256, original_sha256, detected_mime, scan_state text not null default 'not_scanned', confirmed_at, supersedes, superseded_by, scan_sha256, scan_detected_mime, inspection_id uuid, client_request_id uuid. 4 check constraints (scan_state in clean/infected/not_scanned; the 3 hash columns match ^[0-9a-f]{64}$). 2 indexes: evidence_client_request_uidx (unique on tenant + uploader + client_request_id where not null) and evidence_inspection_idx. Today (read only) the table has 12 columns: id, tenant_id, site_id, linked_record_type, linked_record_id, storage_key, file_name, mime_type, size_bytes, status, uploaded_by, created_at.
 2. Functions: 6 new api functions (9-arg create_intent with p_supersedes and p_client_request_id, 3-arg confirm, discard, 5-arg report_scan (service_role only), cleanup_expired (service_role only), get_download), private helpers and TTL, the allow_unscanned switch, 2 triggers and their functions. api.confirm_evidence(uuid,uuid) (046) is replaced and now always refuses.
 3. BACKFILL (one UPDATE, a data write): hse.evidence_files set inspection_id = linked_record_id for linked type inspection, and = the finding's inspection_id for type finding, only where inspection_id is null. Expected on TEST: both existing rows are type inspection and get inspection_id = linked_record_id. No other column changes.
@@ -20,7 +20,7 @@ Version 202611250068. Files (DE): supabase/migrations/202611250068_hse_evidence_
 7. LOCK RISK: the column adds take an ACCESS EXCLUSIVE lock on hse.evidence_files. It is brief (2 rows) and the 3 s lock_timeout in the transaction covers a wait; on a lock_timeout nothing is applied, retry later by hand. The bucket UPDATE touches one storage.buckets row.
 
 ## Preconditions (all must hold, else do not start)
-0. Target guard: apply_step.py hard-codes ref ekwimtbmfouiobjwpuev, prints it before each run, refuses another target. (The script's step table has no 068 entry yet: it gets ('202611250068': 'hse_evidence_intake', <head>) when DE sends the real head; I do not guess the head. The Reviewer reads that change before use. Hash prefixes cbf70154da and rollback 5b1dede228 are checked by hand from the printed sha256 values.)
+0. Target guard: apply_step.py hard-codes ref ekwimtbmfouiobjwpuev, prints it before each run, refuses another target. (The script's step table has the 068 entry with head 6b6b56f from DE. The Reviewer reads that change before use. Hash prefixes cbf70154da and rollback 5b1dede228 are checked by hand from the printed sha256 values.)
 1. 060, 061, 062, 064, 067 applied and checked first; max version 202611250067.
 2. Pool healthy (two xact_rollback samples 10 s apart, not all 10 connections active). Do not run `dry` or `rbdry` while the storm is on. If the storm is on at 10 AM the apply waits or Mohamed decides.
 3. File hashes: the printed sha256 of the migration and rollback start with cbf70154da and 5b1dede228. Refuse otherwise. (apply_step.py prints a combined sha256 too; the per-file ones are the ones to compare.)
@@ -49,5 +49,6 @@ Version 202611250068. Files (DE): supabase/migrations/202611250068_hse_evidence_
 - A rollback after approval B leaves the test row and its storage object in place with their data columns dropped.
 
 ## Open items
-- From DE: the real branch head of 068 (step table entry). Expected check values were given (DE, REVIEW 173); I have not run any of them.
+- Head received (6b6b56f). Expected check values were given (DE, REVIEW 173); I have not run any of them.
+- DE plans a DB 070 (v_review_queue, flagged_question_ids on v_inspection_reviews, photo_refs on v_findings, review-key read on findings). It is NOT part of this plan; if it is applied later it gets its own plan.
 - The scanner and cleanup owner is UNDECIDED (Mohamed, 10 AM). After 068, confirm and download are refused for every file until it exists.
