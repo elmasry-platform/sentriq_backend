@@ -30,7 +30,7 @@ export const DB_CONTRACT: Record<string, { kind: 'rpc' | 'view'; migration: stri
   evidence_confirm: { kind: 'rpc', migration: '063 (M05)', status: 'pending' },
   evidence_get_download: { kind: 'rpc', migration: '063 (M05)', status: 'pending' },
   evidence_usage: { kind: 'rpc', migration: 'none yet (DE redraft, user token; Backend calls it only when evidenceFlags.usageRpc is on)', status: 'pending' },
-  evidence_get_pending: { kind: 'rpc', migration: 'none yet (requested from DE; used only when evidenceFlags.contentCheck is on)', status: 'pending' },
+  evidence_get_pending: { kind: 'rpc', migration: 'DE draft 083 (not applied anywhere; used only when evidenceFlags.contentCheck is on)', status: 'pending' },
   v_schedules: { kind: 'view', migration: '069 (local draft)', status: 'pending' },
   v_occurrences: { kind: 'view', migration: '069 (local draft)', status: 'pending' },
   schedule_create: { kind: 'rpc', migration: '069 (local draft)', status: 'pending' },

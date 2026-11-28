@@ -376,7 +376,7 @@ Routes with a query DTO (the list routes) answer 400 for an unknown parameter. R
 ## Evidence header check on confirm (DRAFT, flag OFF, mocked only)
 `evidenceFlags.contentCheck` is false. When it is on, `POST` confirm first reads the first 4096 bytes of the stored object with the caller's token and compares the file header with the file name. This is a header check only. It is not a virus scan and it does not show the file is complete or safe.
 - It is not enforceable by the Backend alone: `api.evidence_confirm` can be called by an authenticated user directly. Only the DB scan path (`scan_state`, written by a service-role-only function) can gate confirmation.
-- Needs, both not available: DE's `api.evidence_get_pending(p_tenant_id uuid, p_evidence_id uuid)` (draft, not in any migration), and a Storage read policy for the uploader's own pending object (not approved, not on TEST).
+- Needs, both not available: DE's `api.evidence_get_pending(p_tenant_id uuid, p_evidence_id uuid)` (DE draft step 083, not applied anywhere), and a Storage read policy for the uploader's own pending object (not approved, not on TEST).
 - Outcomes: header matches the name, go on to the DB confirm. Row already confirmed (retry), go straight to the DB confirm. Mismatch or empty object: 422 `evidence_content_mismatch`, the pending row is discarded, no confirm. Row not pending (other): 409 `evidence_not_pending`. Object missing: 409 `evidence_object_missing`. Other read or answer errors: 502.
 - HEIC brand list is a parameter. The default (heic, heix, hevc, hevx) is a placeholder, not decided. `mif1` is excluded.
 - A discarded row leaves the object in Storage. No cleanup owner exists yet.

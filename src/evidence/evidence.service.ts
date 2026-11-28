@@ -71,7 +71,7 @@ export class EvidenceService {
     } catch (e) { throw this.fail(e); }
   }
 
-  /** Draft api.evidence_get_pending(p_tenant_id, p_evidence_id) -> {storageKey, fileName, mimeType, sizeBytes, status}, uploader only, user token. Not in any migration I hold; used only when evidenceFlags.contentCheck is on. */
+  /** Draft api.evidence_get_pending(p_tenant_id, p_evidence_id) -> {storageKey, fileName, mimeType, sizeBytes, status}, uploader only, user token. DE draft 083, not applied anywhere; used only when evidenceFlags.contentCheck is on. */
   private async contentCheck(token: string, id: string, tenantId: string): Promise<void> {
     let row: { storageKey?: unknown; fileName?: unknown; status?: unknown } | null;
     try { row = await this.pg.rpc('evidence_get_pending', { p_tenant_id: tenantId, p_evidence_id: id }, token); } catch (e) { throw this.fail(e); }
