@@ -12,8 +12,8 @@ export class ReviewDecisionDto {
 }
 export class ResubmitDto {
   @Type(() => Number) @IsInt() @Min(1) expectedRevision!: number;
-  /** Written reply, at least 10 characters, required by the DB when no answer changed. */
-  @IsString() @MaxLength(2000) reply!: string;
+  /** Written reply, at least 10 characters. The DB requires it only when no answer changed (p_reply default null), so the API does not require it. */
+  @IsOptional() @IsString() @MaxLength(2000) reply?: string;
 }
 export class ReopenDto {
   @Type(() => Number) @IsInt() @Min(1) expectedRevision!: number;

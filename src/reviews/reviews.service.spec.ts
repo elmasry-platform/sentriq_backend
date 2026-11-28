@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { ConflictException, HttpException, ForbiddenException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { ReviewsService } from './reviews.service';
 import { PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 
@@ -9,12 +9,12 @@ describe('ReviewsService', () => {
   it('forwards token, revision and decision', async () => {
     const rpc = jest.fn().mockResolvedValue({});
     await mk(rpc).decide('tokA', U, { expectedRevision: 2, decision: 'return', reason: 'fix photos', flaggedQuestionIds: ['q1', 'q1'] });
-    expect(rpc).toHaveBeenCalledWith('inspection_review_decide', { p_id: U, p_expected_revision: 2, p_decision: 'return', p_reason: 'fix photos', p_flagged_question_ids: ['q1'] }, 'tokA');
+    expect(rpc).toHaveBeenCalledWith('inspection_review_decide', { p_id: U, p_expected_revision: 2, p_decision: 'returned', p_reason: 'fix photos', p_flagged_question_ids: ['q1'] }, 'tokA');
   });
   it('approve without a reason sends null reason and no flags', async () => {
     const rpc = jest.fn().mockResolvedValue({});
     await mk(rpc).decide('t', U, { expectedRevision: 1, decision: 'approve' });
-    expect(rpc).toHaveBeenCalledWith('inspection_review_decide', { p_id: U, p_expected_revision: 1, p_decision: 'approve', p_reason: null, p_flagged_question_ids: null }, 't');
+    expect(rpc).toHaveBeenCalledWith('inspection_review_decide', { p_id: U, p_expected_revision: 1, p_decision: 'approved', p_reason: null, p_flagged_question_ids: null }, 't');
   });
   it('flags are refused on approve (422) and empty flag list on return is allowed', async () => {
     await expect(mk(jest.fn()).decide('t', U, { expectedRevision: 1, decision: 'approve', flaggedQuestionIds: ['q1'] })).rejects.toBeInstanceOf(UnprocessableEntityException);
@@ -22,35 +22,45 @@ describe('ReviewsService', () => {
     await mk(rpc).decide('t', U, { expectedRevision: 1, decision: 'return', reason: 'please redo', flaggedQuestionIds: [] });
     expect(rpc.mock.calls[0][1].p_flagged_question_ids).toEqual([]);
   });
-  it('self review is 403, stale revision 409, hidden inspection 404', async () => {
-    const d = { expectedRevision: 1, decision: 'approve' as const, reason: 'all good' };
-    await expect(mk(err('reviewer_must_differ_from_submitter', '42501')).decide('t', U, d)).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(mk(err('x', '40001')).decide('t', U, d)).rejects.toBeInstanceOf(ConflictException);
-    await expect(mk(err('inspection_not_found')).decide('t', U, d)).rejects.toBeInstanceOf(NotFoundException);
+  it('sends exactly the DB decision strings: approve -> "approved", return -> "returned"', async () => {
+    const rpc = jest.fn().mockResolvedValue({});
+    await mk(rpc).decide('t', U, { expectedRevision: 1, decision: 'approve' });
+    await mk(rpc).decide('t', U, { expectedRevision: 1, decision: 'return', reason: 'fix it' });
+    expect(rpc.mock.calls.map((c) => c[1].p_decision)).toEqual(['approved', 'returned']);
   });
-  it('stale review from 062 amend 7 (P0409, inspection_review_stale) is 409 inspection_revision_conflict, on every review call', async () => {
-    const d = { expectedRevision: 1, decision: 'approve' as const, reason: 'all good' };
-    const e = await mk(err('inspection_review_stale', 'P0409')).decide('t', U, d).catch((x) => x);
-    expect(e).toBeInstanceOf(ConflictException);
-    expect((e as ConflictException).getResponse()).toEqual({ code: 'inspection_revision_conflict' });
-    // same message with the old SQLSTATE and the code alone also map
-    await expect(mk(err('inspection_review_stale', '40001')).decide('t', U, d)).rejects.toBeInstanceOf(ConflictException);
-    await expect(mk(err('whatever', 'P0409')).decide('t', U, d)).rejects.toBeInstanceOf(ConflictException);
+  it.each([
+    ['inspection_not_reviewable', '22023', 409], ['self_review_not_allowed', '42501', 403], ['inspection_review_not_permitted', '42501', 403],
+    ['flag_unknown_question', '22023', 422], ['flags_only_on_return', '22023', 422], ['reason_too_short', '22023', 422],
+    ['inspection_not_found', '22023', 404], ['inspection_revision_conflict', 'P0409', 409], ['inspection_review_stale', 'P0409', 409],
+  ])('DB error %s (%s) -> HTTP %i', async (m, code, http) => {
+    const e = (await mk(err(m, code)).decide('t', U, { expectedRevision: 1, decision: 'approve', reason: 'all good' }).catch((x: unknown) => x)) as HttpException;
+    expect(e.getStatus()).toBe(http);
   });
-  it('stages cannot be skipped or approved early (409/403)', async () => {
+  it('stale review: body code is inspection_revision_conflict for P0409, 40001 and the new message', async () => {
     const d = { expectedRevision: 1, decision: 'approve' as const, reason: 'all good' };
-    await expect(mk(err('review_stage_out_of_order')).decide('t', U, d)).rejects.toBeInstanceOf(ConflictException);
-    await expect(mk(err('review_stage_not_allowed', '42501')).decide('t', U, d)).rejects.toBeInstanceOf(ForbiddenException);
+    for (const [m, c] of [['inspection_review_stale', 'P0409'], ['inspection_review_stale', '40001'], ['whatever', 'P0409']]) {
+      const e = (await mk(err(m, c)).decide('t', U, d).catch((x: unknown) => x)) as HttpException;
+      expect(e).toBeInstanceOf(ConflictException);
+      expect(e.getResponse()).toEqual({ code: 'inspection_revision_conflict' });
+    }
+  });
+  it('names the DB never raises are not mapped (they become 502)', async () => {
+    const d = { expectedRevision: 1, decision: 'approve' as const, reason: 'all good' };
+    for (const m of ['inspection_not_in_review', 'reviewer_must_differ_from_submitter', 'review_stage_not_allowed', 'flagged_questions_only', 'review_stage_out_of_order']) {
+      const e = (await mk(err(m)).decide('t', U, d).catch((x: unknown) => x)) as HttpException;
+      expect(e.getStatus()).toBe(502);
+    }
+  });
+  it('flags_only_on_return is also checked before the call (422)', async () => {
+    const e = (await mk(jest.fn()).decide('t', U, { expectedRevision: 1, decision: 'approve', flaggedQuestionIds: ['q'] }).catch((x: unknown) => x)) as HttpException;
+    expect(e.getResponse()).toEqual({ code: 'flags_only_on_return' });
   });
   it('unchanged resubmission without a reply is 422', async () => {
     await expect(mk(err('reply_required_when_unchanged')).resubmit('t', U, { expectedRevision: 1, reply: '' })).rejects.toBeInstanceOf(UnprocessableEntityException);
   });
-  it('reopen needs its own permission and only from approved', async () => {
-    const d = { expectedRevision: 1, reason: 'new evidence found' };
-    await expect(mk(err('reopen_not_permitted', '42501')).reopen('t', U, d)).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(mk(err('inspection_not_approved')).reopen('t', U, d)).rejects.toBeInstanceOf(ConflictException);
+  it('reopen: SPEC ONLY, no DB function in 060-067; the call shape is kept but unverified', async () => {
     const rpc = jest.fn().mockResolvedValue({ revision: 3 });
-    await mk(rpc).reopen('tokA', U, d);
+    await mk(rpc).reopen('tokA', U, { expectedRevision: 1, reason: 'new evidence found' });
     expect(rpc).toHaveBeenCalledWith('inspection_reopen', { p_id: U, p_expected_revision: 1, p_reason: 'new evidence found' }, 'tokA');
   });
 });

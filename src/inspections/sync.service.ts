@@ -1,4 +1,4 @@
-import { BadGatewayException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { PostgrestError, PostgrestService, BusyException, isLockTimeout } from '../supabase/postgrest.service';
 import { SyncBatchDto, SyncOpDto } from './dto';
 
@@ -15,16 +15,17 @@ const SAFE_REASON = /^[a-z][a-z0-9_]{2,59}$/;
 
 /**
  * The ONE place that turns a public op into the flat DB op: {clientOpId, op, tenantId, inspectionId, expectedRevision, ...content}.
- * `type` becomes `op`; the batch tenantId goes into every op; payload fields move to the top level.
- * The reserved keys always win over anything inside payload. clientMeta is not part of the DB op and is not sent
+ * `type` becomes `op`; the batch tenantId goes into every op (a different op-level tenantId is refused); payload fields move to the top level.
+ * The reserved keys always win over anything inside payload. An op tenantId that differs from the batch tenantId is refused (400 tenant_mismatch). clientMeta is not part of the DB op and is not sent
  * (it would change the DB's payload hash). deviceNowAtSend is forwarded; the DB strips it before hashing.
  */
 export function toDbOp(batchTenantId: string, o: SyncOpDto): Record<string, unknown> {
+  if (o.tenantId !== undefined && o.tenantId !== batchTenantId) throw new BadRequestException({ code: 'tenant_mismatch', clientOpId: o.clientOpId });
   const { payload, type, op, clientMeta: _clientMeta, ...rest } = o as SyncOpDto & { payload?: Record<string, unknown> };
   void _clientMeta;
   const flat: Record<string, unknown> = { ...(payload ?? {}), ...rest };
   for (const k of Object.keys(flat)) if (flat[k] === undefined) delete flat[k];
-  return { ...flat, clientOpId: o.clientOpId, op: op ?? type, tenantId: o.tenantId ?? batchTenantId, inspectionId: o.inspectionId };
+  return { ...flat, clientOpId: o.clientOpId, op: op ?? type, tenantId: batchTenantId, inspectionId: o.inspectionId };
 }
 
 /** Forwards the batch to api.inspection_sync (DB-owned, idempotent). The backend never decides outcomes itself. */

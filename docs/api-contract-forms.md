@@ -13,7 +13,7 @@ All routes: `Authorization: Bearer <user JWT>`. The backend forwards the JWT; Po
 | POST /v1/forms/:id/submit | form_submit_for_approval | 204 |
 | POST /v1/forms/:id/return | form_return_to_draft (expectedRevision, reason) | 204 |
 | POST /v1/forms/:id/approve | form_approve_publish | 200 {version} |
-| POST /v1/forms/:id/status | form_set_status (expectedRevision) | 204 |
+| POST /v1/forms/:id/status | form_set_status (expectedRevision, status, reason: mandatory for retired/archived, else 422 form_reason_required) | 204 |
 | POST /v1/forms/:id/clone | form_clone | 201 {id} |
 | GET /v1/forms/:id/versions | api.v_form_versions (no snapshot body) | 200 list |
 | GET /v1/forms/:id/versions/:n | form_version_get | 200 snapshot |
@@ -76,13 +76,13 @@ A returned submission resumes at the returning stage only if every changed answe
 - Single approver mode: enabled by the platform operator only, active only while fewer than 2 eligible members, every self-approval stamped self-approved. External guest approver option. DB/operator, later.
 
 ## Review, resubmit, reopen (M04) - DB pending (DE): api.inspection_review_decide(p_id, p_expected_revision, p_decision, p_reason), api.inspection_resubmit(p_id, p_expected_revision, p_reply), api.inspection_reopen(p_id, p_expected_revision, p_reason) (name proposed)
-- POST /v1/inspections/:id/review {expectedRevision, decision: approve|return, reason}: 403 reviewer_must_differ_from_submitter / review_stage_not_allowed, 409 review_stage_out_of_order / inspection_not_in_review / stale revision, 422 return_reason_required.
+- POST /v1/inspections/:id/review {expectedRevision, decision: approve|return, reason, flaggedQuestionIds?}. The API sends the DB strings "approved" / "returned" as p_decision. Errors (DB names): 403 self_review_not_allowed / inspection_review_not_permitted, 404 inspection_not_found, 409 inspection_not_reviewable, 409 inspection_revision_conflict (DB P0409 inspection_revision_conflict or inspection_review_stale), 422 flag_unknown_question / flags_only_on_return / reason_too_short, 503 busy_retry (lock timeout).
 - POST /v1/inspections/:id/resubmit {expectedRevision, reply}: routing per hybrid rule from STORED answers; 422 reply_required_when_unchanged.
 - POST /v1/inspections/:id/reopen {expectedRevision, reason}: separate privilege, only from approved, new revision, 403 reopen_not_permitted, 409 inspection_not_approved.
 - Evidence intent also accepts originalSha256 and originalBytes (original before compression). Schedules: frequency daily|weekly|monthly|yearly, interval 1..52; reason_too_short = 422.
 
 ### Round-3 notes
-- review: `reason` optional on approve, required (min 5) on return; `flaggedQuestionIds` (max 300) only with return (422 flags_only_valid_on_return otherwise), passed to the DB as p_flagged_question_ids.
+- review: `reason` optional on approve, required (min 5) on return; `flaggedQuestionIds` (max 300) only with return (422 flags_only_on_return otherwise), passed to the DB as p_flagged_question_ids.
 - The DB computes return routing and changed answers; src/policy/policy.ts is the executable spec used for test vectors and for a parity test against the DB function.
 - Schedules: one-off ("once") frequency is deliberately out (brief: daily, weekly, monthly, yearly). A one-off inspection is a normal assignment, not a schedule.
 
@@ -96,3 +96,21 @@ Do NOT deploy this backend to any environment until every object in `src/db-cont
 ## Operations note: stuck transactions
 
 Recommendation (not applied, needs approval): set `idle_in_transaction_session_timeout` (for example 30 s) on the API role so an abandoned client transaction cannot hold the `for update` row lock on a form and queue later calls. DE's lock_timeout (3 s) in the RPCs makes waiting calls fail fast instead of hanging.
+
+
+## Sync findings op and error codes (DB 067)
+Op `findings`: `{clientOpId, op:"findings", inspectionId, expectedRevision, findings:[{id uuid, questionId?, title 1-200, description? max 4000, priority low|medium|high|critical, photoRefs? max 10}], removeFindingIds:[uuid], confirmHiddenQuestionIds:[text], deviceNowAtSend?}`. `deviceNowAtSend` must be ISO 8601 with Z or an offset (else 400). An op `tenantId` different from the batch `tenantId` is refused (400 tenant_mismatch).
+The endpoint answers HTTP 200 with one result per op. Finding errors are NOT HTTP codes: a rejected op is `{status:"rejected", reason:"validation_failed", errors:[{code, question_id, detail}]}`. Codes: finding_id_required, finding_title_invalid, finding_description_invalid, finding_priority_invalid, finding_unknown_question, finding_on_hidden_question, finding_photo_refs_invalid, finding_id_conflict, finding_not_removable, too_many_findings. Applied: `{status:"applied", revision, findingIds, removedFindingIds}`. A rejected op does not move the revision: send the next op with the same expectedRevision. Other reject reasons are passed through as the DB sends them (site_access_lost, assignment_revoked, inspection_already_submitted, payload_mismatch, revision_conflict, inspection_returned, not_permitted, previous_op_rejected, op_not_supported, op_malformed).
+Whole-call failures: 403 forbidden, 409 inspection_revision_conflict, 503 busy_retry (Retry-After: 1), 502 database_error.
+
+## Route status vs the database (as of DE contract 060-067)
+| Route | DB function | Status |
+|---|---|---|
+| forms (11 routes) | api.form_* | on TEST, argument names verified against the live catalog |
+| POST /v1/inspections/sync | api.inspection_sync(p_ops) | in DE contract 061/067, NOT on TEST |
+| POST /v1/inspections/:id/review | api.inspection_review_decide | in DE contract 062, NOT on TEST |
+| POST /v1/inspections/:id/resubmit | api.inspection_resubmit | in DE contract 062, NOT on TEST |
+| POST /v1/inspections/:id/reopen | none (DE has inspection_reassign only) | SPEC ONLY, no DB function |
+| evidence routes (intent, confirm, download) | none in 060-067 | SPEC ONLY, no DB function (TEST has an older api.confirm_evidence(p_tenant_id, p_evidence_id), a different shape) |
+| schedules routes | none in 060-067 | SPEC ONLY, no DB function |
+Spec-only routes must not be part of any deploy, QA or acceptance claim until a DB function exists and its signature is added to test/fixtures-rpc-signatures-pending.json (verified:true).

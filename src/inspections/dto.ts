@@ -34,6 +34,12 @@ export class SyncOpDto {
   /** Device clock (ISO 8601 WITH Z or offset) when the op was sent. Forwarded as is; the DB strips it before computing the payload hash. */
   @IsOptional() @Matches(ISO_WITH_OFFSET, { message: 'deviceNowAtSend must be ISO 8601 with Z or an offset' }) deviceNowAtSend?: string;
 
+  // start / answers ops (DB 061), flat
+  @IsOptional() @IsUUID() templateId?: string;
+  @IsOptional() @IsUUID() siteId?: string;
+  @IsOptional() @IsString() @MaxLength(300) title?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(2000) @IsObject({ each: true }) answers?: Array<Record<string, unknown>>;
+
   // findings op (DB 067)
   @IsOptional() @IsUUID() tenantId?: string;
   @IsOptional() @IsInt() @Min(0) @Max(2147483647) expectedRevision?: number;

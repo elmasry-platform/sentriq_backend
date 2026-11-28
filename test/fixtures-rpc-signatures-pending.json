@@ -1,0 +1,149 @@
+{
+ "note": "Signatures of DB functions that are NOT on TEST yet. Fill required/optional from the DE migration (CREATE FUNCTION ...) and set verified:true. Until then the spec for that function is skipped. 'sent' is what the API sends today (a guess, not a signature).",
+ "functions": {
+  "inspection_sync": {
+   "verified": true,
+   "required": [
+    "p_ops"
+   ],
+   "optional": [],
+   "sent": [
+    "p_ops"
+   ],
+   "migration": "061/067",
+   "source": "DE API_CONTRACT_060_067 (local PG16, not TEST)"
+  },
+  "inspection_review_decide": {
+   "verified": true,
+   "required": [
+    "p_id",
+    "p_expected_revision",
+    "p_decision",
+    "p_reason"
+   ],
+   "optional": [
+    "p_flagged_question_ids"
+   ],
+   "sent": [
+    "p_id",
+    "p_expected_revision",
+    "p_decision",
+    "p_reason",
+    "p_flagged_question_ids"
+   ],
+   "migration": "062",
+   "source": "DE API_CONTRACT_060_067"
+  },
+  "inspection_resubmit": {
+   "verified": true,
+   "required": [
+    "p_id",
+    "p_expected_revision"
+   ],
+   "optional": [
+    "p_reply"
+   ],
+   "sent": [
+    "p_id",
+    "p_expected_revision",
+    "p_reply"
+   ],
+   "migration": "062",
+   "source": "DE API_CONTRACT_060_067"
+  },
+  "inspection_reopen": {
+   "verified": false,
+   "required": [],
+   "optional": [],
+   "sent": [
+    "p_id",
+    "p_expected_revision",
+    "p_reason"
+   ],
+   "migration": "062",
+   "warning": "NOT in DE contract 060-067 (only inspection_reassign exists): no DB function for reopen yet"
+  },
+  "evidence_create_intent": {
+   "verified": false,
+   "required": [],
+   "optional": [],
+   "sent": [
+    "p_tenant_id",
+    "p_client_id",
+    "p_inspection_id",
+    "p_question_id",
+    "p_file_name",
+    "p_mime_type",
+    "p_bytes",
+    "p_sha256",
+    "p_original_sha256",
+    "p_original_bytes"
+   ],
+   "migration": "063",
+   "warning": "Not in DE contract 060-067 (063/065 absent from the file): still unverified"
+  },
+  "evidence_confirm": {
+   "verified": false,
+   "required": [],
+   "optional": [],
+   "sent": [
+    "p_id",
+    "p_sha256"
+   ],
+   "migration": "063",
+   "warning": "TEST already has api.confirm_evidence(p_tenant_id, p_evidence_id) with a different shape Not in DE contract 060-067 (063/065 absent from the file): still unverified"
+  },
+  "evidence_get_download": {
+   "verified": false,
+   "required": [],
+   "optional": [],
+   "sent": [
+    "p_id"
+   ],
+   "migration": "063",
+   "warning": "Not in DE contract 060-067 (063/065 absent from the file): still unverified"
+  },
+  "schedule_create": {
+   "verified": false,
+   "required": [],
+   "optional": [],
+   "sent": [
+    "p_tenant_id",
+    "p_template_id",
+    "p_site_id",
+    "p_assignee",
+    "p_frequency",
+    "p_interval",
+    "p_start_date",
+    "p_end_date",
+    "p_timezone",
+    "p_due_after_days"
+   ],
+   "migration": "065",
+   "warning": "Not in DE contract 060-067 (063/065 absent from the file): still unverified"
+  },
+  "schedule_cancel": {
+   "verified": false,
+   "required": [],
+   "optional": [],
+   "sent": [
+    "p_id",
+    "p_reason"
+   ],
+   "migration": "065",
+   "warning": "Not in DE contract 060-067 (063/065 absent from the file): still unverified"
+  },
+  "schedule_reassign": {
+   "verified": false,
+   "required": [],
+   "optional": [],
+   "sent": [
+    "p_id",
+    "p_assignee",
+    "p_reason"
+   ],
+   "migration": "065",
+   "warning": "Not in DE contract 060-067 (063/065 absent from the file): still unverified"
+  }
+ }
+}

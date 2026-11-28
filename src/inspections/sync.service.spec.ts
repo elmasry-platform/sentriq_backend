@@ -1,4 +1,4 @@
-import { BadGatewayException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { InspectionSyncService, toDbOp } from './sync.service';
 import { PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 
@@ -45,24 +45,28 @@ describe('InspectionSyncService', () => {
     const o = toDbOp(T, { clientOpId: A, type: 'answers', inspectionId: B, payload: { answers: { q1: 'x' }, expectedRevision: 3, op: 'evil', tenantId: 'evil', clientOpId: 'evil' }, clientMeta: { a: 1 }, deviceNowAtSend: '2026-11-28T00:00:00Z' } as never);
     expect(o).toEqual({ answers: { q1: 'x' }, expectedRevision: 3, clientOpId: A, op: 'answers', tenantId: T, inspectionId: B, deviceNowAtSend: '2026-11-28T00:00:00Z' });
   });
-  it('findings op (DB 067 shape) is sent flat and a per-op tenantId is kept', () => {
+  it('findings op (DB 067 shape) is sent flat with the batch tenantId', () => {
     const F = '55555555-5555-4555-8555-555555555555';
     const o = toDbOp(T, { clientOpId: A, op: 'findings', inspectionId: B, expectedRevision: 4, findings: [{ id: F, title: 't', priority: 'high' }], removeFindingIds: [], confirmHiddenQuestionIds: ['q2'] } as never);
     expect(o).toEqual({ clientOpId: A, op: 'findings', tenantId: T, inspectionId: B, expectedRevision: 4, findings: [{ id: F, title: 't', priority: 'high' }], removeFindingIds: [], confirmHiddenQuestionIds: ['q2'] });
   });
-  // Built from DE's description of 067 (message relayed by main), NOT yet from a real DB log: replace with a captured response when DE supplies one.
-  it('DB response shape {results:[...]}: applied findings result and rejected validation errors pass through; DB reasons are not hidden', async () => {
-    const rpc = jest.fn().mockResolvedValue({ results: [
-      { clientOpId: A, status: 'applied', revision: 5, findingIds: ['f1'], removedFindingIds: [] },
-      { clientOpId: B, status: 'rejected', reason: 'validation_failed', errors: [{ code: 'finding_title_invalid', question_id: 'q1', detail: 'x' }] },
-      { clientOpId: T, status: 'rejected', reason: 'revision_conflict' },
-    ] });
-    const out = await svc(rpc).sync('t', { tenantId: T, ops: [op(A), op(B), op(T)] });
-    expect(out.results[0]).toMatchObject({ status: 'applied', revision: 5, findingIds: ['f1'] });
-    expect(out.results[1]).toMatchObject({ reason: 'validation_failed', errors: [{ code: 'finding_title_invalid' }] });
-    for (const r of ['revision_conflict', 'inspection_returned', 'not_permitted', 'previous_op_rejected', 'op_not_supported', 'op_malformed']) {
-      const o = await svc(jest.fn().mockResolvedValue({ results: [{ clientOpId: A, status: 'rejected', reason: r }] })).sync('t', { tenantId: T, ops: [op(A)] });
+  // Real samples from DE's local tests (API_CONTRACT_060_067: hse_sync_findings_067.test.sql FN21 and FN24; local PG16, not TEST).
+  it('real DB samples: applied findings result and rejected finding_on_hidden_question pass through; every DB reject reason is kept', async () => {
+    const TEN = '33333333-3333-4333-8333-333333333333';
+    const ok = { status: 'applied', revision: 3, clientOpId: 'e5000000-0000-0000-0000-000000000126', findingIds: ['e6000000-0000-0000-0000-000000000009'], inspectionId: 'e4000000-0000-0000-0000-000000000052', removedFindingIds: [] };
+    const bad = { status: 'rejected', reason: 'validation_failed', errors: [{ code: 'finding_on_hidden_question', detail: 'e6000000-0000-0000-0000-000000000010', question_id: 'q2' }], clientOpId: 'e5000000-0000-0000-0000-000000000131', inspectionId: 'e4000000-0000-0000-0000-000000000054' };
+    const mk2 = (r: unknown[]) => svc(jest.fn().mockResolvedValue({ results: r }));
+    const out = await mk2([ok, bad]).sync('t', { tenantId: TEN, ops: [{ ...op(ok.clientOpId), type: 'findings' }, { ...op(bad.clientOpId), type: 'findings' }] } as never);
+    expect(out.results[0]).toEqual(ok);
+    expect(out.results[1]).toEqual(bad);
+    for (const r of ['site_access_lost', 'assignment_revoked', 'inspection_already_submitted', 'payload_mismatch', 'revision_conflict', 'inspection_returned', 'not_permitted', 'previous_op_rejected', 'op_not_supported', 'op_malformed']) {
+      const o = await mk2([{ clientOpId: A, status: 'rejected', reason: r }]).sync('t', { tenantId: TEN, ops: [op(A)] } as never);
       expect(o.results[0].reason).toBe(r);
     }
+  });
+  it('an op tenantId different from the batch tenantId is refused with 400 tenant_mismatch; equal is fine', () => {
+    const other = '99999999-9999-4999-8999-999999999999';
+    expect(() => toDbOp(T, { clientOpId: A, op: 'start', inspectionId: B, tenantId: other } as never)).toThrow(BadRequestException);
+    expect(toDbOp(T, { clientOpId: A, op: 'start', inspectionId: B, tenantId: T } as never).tenantId).toBe(T);
   });
 });
