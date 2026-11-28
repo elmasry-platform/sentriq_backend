@@ -144,6 +144,17 @@ describe('EvidenceService', () => {
         await mk(rpc as unknown as jest.Mock).createIntent('t', { ...dto, linkedType: 'action' as const });
         expect(rpc.mock.calls.map((c) => c[0])).toEqual(['evidence_usage', 'evidence_create_intent']);
       });
+      it('flag on: null limits are NOT turned into the policy 20 / 100 MB: exact DB answer with 0 used, and one with 500 files and 900 MB already counted, both reach evidence_create_intent', async () => {
+        evidenceFlags.usageRpc = true;
+        for (const used of [{ count: 0, bytes: 0 }, { count: 500, bytes: 900 * MB }]) {
+          const rpc = rpcWith({ inspectionId: null, ...used, maxFiles: null, maxBytes: null });
+          await mk(rpc as unknown as jest.Mock).createIntent('t', { ...dto, linkedType: 'action' as const, fileName: 'a.pdf', mimeType: 'application/pdf', bytes: 25 * MB });
+          expect(rpc.mock.calls.map((c) => c[0])).toEqual(['evidence_usage', 'evidence_create_intent']);
+        }
+        const capped = rpcWith({ inspectionId: V, count: 20, bytes: 0, maxFiles: 20, maxBytes: 100 * MB });
+        const e = await mk(capped as unknown as jest.Mock).createIntent('t', dto).catch((x) => x);
+        expect((e as HttpException).getResponse()).toEqual({ code: 'evidence_inspection_full' });
+      });
       it('flag on: a malformed or failing usage answer fails closed (502 database_error) and never reaches evidence_create_intent', async () => {
         evidenceFlags.usageRpc = true;
         for (const bad of [null, {}, { count: '1', bytes: 1 }, { count: 1, bytes: -1 }, { count: 1, bytes: 1, maxFiles: 'x' }]) {
