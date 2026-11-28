@@ -26,7 +26,10 @@ export function toDbOp(batchTenantId: string, o: SyncOpDto): Record<string, unkn
   if (o.tenantId !== undefined && o.tenantId !== batchTenantId) throw new BadRequestException({ code: 'tenant_mismatch', clientOpId: o.clientOpId });
   const { payload, type, op, clientMeta: _clientMeta, ...rest } = o as SyncOpDto & { payload?: Record<string, unknown> };
   void _clientMeta;
-  const flat: Record<string, unknown> = { ...(payload ?? {}), ...rest };
+  // Drop undefined keys from the DTO side BEFORE merging: a class instance made by the ValidationPipe carries every declared optional field as an own key (undefined),
+  // and that must not overwrite the same field sent inside payload (found by the full-pipeline test; plain-object unit tests did not show it).
+  const top = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
+  const flat: Record<string, unknown> = { ...(payload ?? {}), ...top };
   for (const k of Object.keys(flat)) if (flat[k] === undefined) delete flat[k];
   return { ...flat, clientOpId: o.clientOpId, op: op ?? type, tenantId: batchTenantId, inspectionId: o.inspectionId };
 }

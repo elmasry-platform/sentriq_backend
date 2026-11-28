@@ -1,5 +1,6 @@
 import { Logger, PayloadTooLargeException, BadGatewayException, BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { InspectionSyncService, toDbOp } from './sync.service';
+import { SyncOpDto } from './dto';
 import { BusyException, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 
 const A = '11111111-1111-4111-8111-111111111111', B = '22222222-2222-4222-8222-222222222222', T = '33333333-3333-4333-8333-333333333333';
@@ -104,6 +105,12 @@ describe('InspectionSyncService', () => {
       expect(logged.join(' ')).toContain('code=22023');
       expect(logged.join(' ')).not.toContain('secret');
     });
+  });
+  it('an op built like the ValidationPipe builds it (declared optional fields present as undefined) keeps payload.expectedRevision', () => {
+    const dto = Object.assign(new SyncOpDto(), { clientOpId: A, type: 'answers', inspectionId: B, payload: { expectedRevision: 3, answers: [] } });
+    for (const k of ['templateId', 'siteId', 'title', 'answers', 'expectedRevision', 'tenantId', 'clientMeta', 'deviceNowAtSend']) (dto as unknown as Record<string, unknown>)[k] = (dto as unknown as Record<string, unknown>)[k];
+    const o = toDbOp(T, dto);
+    expect(o).toMatchObject({ expectedRevision: 3, op: 'answers', tenantId: T });
   });
   it('a start, answers, findings, submit chain keeps each expectedRevision as sent (start has none); a DB revision_conflict result is a per-op rejection that passes through', async () => {
     const ids = [A, B, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'];

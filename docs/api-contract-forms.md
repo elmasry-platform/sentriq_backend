@@ -266,7 +266,8 @@ The body is `{code}` (and `message` only where noted). Show the UI text for the 
 | evidence_object_missing | 409 | same | The file did not finish uploading. Upload it again. | لم يكتمل رفع الملف. ارفعه مرة أخرى. |
 | evidence_supersede_invalid | 409 | same | This file cannot be replaced. | لا يمكن استبدال هذا الملف. |
 | evidence_request_id_reused | 409 | same | This upload id was already used. Start the upload again. | تم استخدام معرّف الرفع هذا من قبل. ابدأ الرفع من جديد. |
-| evidence_not_available | 409 | same | This file is not available to download. | هذا الملف غير متاح للتنزيل. |
+| evidence_not_available (DB name) | 409 | same | This file is not available to download. | هذا الملف غير متاح للتنزيل. |
+| evidence_not_available (Backend download gate, body also has scanStatus) | 423 | same | The file is still being checked or was blocked, so it cannot be opened yet. | الملف قيد الفحص أو تم حظره، لذلك لا يمكن فتحه الآن. |
 | evidence_infected | 422 | same | The file was blocked because it may contain a virus. | تم حظر الملف لأنه قد يحتوي على فيروس. |
 | evidence_hash_mismatch / evidence_hash_invalid / evidence_content_mismatch / evidence_object_mismatch | 422 | same | The file changed or was damaged during upload. Upload it again. | تغيّر الملف أو تضرر أثناء الرفع. ارفعه مرة أخرى. |
 | evidence_detected_mime_invalid / evidence_mime_mismatch / evidence_type_not_allowed / evidence_type_blocked / evidence_archive_refused | 422 | same | This file type is not allowed. | نوع هذا الملف غير مسموح. |

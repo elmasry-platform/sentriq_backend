@@ -5,6 +5,10 @@ Written from the Backend code and DE's files. NOTHING here has been run. It is a
 Reading an answer: a 502 `database_error` means the Backend called a DB function or view that is missing, has another signature, or raised a name nobody mapped. It is never a "pass". A 500 is a Backend bug. Any body that contains raw DB text, a stack, a token or hidden answers is a failure.
 
 ## 0. Before the first call
+**069 version.** Schedules are tested against 069 v7 (hash d5bb78fb3b, rollback 0f77a5f8e6 as named by DE; the hash type is DE's). Before the first schedule call, compare the hash of the applied file with those, and read the live signatures of schedule_create/cancel/reassign/upgrade and the columns of v_schedules and v_occurrences. I have NOT seen the v7 file: my checks and mapping were written from an earlier 069 (484b5dcf446e sha256 prefix of the copy in my migrations folder). Any difference in a signature, a returned key or an error name is a Backend change to make first.
+
+**Request awaiting Mohamed (NOT approved, NOT run).** One read-only statement to confirm how `auth.uid()` is defined in TEST: `select pg_get_functiondef('auth.uid()'::regprocedure)`. It reads a function definition only. Run it only if Mohamed approves, through an approved route, and never paste any key or token with it. Why: every RLS rule and every api.* function relies on auth.uid() reading the forwarded user token.
+
 **Target check (before ANY real run).** Print only the HOST of the SUPABASE_URL the local Backend was started with, for example `node -e "console.log(new URL(process.env.SUPABASE_URL).host)"`, never the anon key or any token. Compare it by eye with `ekwimtbmfouiobjwpuev.supabase.co`. Anything else: stop. The live-check script's CONFIRM_TARGET is a second guard, not a replacement for this.
 
 **Approvals.** Sections 3, 5 and 6 CREATE rows on TEST (inspections, sync operations, schedules and occurrences, evidence rows and files). Each needs Mohamed's own approval for TEST data, relayed by the parent, limited to QA Co 1 (991c4017-5906-416c-9081-04d93923ca46) and QA Co 2 (8be466fa-897f-4c3a-a77b-b312926d5b8b) and their fixture users. Sections 1, 2 and the live-check script only read. The read-only SQL in step 1 below runs only through an already approved route; no service-role key appears in any message, file or command.
@@ -39,7 +43,7 @@ Reading an answer: a 502 `database_error` means the Backend called a DB function
 All through POST /v1/inspections/sync, HTTP 200 every time: read results[].status and reason, never only the HTTP code.
 | Step | Expect in results[0] | A different answer means |
 |---|---|---|
-| start (three-key employee, published template) | applied | rejected template_version_retired_or_missing: a key is missing (needs forms.read tenant, inspections.read and create at the site) or the template is not published |
+| start (three-key employee, published template; templateId, siteId, title inside `payload` OR on the op) | applied; check the DB row got templateId, siteId and title either way | rejected template_version_retired_or_missing: a key is missing (needs forms.read tenant, inspections.read and create at the site) or the template is not published |
 | same op again (same clientOpId and payload) | duplicate | applied twice = idempotency broken, stop |
 | same clientOpId, different payload | rejected payload_mismatch, stored row unchanged | applied = overwrite, stop |
 | answers op (with expectedRevision) | applied | rejected revision_conflict: stale revision; validation_failed: details lists codes |
@@ -88,8 +92,9 @@ All through POST /v1/inspections/sync, HTTP 200 every time: read results[].statu
 | intent that would exceed the per-inspection count or total (100 MB) | 422 evidence_inspection_full / evidence_inspection_bytes_exceeded (DB aggregate checks; 422, not 413) | 413 here = the mapping changed |
 | confirm before the file is uploaded | 409 evidence_object_missing | |
 | confirm with a wrong sha256 | 422 evidence_hash_mismatch | |
-| download while scan is pending | 409 evidence_scan_required | 200 before a clean scan = scan gate broken, stop |
-| download an infected file | 409 evidence_not_available or 422 evidence_infected | 200 = stop |
+| download while scan is pending | 423 `evidence_not_available` with `scanStatus` (the Backend's own gate; same code name as the DB's 409) | 200 before a clean scan = scan gate broken, stop |
+| download when the signed link cannot be made | 403 forbidden | |
+| download an infected file | 423 evidence_not_available (scanStatus infected) or 422 evidence_infected from the DB | 200 = stop |
 | discard | 204 | |
 
 ## 7. After the run

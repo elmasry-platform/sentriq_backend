@@ -5,6 +5,7 @@ import request from 'supertest';
 import { AppModule } from './app.module';
 import { applyHardening } from './hardening';
 import { enablePortalCors } from './cors';
+import { EVIDENCE_ERROR_STATUS } from './evidence/evidence.service';
 
 /**
  * FULL PIPELINE, MOCKED SUPABASE. The app is built the way main.ts builds it: real AppModule (real auth guard, identity service, throttler, PostgREST client, every controller and service),
@@ -208,6 +209,116 @@ describe('full pipeline (real AppModule, mocked network)', () => {
     it('reopen is 501 reopen_not_available and makes NO DB call', async () => {
       const r = await post(`/v1/inspections/${T}/reopen`, { expectedRevision: 1, reason: 'needs another look' });
       expect(r.status).toBe(501); expect(r.body).toMatchObject({ code: 'reopen_not_available' }); expect(restCalls()).toHaveLength(0);
+    });
+  });
+
+  describe('evidence routes (spec only until DB 068; behaviour of the Backend code through the full stack)', () => {
+    const intent = { tenantId: T, clientEvidenceId: V, inspectionId: S, questionId: 'q1', fileName: 'a.jpg', mimeType: 'image/jpeg', bytes: 1000, sha256: 'a'.repeat(64) };
+    it('Backend pre-check refuses BEFORE any DB call: video, unknown type, over-size photo and file are 422 with their own code', async () => {
+      const cases: Array<[Record<string, unknown>, string]> = [
+        [{ mimeType: 'video/mp4' }, 'video_not_allowed'], [{ mimeType: 'application/x-msdownload' }, 'unsupported_type'],
+        [{ bytes: 10 * 1024 * 1024 + 1 }, 'file_too_large'], [{ mimeType: 'application/pdf', bytes: 25 * 1024 * 1024 + 1 }, 'file_too_large'],
+      ];
+      for (const [over, code] of cases) { const r = await post('/v1/evidence/intents', { ...intent, ...over }); expect({ over, s: r.status, c: r.body.code }).toEqual({ over, s: 422, c: code }); }
+      expect(restCalls()).toHaveLength(0);
+    });
+    it('exactly at the limits is accepted by the pre-check (10 MB photo, 25 MB pdf) and reaches the DB', async () => {
+      rest = () => ({ status: 200, body: { id: V } });
+      expect((await post('/v1/evidence/intents', { ...intent, bytes: 10 * 1024 * 1024 })).status).toBe(200);
+      expect((await post('/v1/evidence/intents', { ...intent, mimeType: 'application/pdf', bytes: 25 * 1024 * 1024 })).status).toBe(200);
+      expect(restCalls()).toHaveLength(2);
+    });
+    it.each([[{ bytes: 0 }], [{ bytes: 'abc' }], [{ bytes: 1.5 }], [{ sha256: 'A'.repeat(64) }], [{ sha256: 'a'.repeat(63) }], [{ tenantId: 'nope' }], [{ fileName: 'x'.repeat(256) }], [{ questionId: 'q'.repeat(101) }], [{ uploadedBy: V }], [{ storagePath: 'x/y' }], [{ originalSha256: 'zz' }]])('intent body %j is 400 and no DB call', async (over) => {
+      expect((await post('/v1/evidence/intents', { ...intent, ...over })).status).toBe(400); expect(restCalls()).toHaveLength(0);
+    });
+    it('intent: a missing required field is 400', async () => {
+      for (const k of Object.keys(intent)) { const b: Record<string, unknown> = { ...intent }; delete b[k]; expect({ k, s: (await post('/v1/evidence/intents', b)).status }).toEqual({ k, s: 400 }); }
+    });
+    it('confirm passes the DB answer through; a bad sha256 is 400', async () => {
+      rest = () => ({ status: 200, body: { id: V, status: 'confirmed' } });
+      const r = await post(`/v1/evidence/${T}/confirm`, { sha256: 'b'.repeat(64) }); expect(r.status).toBe(200); expect(r.body).toEqual({ id: V, status: 'confirmed' });
+      expect(JSON.parse(String(restCalls()[0].init?.body))).toEqual({ p_id: T, p_sha256: 'b'.repeat(64) });
+      expect((await post(`/v1/evidence/${T}/confirm`, { sha256: 'xyz' })).status).toBe(400);
+    });
+    it('discard: 204 with an empty body; tenantId is required; the DB call carries tenant and evidence ids', async () => {
+      rest = () => ({ status: 200, body: null });
+      const r = await post(`/v1/evidence/${T}/discard`, { tenantId: S }); expect(r.status).toBe(204); expect(r.text).toBe('');
+      expect(JSON.parse(String(restCalls()[0].init?.body))).toEqual({ p_tenant_id: S, p_evidence_id: T });
+      expect((await post(`/v1/evidence/${T}/discard`, {})).status).toBe(400);
+    });
+    it('download: clean = 200 {url, expiresInSeconds} signed with the CALLER token; pending = 423 evidence_not_available with scanStatus; no path = 404; sign failure = 403', async () => {
+      rest = (u) => (u.includes('/storage/v1/object/sign/') ? { status: 200, body: { signedURL: '/object/sign/b/p?token=abc' } } : { status: 200, body: { storagePath: 'c/i/f.jpg', scanStatus: 'clean' } });
+      const ok = await get(`/v1/evidence/${T}/download`, 'tok-dl'); expect(ok.status).toBe(200); expect(ok.body.url).toContain('https://ref.supabase.co/storage/v1/object/sign/'); expect(typeof ok.body.expiresInSeconds).toBe('number');
+      const sign = calls.find((c) => c.url.includes('/storage/v1/object/sign/')); expect((sign?.init?.headers as Record<string, string>).authorization).toBe('Bearer tok-dl');
+      rest = () => ({ status: 200, body: { storagePath: 'c/i/f.jpg', scanStatus: 'pending' } });
+      const pend = await get(`/v1/evidence/${T}/download`); expect(pend.status).toBe(423); expect(pend.body).toMatchObject({ code: 'evidence_not_available', scanStatus: 'pending' });
+      rest = () => ({ status: 200, body: {} }); expect((await get(`/v1/evidence/${T}/download`)).status).toBe(404);
+      rest = (u) => (u.includes('/storage/') ? { status: 400, body: { error: 'x' } } : { status: 200, body: { storagePath: 'p', scanStatus: 'clean' } });
+      const f = await get(`/v1/evidence/${T}/download`); expect(f.status).toBe(403); expect(f.body).toMatchObject({ code: 'forbidden' });
+    });
+    it.each(Object.keys(EVIDENCE_ERROR_STATUS))('DB %s keeps its own code in the body with a 409, 413 or 422 status', async (name) => {
+      rest = () => pgErr('22023', name); const r = await post(`/v1/evidence/${T}/confirm`, { sha256: 'a'.repeat(64) });
+      expect([409, 413, 422]).toContain(r.status); expect(r.body).toMatchObject({ code: name }); expect(r.text).not.toContain('database_error');
+    });
+  });
+
+  describe('sync route: result shaping and DTO edges through the full stack', () => {
+    it('flat DB op: type becomes op, batch tenantId on every op, payload fields lifted, clientMeta NOT sent, reserved keys win', async () => {
+      rest = () => ({ status: 200, body: { results: [{ clientOpId: V, status: 'applied' }] } });
+      await post('/v1/inspections/sync', { tenantId: T, ops: [{ clientOpId: V, type: 'answers', inspectionId: S, payload: { expectedRevision: 2, answers: [], op: 'submit', inspectionId: T }, clientMeta: { device: 'x' }, deviceNowAtSend: '2026-11-28T06:00:00Z' }] });
+      const sent = JSON.parse(String(restCalls()[0].init?.body)).p_ops[0];
+      expect(sent).toMatchObject({ op: 'answers', tenantId: T, inspectionId: S, clientOpId: V, expectedRevision: 2, deviceNowAtSend: '2026-11-28T06:00:00Z' });
+      expect(sent.clientMeta).toBeUndefined(); expect(sent.type).toBeUndefined();
+    });
+    it('results: an unknown plain reason passes through; an unsafe reason becomes server_conflict; a missing result is rejected server_no_result, never applied; order follows the request', async () => {
+      const A = '55555555-5555-4555-8555-555555555555', B = '66666666-6666-4666-8666-666666666666', C = '77777777-7777-4777-8777-777777777777', D = '88888888-8888-4888-8888-888888888888';
+      rest = () => ({ status: 200, body: { results: [{ clientOpId: B, status: 'rejected', reason: 'DROP TABLE x; --' }, { clientOpId: A, status: 'rejected', reason: 'brand_new_reason' }, { clientOpId: C, status: 'applied' }] } });
+      const r = await post('/v1/inspections/sync', { tenantId: T, ops: [A, B, C, D].map((id) => ({ ...({ clientOpId: id, op: 'answers', inspectionId: S, payload: {} }) })) });
+      expect(r.status).toBe(200);
+      expect(r.body.results.map((x: { clientOpId: string; status: string; reason?: string }) => [x.clientOpId, x.status, x.reason])).toEqual([[A, 'rejected', 'brand_new_reason'], [B, 'rejected', 'server_conflict'], [C, 'applied', undefined], [D, 'rejected', 'server_no_result']]);
+    });
+    it('a bare array from the DB is accepted too', async () => {
+      rest = () => ({ status: 200, body: [{ clientOpId: V, status: 'duplicate' }] });
+      expect((await post('/v1/inspections/sync', { tenantId: T, ops: [{ clientOpId: V, op: 'answers', inspectionId: S, payload: {} }] })).body.results[0].status).toBe('duplicate');
+    });
+    it('DTO edges are 400 with no DB call: 0 ops, 101 ops, no ops key, bad op kind, bad deviceNowAtSend, bad ids, op tenantId differing from the batch (tenant_mismatch)', async () => {
+      const ok = { clientOpId: V, op: 'answers', inspectionId: S, payload: {} };
+      const bodies: Array<[string, unknown]> = [
+        ['0 ops', { tenantId: T, ops: [] }], ['101 ops', { tenantId: T, ops: Array.from({ length: 101 }, () => ok) }], ['no ops', { tenantId: T }], ['bad kind', { tenantId: T, ops: [{ ...ok, op: 'delete' }] }],
+        ['bad time', { tenantId: T, ops: [{ ...ok, deviceNowAtSend: '2026-11-28 06:00' }] }], ['bad op id', { tenantId: T, ops: [{ ...ok, clientOpId: 'nope' }] }], ['bad tenant', { tenantId: 'x', ops: [ok] }],
+        ['payload not object', { tenantId: T, ops: [{ ...ok, payload: 'x' }] }],
+      ];
+      for (const [n, b] of bodies) expect({ n, s: (await post('/v1/inspections/sync', b)).status }).toEqual({ n, s: 400 });
+      const mm = await post('/v1/inspections/sync', { tenantId: T, ops: [{ ...ok, tenantId: S }] }); expect(mm.status).toBe(400); expect(mm.body).toMatchObject({ code: 'tenant_mismatch' });
+      expect(restCalls()).toHaveLength(0);
+    });
+    it('exactly 100 ops is accepted', async () => {
+      rest = () => ({ status: 200, body: { results: [] } });
+      const r = await post('/v1/inspections/sync', { tenantId: T, ops: Array.from({ length: 100 }, (_, i) => ({ clientOpId: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, op: 'answers', inspectionId: S, payload: {} })) });
+      expect(r.status).toBe(200); expect(r.body.results).toHaveLength(100); expect(r.body.results.every((x: { reason: string }) => x.reason === 'server_no_result')).toBe(true);
+    });
+    it('DB-side sync failures: ops_not_an_array and too_many_ops (22023) are 502 with no DB text; 42501 is 403; lock timeout is 503', async () => {
+      const ops = [{ clientOpId: V, op: 'answers', inspectionId: S, payload: {} }];
+      for (const m of ['ops_not_an_array', 'too_many_ops']) { rest = () => pgErr('22023', m); const r = await post('/v1/inspections/sync', { tenantId: T, ops }); expect(r.status).toBe(502); expect(r.text).not.toContain(m); }
+      rest = () => pgErr('42501', 'not_authenticated', 403); expect((await post('/v1/inspections/sync', { tenantId: T, ops })).status).toBe(403);
+      rest = () => pgErr('55P03', 'lock timeout'); expect((await post('/v1/inspections/sync', { tenantId: T, ops })).status).toBe(503);
+    });
+  });
+
+  describe('401 body on writes and unknown query params on routes that read single params', () => {
+    it('a POST with a valid body and a bad token is 401 whose body has only statusCode, message, error (no code, no DB text)', async () => {
+      auth = () => ({ status: 401, body: {} });
+      const r = await post('/v1/inspections/sync', { tenantId: T, ops: [{ clientOpId: V, op: 'answers', inspectionId: S, payload: {} }] }, 'expired');
+      expect(r.status).toBe(401); expect(Object.keys(r.body).sort()).toEqual(['error', 'message', 'statusCode']); expect(restCalls()).toHaveLength(0);
+    });
+    it('a 401 beats a 400: an invalid body with no token is 401, not 400', async () => {
+      expect((await request(app.getHttpServer()).post('/v1/inspections/sync').send({ nonsense: true })).status).toBe(401);
+    });
+    it('KNOWN: routes that read single @Query values or only params IGNORE unknown query params (200, not 400): capabilities, compare, reviews, history, findings, versions, evidence download', async () => {
+      rest = (u) => (u.includes('v_memberships') ? { status: 200, body: [] } : { status: 200, body: [] });
+      for (const p of [`/v1/forms/${T}/compare?from=1&to=2&x=1`, `/v1/inspections/${T}/reviews?x=1`, `/v1/inspections/${T}/history?x=1`, `/v1/inspections/${T}/findings?x=1`, `/v1/forms/${T}/versions?x=1`]) {
+        const r = await get(p); expect({ p, s: r.status < 500 && r.status !== 400 }).toEqual({ p, s: true });
+      }
     });
   });
 

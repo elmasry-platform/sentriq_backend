@@ -10,12 +10,14 @@
 const e = process.env;
 // DRY_RUN=1: list every check and what it expects, call nothing (no network, no token, no target needed). Use it to read the plan.
 const DRY = e.DRY_RUN === '1';
+// Schedules are written for DB 069 v7 (hash d5bb78fb3b, rollback 0f77a5f8e6, as named by DE). This script does not verify the applied file: compare the hash by hand (docs/first-test-run.md, section 0).
+const EXPECTED_069 = 'v7 d5bb78fb3b (rollback 0f77a5f8e6)';
 if (DRY) { e.CONFIRM_TARGET ??= 'ekwimtbmfouiobjwpuev'; e.BASE_URL ??= 'http://dry-run.invalid'; e.TOKEN ??= 'dry'; e.TENANT_ID ??= '00000000-0000-4000-8000-000000000000'; e.FORM_ID ??= e.TENANT_ID; e.INSPECTION_ID ??= e.TENANT_ID; e.SITE_ID ??= e.TENANT_ID; }
 for (const n of ['CONFIRM_TARGET', 'BASE_URL', 'TOKEN', 'TENANT_ID']) if (!e[n]) { console.error(`missing ${n}`); process.exit(2); }
 const TEST_REF = 'ekwimtbmfouiobjwpuev';
 if (e.CONFIRM_TARGET !== TEST_REF) { console.error(`refusing: CONFIRM_TARGET must equal the TEST project ref (${TEST_REF})`); process.exit(2); }
 const base = e.BASE_URL.replace(/\/+$/, '');
-console.log(`TARGET ${TEST_REF} | BASE_URL ${base} | read-only checks, nothing is written`);
+console.log(`TARGET ${TEST_REF} | BASE_URL ${base} | read-only checks, nothing is written | schedules expect 069 ${EXPECTED_069}`);
 const U = () => crypto.randomUUID();
 const call = async (method, path, body, token = e.TOKEN) => {
   const h = { 'content-type': 'application/json' }; if (token) h.authorization = `Bearer ${token}`;
