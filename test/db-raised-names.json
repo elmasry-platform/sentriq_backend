@@ -49,6 +49,7 @@
   "form_return_reason_required",
   "form_revision_conflict",
   "form_status_transition_not_allowed",
+  "form_status_unchanged",
   "form_validation_failed",
   "form_version_not_found",
   "inspection_not_found",
@@ -88,7 +89,8 @@
   "not_authenticated",
   "inspection_create_not_allowed",
   "inspection fields or transition are restricted",
-  "reviewers can only change workflow state"
+  "reviewers can only change workflow state",
+  "inspection_not_permitted"
  ],
  "sync_op_reason_not_http": [
   "assignment_revoked",
@@ -97,7 +99,9 @@
   "revision_conflict",
   "site_access_lost",
   "template_version_retired_or_missing",
-  "validation_failed"
+  "validation_failed",
+  "evaluation_not_permitted",
+  "inspection_already_submitted"
  ],
  "intentionally_502": [
   "ops_not_an_array",
@@ -106,11 +110,21 @@
   "draft inspection has invalid workflow fields",
   "submitted inspection must enter reviewer_1",
   "inspection must start as draft or submitted",
-  "new inspection revision must be 1"
+  "new inspection revision must be 1",
+  "invalid_decision",
+  "evidence_confirm_moved_to_evidence_confirm",
+  "evidence_is_final",
+  "evidence_report_fields_are_set_by_the_service"
  ],
- "not_error_names": [],
+ "not_error_names": [
+  "submitted inspection must carry submitted_at",
+  "review decision required"
+ ],
  "mapped_by_sqlstate": [
-  "inspection review is stale"
+  "inspection review is stale",
+  "approved inspection is immutable",
+  "form_locked_try_again"
  ],
- "_note_trigger_names": "Names with spaces are table-trigger guards (direct writes). The Backend never writes tables, so 23514 ones are Backend/DB bugs and stay 502 on purpose. 40001 is a conflict: 409."
+ "_note_trigger_names": "Names with spaces are table-trigger guards (direct writes). The Backend never writes tables, so 23514 ones are Backend/DB bugs and stay 502 on purpose. 40001 is a conflict: 409.",
+ "_note_unreachable": "invalid_decision: the DTO only allows approve/return, so the DB name is unreachable from a route. The three evidence_ internal names are not reachable from Backend routes."
 }

@@ -12,7 +12,7 @@ export function mapFormError(error: unknown): Error {
   const body = (code: string, extra: Record<string, unknown> = {}) => ({ code, ...extra });
   if (m === 'form_revision_conflict') return new ConflictException(body('form_revision_conflict'));
   if (m === 'form_locked_in_approval') return new HttpException(body('form_locked_in_approval'), 423);
-  if (['form_status_transition_not_allowed', 'form_content_change_requires_draft', 'form_insert_must_be_draft', 'form_not_in_approval'].includes(m)) {
+  if (['form_status_transition_not_allowed', 'form_status_unchanged', 'form_content_change_requires_draft', 'form_insert_must_be_draft', 'form_not_in_approval'].includes(m)) {
     return new ConflictException(body(m));
   }
   if (m === 'form_approver_must_differ_from_author') {

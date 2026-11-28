@@ -86,6 +86,11 @@ const CASES: Array<[Route, string, string, number, number, string]> = [
   [REVIEW, 'inspection fields or transition are restricted', '42501', 403, 403, 'forbidden'],
   [REVIEW, 'invalid inspection workflow transition', '23514', 400, 502, ''],
   [SYNC, 'too_many_ops', '22023', 400, 502, ''],
+  [APPROVE, 'form_status_unchanged', '23514', 400, 409, 'form_status_unchanged'],
+  [APPROVE, 'form_locked_try_again', '55P03', 400, 503, 'busy_retry'],
+  [REVIEW, 'inspection_not_permitted', '42501', 403, 403, 'forbidden'],
+  [REVIEW, 'invalid_decision', '22023', 400, 502, ''],
+  [REASSIGN, 'approved inspection is immutable', '23514', 400, 409, 'inspection_approved_immutable'],
   // lock timeout is retryable, any unknown DB name is a Backend 502 and never leaks the DB text
   [REVIEW, 'canceling statement due to lock timeout', '55P03', 400, 503, 'busy_retry'],
   [SCHED_CANCEL, 'some_new_db_error_name', 'XX000', 500, 502, ''],
