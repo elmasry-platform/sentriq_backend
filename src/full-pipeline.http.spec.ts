@@ -145,6 +145,17 @@ describe('full pipeline (real AppModule, mocked network)', () => {
       const r = await post('/v1/inspections/sync', { tenantId: T, ops: [op({}), { ...op({}), clientOpId: 'nope' }] });
       expect(r.status).toBe(400); expect(JSON.stringify(r.body.message)).toMatch(/ops\.1\.clientOpId/);
     });
+    it('sync: DB 073 log cap (SY001 sync_log_cap_reached, PostgREST status 400) is 429 with Retry-After: 60, one DB call, no DB text; an unknown SQLSTATE is 502 database_error without the DB message', async () => {
+      const body = { tenantId: T, ops: [{ clientOpId: V, op: 'start', inspectionId: S, payload: {} }] };
+      rest = () => pgErr('SY001', 'sync_log_cap_reached');
+      const r = await post('/v1/inspections/sync', body);
+      expect(r.status).toBe(429); expect(r.body).toMatchObject({ code: 'sync_log_cap_reached', retryAfterSeconds: 60 }); expect(r.headers['retry-after']).toBe('60'); expect(restCalls()).toHaveLength(1);
+      rest = () => pgErr('XX999', 'secret internal detail');
+      const u = await post('/v1/inspections/sync', body);
+      expect(u.status).toBe(502); expect(JSON.stringify(u.body)).not.toContain('secret internal detail');
+      rest = () => pgErr('SY001', 'some_other_name');
+      expect((await post('/v1/inspections/sync', body)).status).toBe(502);
+    });
     it('sync: a huge stray key that the allow-list drops does NOT count toward the size limit and is never sent', async () => {
       const r = await post('/v1/inspections/sync', { tenantId: T, ops: [op({ blob: 'x'.repeat(950_000) })] });
       expect(r.status).not.toBe(413);

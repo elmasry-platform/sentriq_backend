@@ -1,6 +1,6 @@
 import { isUUID } from 'class-validator';
 import { BadGatewayException, PayloadTooLargeException, BadRequestException, ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
-import { PostgrestError, PostgrestService, BusyException, isLockTimeout } from '../supabase/postgrest.service';
+import { PostgrestError, PostgrestService, BusyException, SyncCapException, isLockTimeout } from '../supabase/postgrest.service';
 import { SyncBatchDto, SyncOpDto } from './dto';
 
 /** The DB refuses p_ops text above 1,048,576 bytes (after the tenantId is added to each op). We stop at 900 KB, before any DB call: the client can fix it by sending fewer ops. */
@@ -96,6 +96,8 @@ export class InspectionSyncService {
       raw = await this.pg.rpc('inspection_sync', { p_ops: pOps }, token);
     } catch (e) {
       if (isLockTimeout(e)) throw new BusyException();
+      // DB 073 draft: the log cap (SY001, message sync_log_cap_reached) fails the whole call. PostgREST reports an unknown SQLSTATE as 400, so match on code and message, not on the status. Retry later, never a blocked entry.
+      if (e instanceof PostgrestError && e.code === 'SY001' && e.message === 'sync_log_cap_reached') throw new SyncCapException();
       // The DB's own size refusal (22023, message payload_too_large) is the client's to fix: 413. Other 22023 (ops_not_an_array, too_many_ops) are OUR bugs: log, 502.
       if (e instanceof PostgrestError && e.code === '22023') {
         if (e.message === 'payload_too_large') throw new PayloadTooLargeException({ code: 'payload_too_large' });

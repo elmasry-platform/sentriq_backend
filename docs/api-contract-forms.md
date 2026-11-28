@@ -149,6 +149,7 @@ Rules behind the table: the DB stores the result of every op it ran (same client
 | 409 inspection_revision_conflict (whole call, 40001/P0409) | no | rare (not the per-op revision_conflict). Read the inspection again, rebuild the ops with the new expectedRevision and NEW clientOpIds | resends the same batch |
 | 429 | no | wait (back off, at least a few seconds), resend | resends at once |
 | 503 busy_retry | no | wait `Retry-After` (1 s) and back off, resend the same batch (safe: the DB replays) | |
+| 429 sync_log_cap_reached (DB 073 draft; whole call rolled back, `Retry-After: 60`) | no | wait at least a minute, then resend the same batch; the cap is per hour, so keep backing off (minutes) while it repeats | resends at once |
 | 502 database_error | no | a Backend or DB fault: back off long (minutes), after 3 tries park the queue and report; a permanent cause (missing DB function) never clears by itself | retries at a fixed short interval without end |
 | rejected `revision_conflict` | YES, stored | the op is dead for that id. Re-read the inspection, rebuild with the new expectedRevision and a NEW clientOpId | resends the same op (same stored rejection, forever) |
 | rejected `assignment_revoked`, `site_access_lost`, `not_permitted` | YES (assignment_revoked is not stored when the user has no membership at all) | access changed: park the op and tell the user. If access returns, resend with a NEW clientOpId | resends the same id |
@@ -260,6 +261,7 @@ The body is `{code}` (and `message` only where noted). Show the UI text for the 
 | reply_invalid (Backend, sync submit: reply is not text or is over 2000 characters; the whole batch is refused, body has clientOpId) | 400 | same | The reply must be text of at most 2000 characters. | يجب أن يكون الرد نصًا لا يزيد عن 2000 حرف. |
 | duplicate_client_op_id (Backend, sync: two ops in one batch share a clientOpId; whole batch refused, body has clientOpId) | 400 | same | Two changes in this upload have the same id. Send each change once. | يوجد تغييران في هذا الرفع لهما المعرّف نفسه. أرسل كل تغيير مرة واحدة. |
 | invalid_uuid (Backend, sync start: payload.siteId or payload.templateId is not a uuid; body has field and clientOpId) | 400 | same | The place or the form in this change is not valid. | المكان أو النموذج في هذا التغيير غير صالح. |
+| sync_log_cap_reached (Backend, from DB 073 draft) | 429 | same | Too many changes were sent. Wait a minute and try again. | تم إرسال عدد كبير من التغييرات. انتظر دقيقة ثم حاول مرة أخرى. |
 | reply_required_when_unchanged | 422 | same | Nothing changed. Write a reply explaining why before resubmitting. | لم يتغير شيء. اكتب ردًا يوضح السبب قبل إعادة الإرسال. |
 | reopen_not_available | 501 | same | Reopening is not available yet. | إعادة الفتح غير متاحة بعد. |
 

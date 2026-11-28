@@ -24,6 +24,11 @@ export class BusyException extends HttpException {
   constructor() { super({ code: 'busy_retry', retryAfterSeconds: 1 }, 503); }
 }
 
+/** 429 sync_log_cap_reached: DB 073 draft stops a user who wrote too many sync log rows in an hour (SY001, raised outside the per-op block, the whole call rolled back). Retry later. Retry-After comes from BusyFilter. */
+export class SyncCapException extends HttpException {
+  constructor() { super({ code: 'sync_log_cap_reached', retryAfterSeconds: 60 }, 429); }
+}
+
 /** Retries after a lock timeout: at most 1 retry (2 attempts in total), 250 ms apart. Worst case about 2 x 3 s lock wait + 0.25 s = 6.3 s, inside the 10 s default function limit (vercel.json sets no maxDuration). */
 export const LOCK_RETRIES = 1;
 export const LOCK_RETRY_WAIT_MS = 250;
