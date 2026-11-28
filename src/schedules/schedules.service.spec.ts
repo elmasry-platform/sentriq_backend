@@ -3,7 +3,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { BadGatewayException, ConflictException, ForbiddenException, HttpException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { SchedulesService } from './schedules.service';
-import { CancelDto, CreateScheduleDto, ListOccurrencesQuery, ListSchedulesQuery, ReassignDto, UpgradeDto } from './dto';
+import { isRealDate, CancelDto, CreateScheduleDto, ListOccurrencesQuery, ListSchedulesQuery, ReassignDto, UpgradeDto } from './dto';
 import { PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 
 const U = '11111111-1111-4111-8111-111111111111', V = '22222222-2222-4222-8222-222222222222';
@@ -83,6 +83,13 @@ describe('SchedulesService (DB 069 names; mocked, nothing here touches a databas
     expect(await valid(ListOccurrencesQuery, { tenantId: U, dueFrom: 'soon' })).toBeGreaterThan(0);
     expect(await valid(ListOccurrencesQuery, { tenantId: U, status: 'overdue' })).toBeGreaterThan(0);
     expect(await valid(ListOccurrencesQuery, { tenantId: U, limit: '501' })).toBeGreaterThan(0);
+  });
+  it('dates must be real calendar dates (a bad one would be a DB cast error and a 502)', async () => {
+    for (const ok of ['2026-12-01', '2028-02-29', '2026-12-31']) expect(isRealDate(ok)).toBe(true);
+    for (const bad of ['2026-13-45', '2026-02-31', '2027-02-29', '2026-00-10', '2026-12-00', '2026-4-1', '12/01/2026', '2026-12-01T00:00:00Z', '', null, 20261201]) expect({ bad, ok: isRealDate(bad) }).toEqual({ bad, ok: false });
+    for (const f of ['startDate', 'endDate']) expect({ f, n: (await valid(CreateScheduleDto, { ...create, [f]: '2026-02-31' })) > 0 }).toEqual({ f, n: true });
+    for (const f of ['dueFrom', 'dueTo']) expect({ f, n: (await valid(ListOccurrencesQuery, { tenantId: U, [f]: '2026-13-45' })) > 0 }).toEqual({ f, n: true });
+    expect(await valid(ListOccurrencesQuery, { tenantId: U, dueFrom: '2028-02-29', dueTo: '2028-03-01' })).toBe(0);
   });
   it('UnprocessableEntityException is what 422 is (sanity)', () => { expect(new UnprocessableEntityException().getStatus()).toBe(422); });
 });

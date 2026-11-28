@@ -1,8 +1,17 @@
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsBoolean, registerDecorator, ValidationOptions, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 
 /** Shapes follow DB 069 (DE draft v3, local, NOT on TEST): api.schedule_create / cancel / reassign / upgrade, api.v_schedules, api.v_occurrences. */
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** A real calendar date: YYYY-MM-DD that survives parse and format (2026-02-31 and 2026-13-45 are refused; the DB cast would fail and the route would answer 502). */
+export function isRealDate(v: unknown): boolean {
+  if (typeof v !== 'string' || !DATE.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
+function IsRealDate(o?: ValidationOptions) {
+  return (target: object, property: string) => registerDecorator({ name: 'isRealDate', target: target.constructor, propertyName: property, options: { message: `${property} must be a real date YYYY-MM-DD`, ...o }, validator: { validate: isRealDate } });
+}
 const nonBlank = /\S{1}[\s\S]*\S|\S/; // not only whitespace (the DB counts non-space characters for reasons)
 
 export class CreateScheduleDto {
@@ -14,8 +23,8 @@ export class CreateScheduleDto {
   @IsIn(['daily', 'weekly', 'monthly', 'yearly']) frequency!: 'daily' | 'weekly' | 'monthly' | 'yearly';
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(52) interval?: number;
   /** First local date (in `timezone`). The DB refuses a past date (schedule_start_in_past). */
-  @Matches(DATE) startDate!: string;
-  @IsOptional() @Matches(DATE) endDate?: string;
+  @IsRealDate() startDate!: string;
+  @IsOptional() @IsRealDate() endDate?: string;
   /** IANA zone, e.g. Africa/Cairo; the DB checks it against pg_timezone_names. */
   @IsString() @MaxLength(64) timezone!: string;
   @Type(() => Number) @IsInt() @Min(0) @Max(365) dueAfterDays!: number;
@@ -49,8 +58,8 @@ export class ListOccurrencesQuery {
   @IsOptional() @IsUUID() scheduleId?: string;
   /** overdue=true keeps only overdue rows (provisional DB rule: a draft or returned inspection past its due time). */
   @IsOptional() @Transform(bool) @IsBoolean() overdue?: boolean;
-  @IsOptional() @Matches(DATE) dueFrom?: string;
-  @IsOptional() @Matches(DATE) dueTo?: string;
+  @IsOptional() @IsRealDate() dueFrom?: string;
+  @IsOptional() @IsRealDate() dueTo?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(500) limit?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100000) offset?: number;
 }
