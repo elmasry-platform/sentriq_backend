@@ -61,33 +61,48 @@
   },
   "evidence_create_intent": {
    "verified": false,
-   "required": [],
-   "optional": [],
-   "sent": [
+   "required": [
     "p_tenant_id",
-    "p_client_id",
-    "p_inspection_id",
-    "p_question_id",
+    "p_linked_type",
+    "p_linked_id",
     "p_file_name",
     "p_mime_type",
-    "p_bytes",
-    "p_sha256",
-    "p_original_sha256",
-    "p_original_bytes"
+    "p_size_bytes"
    ],
-   "migration": "063",
-   "warning": "Not in DE contract 060-067 (063/065 absent from the file): still unverified"
+   "optional": [
+    "p_original_sha256",
+    "p_supersedes",
+    "p_client_request_id"
+   ],
+   "sent": [
+    "p_tenant_id",
+    "p_linked_type",
+    "p_linked_id",
+    "p_file_name",
+    "p_mime_type",
+    "p_size_bytes",
+    "p_original_sha256",
+    "p_supersedes",
+    "p_client_request_id"
+   ],
+   "migration": "068",
+   "warning": "Signature read from DE's 068 migration text (202611250068_hse_evidence_intake.sql, 9 args); 068 is not on TEST, so still unverified there"
   },
   "evidence_confirm": {
    "verified": false,
-   "required": [],
-   "optional": [],
-   "sent": [
-    "p_id",
+   "required": [
+    "p_tenant_id",
+    "p_evidence_id",
     "p_sha256"
    ],
-   "migration": "063",
-   "warning": "TEST already has api.confirm_evidence(p_tenant_id, p_evidence_id) with a different shape Not in DE contract 060-067 (063/065 absent from the file): still unverified"
+   "optional": [],
+   "sent": [
+    "p_tenant_id",
+    "p_evidence_id",
+    "p_sha256"
+   ],
+   "migration": "068",
+   "warning": "Signature read from DE's 068 migration text (3 args); TEST has only the old api.confirm_evidence(p_tenant_id, p_evidence_id); 068 not on TEST, so still unverified there"
   },
   "evidence_get_download": {
    "verified": false,

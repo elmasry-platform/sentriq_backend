@@ -5,7 +5,7 @@ import { StorageService } from '../supabase/storage.service';
 
 const U = '11111111-1111-4111-8111-111111111111';
 const V = '22222222-2222-4222-8222-222222222222';
-const dto = { tenantId: U, clientEvidenceId: U, inspectionId: U, questionId: 'q1', fileName: 'a.jpg', mimeType: 'image/jpeg', bytes: 1000, sha256: 'a'.repeat(64) };
+const dto = { tenantId: U, clientEvidenceId: U, linkedType: 'inspection' as const, linkedId: U, fileName: 'a.jpg', mimeType: 'image/jpeg', bytes: 1000 };
 const mk = (rpc: jest.Mock, sign = jest.fn().mockResolvedValue('https://x/signed')) =>
   new EvidenceService({ rpc } as unknown as PostgrestService, { signedDownloadUrl: sign } as unknown as StorageService);
 const err = (m: string, code = '22023', status = 400) => jest.fn().mockRejectedValue(new PostgrestError(status, code, m));
@@ -20,12 +20,12 @@ describe('EvidenceService', () => {
   it('forwards token and client id (duplicate prevention is keyed by client id)', async () => {
     const rpc = jest.fn().mockResolvedValue({ id: 'e1' });
     await mk(rpc).createIntent('tokA', dto);
-    expect(rpc).toHaveBeenCalledWith('evidence_create_intent', expect.objectContaining({ p_client_id: U, p_sha256: dto.sha256 }), 'tokA');
+    expect(rpc).toHaveBeenCalledWith('evidence_create_intent', { p_tenant_id: U, p_linked_type: 'inspection', p_linked_id: U, p_file_name: 'a.jpg', p_mime_type: 'image/jpeg', p_size_bytes: 1000, p_original_sha256: null, p_supersedes: null, p_client_request_id: U }, 'tokA');
   });
-  it('passes the original hash and size of a compressed image', async () => {
+  it('passes the original hash and the superseded row id; no client id = null', async () => {
     const rpc = jest.fn().mockResolvedValue({ id: 'e1' });
-    await mk(rpc).createIntent('t', { ...dto, originalSha256: 'b'.repeat(64), originalBytes: 5000 });
-    expect(rpc).toHaveBeenCalledWith('evidence_create_intent', expect.objectContaining({ p_original_sha256: 'b'.repeat(64), p_original_bytes: 5000 }), 't');
+    await mk(rpc).createIntent('t', { ...dto, clientEvidenceId: undefined, originalSha256: 'b'.repeat(64), supersedes: V });
+    expect(rpc).toHaveBeenCalledWith('evidence_create_intent', expect.objectContaining({ p_original_sha256: 'b'.repeat(64), p_supersedes: V, p_client_request_id: null }), 't');
   });
   it('same client id with different content = 409 payload_mismatch', async () => {
     await expect(mk(err('evidence_payload_mismatch')).createIntent('t', dto)).rejects.toBeInstanceOf(ConflictException);
@@ -79,7 +79,7 @@ describe('EvidenceService', () => {
     expect(await run('insufficient_privilege', '42501')).toBeInstanceOf(ForbiddenException);
   });
   it('evidence_target_missing (DB 068, 22023) is 404 with its own code on intent; no DB text leaked', async () => {
-    const intent = { tenantId: U, clientEvidenceId: U, inspectionId: U, questionId: 'q', fileName: 'a.jpg', mimeType: 'image/jpeg', bytes: 10, sha256: 'a'.repeat(64) };
+    const intent = { tenantId: U, clientEvidenceId: U, linkedType: 'inspection', linkedId: U, fileName: 'a.jpg', mimeType: 'image/jpeg', bytes: 10 };
     const e = (await mk(jest.fn().mockRejectedValue(new PostgrestError(400, '22023', 'evidence_target_missing'))).createIntent('t', intent as never).catch((x) => x)) as HttpException;
     expect(e).toBeInstanceOf(NotFoundException);
     expect(e.getResponse()).toEqual({ code: 'evidence_target_missing' });

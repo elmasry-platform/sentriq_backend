@@ -225,7 +225,7 @@ describe('full pipeline (real AppModule, mocked network)', () => {
 
   describe('PostgREST error JSON to HTTP (status, body code, no DB text leaked)', () => {
     const sched = { tenantId: T, siteId: T, templateId: T, title: 't', frequency: 'daily', startDate: '2026-12-01', timezone: 'Africa/Cairo', dueAfterDays: 1, inspectorMembershipId: V, reviewerMembershipId: V };
-    const intent = { tenantId: T, clientEvidenceId: V, inspectionId: S, questionId: 'q1', fileName: 'a.jpg', mimeType: 'image/jpeg', bytes: 1000, sha256: 'a'.repeat(64) };
+    const intent = { tenantId: T, clientEvidenceId: V, linkedType: 'inspection', linkedId: S, fileName: 'a.jpg', mimeType: 'image/jpeg', bytes: 1000 };
     // evidence_target_missing and inspection_not_found are faked as DE raises them (22023, HTTP 400 from PostgREST); the Backend chooses 404.
     const CASES: Array<[string, string, () => Promise<request.Response>, { status: number; body: unknown }, number, string]> = [
       ['422 reviewer_same_as_inspector', 'schedule create', () => post('/v1/schedules', sched), pgErr('22023', 'reviewer_same_as_inspector'), 422, 'reviewer_same_as_inspector'],
@@ -236,7 +236,7 @@ describe('full pipeline (real AppModule, mocked network)', () => {
       ['409 P0409 (custom SQLSTATE arrives as HTTP 400)', 'review', () => post(`/v1/inspections/${T}/review`, { expectedRevision: 1, decision: 'approve' }), pgErr('P0409', 'inspection_revision_conflict'), 409, 'inspection_revision_conflict'],
       ['409 schedule_revision_conflict', 'schedule cancel', () => post(`/v1/schedules/${T}/cancel`, { expectedRevision: 1, reason: 'site closed' }), pgErr('P0409', 'schedule_revision_conflict'), 409, 'schedule_revision_conflict'],
       ['409 40001 on sync (DEFENSIVE: no DE migration in the final stack raises 40001 "inspection review is stale"; kept in case a DB path does)', 'sync', () => post('/v1/inspections/sync', { tenantId: T, ops: [op({})] }), pgErr('40001', 'inspection review is stale', 409), 409, 'inspection_revision_conflict'],
-      ['422 evidence_inspection_full', 'evidence confirm', () => post(`/v1/evidence/${T}/confirm`, { sha256: 'a'.repeat(64) }), pgErr('22023', 'evidence_inspection_full'), 422, 'evidence_inspection_full'],
+      ['422 evidence_inspection_full', 'evidence confirm', () => post(`/v1/evidence/${T}/confirm`, { tenantId: T, sha256: 'a'.repeat(64) }), pgErr('22023', 'evidence_inspection_full'), 422, 'evidence_inspection_full'],
       ['413 evidence_photo_too_large', 'evidence intent', () => post('/v1/evidence/intents', intent), pgErr('22023', 'evidence_photo_too_large'), 413, 'evidence_photo_too_large'],
       ['404 inspection_not_found on reassign', 'reassign', () => post(`/v1/inspections/${T}/reassign`, { expectedRevision: 1, membershipId: V }), pgErr('22023', 'inspection_not_found'), 404, 'inspection_not_found'],
       ['423 form_locked_in_approval', 'form approve', () => post(`/v1/forms/${T}/approve`, { expectedRevision: 1 }), pgErr('23514', 'form_locked_in_approval'), 423, 'form_locked_in_approval'],
@@ -284,7 +284,7 @@ describe('full pipeline (real AppModule, mocked network)', () => {
   });
 
   describe('evidence routes (spec only until DB 068; behaviour of the Backend code through the full stack)', () => {
-    const intent = { tenantId: T, clientEvidenceId: V, inspectionId: S, questionId: 'q1', fileName: 'a.jpg', mimeType: 'image/jpeg', bytes: 1000, sha256: 'a'.repeat(64) };
+    const intent = { tenantId: T, clientEvidenceId: V, linkedType: 'inspection', linkedId: S, fileName: 'a.jpg', mimeType: 'image/jpeg', bytes: 1000 };
     it('Backend pre-check refuses BEFORE any DB call: video, unknown type, over-size photo and file are 422 with their own code', async () => {
       const cases: Array<[Record<string, unknown>, string]> = [
         [{ mimeType: 'video/mp4' }, 'video_not_allowed'], [{ mimeType: 'application/x-msdownload' }, 'unsupported_type'],
@@ -299,17 +299,18 @@ describe('full pipeline (real AppModule, mocked network)', () => {
       expect((await post('/v1/evidence/intents', { ...intent, mimeType: 'application/pdf', bytes: 25 * 1024 * 1024 })).status).toBe(200);
       expect(restCalls()).toHaveLength(2);
     });
-    it.each([[{ bytes: 0 }], [{ bytes: 'abc' }], [{ bytes: 1.5 }], [{ sha256: 'A'.repeat(64) }], [{ sha256: 'a'.repeat(63) }], [{ tenantId: 'nope' }], [{ fileName: 'x'.repeat(256) }], [{ questionId: 'q'.repeat(101) }], [{ uploadedBy: V }], [{ storagePath: 'x/y' }], [{ originalSha256: 'zz' }]])('intent body %j is 400 and no DB call', async (over) => {
+    it.each([[{ bytes: 0 }], [{ bytes: 'abc' }], [{ bytes: 1.5 }], [{ originalSha256: 'A'.repeat(64) }], [{ originalSha256: 'a'.repeat(63) }], [{ tenantId: 'nope' }], [{ fileName: 'x'.repeat(256) }], [{ linkedType: 'question' }], [{ linkedId: 'nope' }], [{ supersedes: 'nope' }], [{ sha256: 'a'.repeat(64) }], [{ inspectionId: S }], [{ uploadedBy: V }], [{ storagePath: 'x/y' }], [{ originalSha256: 'zz' }]])('intent body %j is 400 and no DB call', async (over) => {
       expect((await post('/v1/evidence/intents', { ...intent, ...over })).status).toBe(400); expect(restCalls()).toHaveLength(0);
     });
     it('intent: a missing required field is 400', async () => {
-      for (const k of Object.keys(intent)) { const b: Record<string, unknown> = { ...intent }; delete b[k]; expect({ k, s: (await post('/v1/evidence/intents', b)).status }).toEqual({ k, s: 400 }); }
+      for (const k of Object.keys(intent).filter((x) => x !== 'clientEvidenceId')) { const b: Record<string, unknown> = { ...intent }; delete b[k]; expect({ k, s: (await post('/v1/evidence/intents', b)).status }).toEqual({ k, s: 400 }); }
     });
     it('confirm passes the DB answer through; a bad sha256 is 400', async () => {
       rest = () => ({ status: 200, body: { id: V, status: 'confirmed' } });
-      const r = await post(`/v1/evidence/${T}/confirm`, { sha256: 'b'.repeat(64) }); expect(r.status).toBe(200); expect(r.body).toEqual({ id: V, status: 'confirmed' });
-      expect(JSON.parse(String(restCalls()[0].init?.body))).toEqual({ p_id: T, p_sha256: 'b'.repeat(64) });
-      expect((await post(`/v1/evidence/${T}/confirm`, { sha256: 'xyz' })).status).toBe(400);
+      const r = await post(`/v1/evidence/${T}/confirm`, { tenantId: T, sha256: 'b'.repeat(64) }); expect(r.status).toBe(200); expect(r.body).toEqual({ id: V, status: 'confirmed' });
+      expect(JSON.parse(String(restCalls()[0].init?.body))).toEqual({ p_tenant_id: T, p_evidence_id: T, p_sha256: 'b'.repeat(64) });
+      expect((await post(`/v1/evidence/${T}/confirm`, { sha256: 'b'.repeat(64) })).status).toBe(400);
+      expect((await post(`/v1/evidence/${T}/confirm`, { tenantId: T, sha256: 'xyz' })).status).toBe(400);
     });
     it('discard: 204 with an empty body; tenantId is required; the DB call carries tenant and evidence ids', async () => {
       rest = () => ({ status: 200, body: null });
@@ -331,7 +332,7 @@ describe('full pipeline (real AppModule, mocked network)', () => {
       const f = await dl(); expect(f.status).toBe(403); expect(f.body).toMatchObject({ code: 'forbidden' });
     });
     it.each(Object.keys(EVIDENCE_ERROR_STATUS))('DB %s keeps its own code in the body with a 409, 413 or 422 status', async (name) => {
-      rest = () => pgErr('22023', name); const r = await post(`/v1/evidence/${T}/confirm`, { sha256: 'a'.repeat(64) });
+      rest = () => pgErr('22023', name); const r = await post(`/v1/evidence/${T}/confirm`, { tenantId: T, sha256: 'a'.repeat(64) });
       expect([409, 413, 422]).toContain(r.status); expect(r.body).toMatchObject({ code: name }); expect(r.text).not.toContain('database_error');
     });
   });

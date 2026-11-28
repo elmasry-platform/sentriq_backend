@@ -22,7 +22,7 @@ describe('evidence_target_missing through POST /v1/evidence/intents over HTTP (r
   afterAll(async () => { await app.close(); });
   it('404 {code: evidence_target_missing}, no DB text', async () => {
     rpc.mockReset().mockRejectedValue(new PostgrestError(400, '22023', 'evidence_target_missing'));
-    const r = await request(app.getHttpServer()).post('/v1/evidence/intents').send({ tenantId: U, clientEvidenceId: U, inspectionId: U, questionId: 'q1', fileName: 'a.jpg', mimeType: 'image/jpeg', bytes: 1000, sha256: 'a'.repeat(64) });
+    const r = await request(app.getHttpServer()).post('/v1/evidence/intents').send({ tenantId: U, clientEvidenceId: U, linkedType: 'inspection', linkedId: U, fileName: 'a.jpg', mimeType: 'image/jpeg', bytes: 1000 });
     expect(r.status).toBe(404); expect(r.body).toMatchObject({ code: 'evidence_target_missing' });
     expect(rpc).toHaveBeenCalledTimes(1);
   });

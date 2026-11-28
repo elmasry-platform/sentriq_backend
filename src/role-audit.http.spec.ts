@@ -103,7 +103,7 @@ describe('role audit over HTTP (real controllers, services and pipes; PostgREST 
     });
     it('evidence intent without hse.evidence.upload (NOT one of the three keys): 403. Confirm with DE whether the employee role must hold it', async () => {
       rpc.mockRejectedValue(dbErr('insufficient_privilege', '42501', 403));
-      const r = await http().post('/v1/evidence/intents').send({ tenantId: U, clientEvidenceId: V, inspectionId: W, questionId: 'q1', fileName: 'a.jpg', mimeType: 'image/jpeg', bytes: 1000, sha256: 'a'.repeat(64) });
+      const r = await http().post('/v1/evidence/intents').send({ tenantId: U, clientEvidenceId: V, linkedType: 'inspection', linkedId: W, fileName: 'a.jpg', mimeType: 'image/jpeg', bytes: 1000 });
       expect(r.status).toBe(403); expect(r.body).toMatchObject({ code: 'forbidden' });
     });
     it('schedules: reads show only what RLS allows (own schedules), writes: create 403, cancel/reassign/upgrade 404 schedule_not_found (the DB hides the schedule from non-managers)', async () => {

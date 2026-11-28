@@ -27,8 +27,8 @@ beforeAll(async () => {
   await go(s.reassign('t', U, { expectedRevision: 1, membershipId: U } as never));
   await go(s.upgrade('t', U, { expectedRevision: 1 } as never));
   const e = new EvidenceService(pg, storage);
-  await go(e.createIntent('t', { tenantId: U, clientEvidenceId: U, inspectionId: U, questionId: 'q', fileName: 'a.jpg', mimeType: 'image/jpeg', bytes: 10, sha256: 'a'.repeat(64) } as never));
-  await go(e.confirm('t', U, { sha256: 'a'.repeat(64) } as never));
+  await go(e.createIntent('t', { tenantId: U, clientEvidenceId: U, linkedType: 'inspection', linkedId: U, fileName: 'a.jpg', mimeType: 'image/jpeg', bytes: 10 } as never));
+  await go(e.confirm('t', U, { tenantId: U, sha256: 'a'.repeat(64) } as never));
   await go(e.download('t', U, U));
   await go(e.discard('t', U, { tenantId: U } as never));
   await go(new InspectionSyncService(pg).sync('t', { tenantId: U, ops: [{ clientOpId: U, type: 'submit', inspectionId: U, payload: {} }] } as never));
