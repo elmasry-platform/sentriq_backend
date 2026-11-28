@@ -22,6 +22,24 @@ const SAFE_REASON = /^[a-z][a-z0-9_]{2,59}$/;
  * The reserved keys always win over anything inside payload. An op tenantId that differs from the batch tenantId is refused (400 tenant_mismatch). clientMeta is not part of the DB op and is not sent
  * (it would change the DB's payload hash). deviceNowAtSend is forwarded; the DB strips it before hashing.
  */
+/** Keys the DB reads per op type (DE 061/067, read from code by DE, not run on TEST). Anything else is dropped BEFORE sending: unknown keys are part of the DB payload hash, so a changed stray key on a retry would give payload_mismatch. */
+const OP_KEYS: Record<string, readonly string[]> = {
+  start: ['siteId', 'templateId', 'title'],
+  answers: ['expectedRevision', 'answers'],
+  findings: ['expectedRevision', 'findings', 'removeFindingIds', 'confirmHiddenQuestionIds'],
+  submit: ['expectedRevision', 'confirmHiddenQuestionIds'],
+  attach_evidence: [], // the DB refuses this op (op_not_supported); only the envelope is sent
+};
+const ANSWER_KEYS = ['questionId', 'value'] as const;
+const FINDING_KEYS = ['id', 'title', 'questionId', 'description', 'priority', 'photoRefs'] as const;
+
+function pick(o: unknown, keys: readonly string[]): unknown {
+  if (o === null || typeof o !== 'object' || Array.isArray(o)) return o;
+  const r: Record<string, unknown> = {};
+  for (const k of keys) { const v = (o as Record<string, unknown>)[k]; if (v !== undefined) r[k] = v; }
+  return r;
+}
+
 export function toDbOp(batchTenantId: string, o: SyncOpDto): Record<string, unknown> {
   if (o.tenantId !== undefined && o.tenantId !== batchTenantId) throw new BadRequestException({ code: 'tenant_mismatch', clientOpId: o.clientOpId });
   const { payload, type, op, clientMeta: _clientMeta, ...rest } = o as SyncOpDto & { payload?: Record<string, unknown> };
@@ -30,8 +48,18 @@ export function toDbOp(batchTenantId: string, o: SyncOpDto): Record<string, unkn
   // and that must not overwrite the same field sent inside payload (found by the full-pipeline test; plain-object unit tests did not show it).
   const top = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
   const flat: Record<string, unknown> = { ...(payload ?? {}), ...top };
-  for (const k of Object.keys(flat)) if (flat[k] === undefined) delete flat[k];
-  return { ...flat, clientOpId: o.clientOpId, op: op ?? type, tenantId: batchTenantId, inspectionId: o.inspectionId };
+  const kind = op ?? type ?? '';
+  const out: Record<string, unknown> = {};
+  for (const k of OP_KEYS[kind] ?? []) {
+    let v = flat[k];
+    if (v === undefined) continue;
+    if (k === 'answers' && Array.isArray(v)) v = v.map((i) => pick(i, ANSWER_KEYS));
+    if (k === 'findings' && Array.isArray(v)) v = v.map((i) => pick(i, FINDING_KEYS));
+    out[k] = v;
+  }
+  const env: Record<string, unknown> = { clientOpId: o.clientOpId, op: kind, tenantId: batchTenantId, inspectionId: o.inspectionId };
+  if (o.deviceNowAtSend !== undefined) env.deviceNowAtSend = o.deviceNowAtSend;
+  return { ...out, ...env };
 }
 
 /** Forwards the batch to api.inspection_sync (DB-owned, idempotent). The backend never decides outcomes itself. */

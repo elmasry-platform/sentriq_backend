@@ -43,8 +43,41 @@ describe('InspectionSyncService', () => {
     expect((e as ConflictException).getResponse()).toEqual({ code: 'inspection_revision_conflict' });
   });
   it('maps the public op to the flat DB op: type -> op, tenantId in every op, payload to the top level, reserved keys win, clientMeta dropped', () => {
-    const o = toDbOp(T, { clientOpId: A, type: 'answers', inspectionId: B, payload: { answers: { q1: 'x' }, expectedRevision: 3, op: 'evil', tenantId: 'evil', clientOpId: 'evil' }, clientMeta: { a: 1 }, deviceNowAtSend: '2026-11-28T00:00:00Z' } as never);
-    expect(o).toEqual({ answers: { q1: 'x' }, expectedRevision: 3, clientOpId: A, op: 'answers', tenantId: T, inspectionId: B, deviceNowAtSend: '2026-11-28T00:00:00Z' });
+    const o = toDbOp(T, { clientOpId: A, type: 'answers', inspectionId: B, payload: { answers: [{ questionId: 'q1', value: 'x' }], expectedRevision: 3, op: 'evil', tenantId: 'evil', clientOpId: 'evil' }, clientMeta: { a: 1 }, deviceNowAtSend: '2026-11-28T00:00:00Z' } as never);
+    expect(o).toEqual({ answers: [{ questionId: 'q1', value: 'x' }], expectedRevision: 3, clientOpId: A, op: 'answers', tenantId: T, inspectionId: B, deviceNowAtSend: '2026-11-28T00:00:00Z' });
+  });
+  describe('payload allow-list per op type', () => {
+    const F = '55555555-5555-4555-8555-555555555555';
+    const S = '66666666-6666-4666-8666-666666666666';
+    const base = { clientOpId: A, inspectionId: B };
+    it('start keeps siteId, templateId, title (top or payload) and drops everything else, including expectedRevision', () => {
+      const o = toDbOp(T, { ...base, op: 'start', payload: { siteId: S, templateId: F, title: 't', expectedRevision: 3, stray: 1 }, stray2: 2 } as never);
+      expect(o).toEqual({ siteId: S, templateId: F, title: 't', clientOpId: A, op: 'start', tenantId: T, inspectionId: B });
+    });
+    it('answers keeps expectedRevision and answers; items keep only questionId and value', () => {
+      const o = toDbOp(T, { ...base, op: 'answers', payload: { expectedRevision: 2, answers: [{ questionId: 'q1', value: 5, evil: 1, score: 9 }], siteId: S, stray: 1 } } as never);
+      expect(o).toEqual({ expectedRevision: 2, answers: [{ questionId: 'q1', value: 5 }], clientOpId: A, op: 'answers', tenantId: T, inspectionId: B });
+    });
+    it('findings keeps its four keys; finding items keep only id, title, questionId, description, priority, photoRefs', () => {
+      const o = toDbOp(T, { ...base, op: 'findings', expectedRevision: 1, findings: [{ id: F, title: 't', priority: 'low', evil: 1, status: 'x' }], removeFindingIds: [F], confirmHiddenQuestionIds: ['q'], stray: 1 } as never);
+      expect(o).toEqual({ expectedRevision: 1, findings: [{ id: F, title: 't', priority: 'low' }], removeFindingIds: [F], confirmHiddenQuestionIds: ['q'], clientOpId: A, op: 'findings', tenantId: T, inspectionId: B });
+    });
+    it('submit keeps expectedRevision and confirmHiddenQuestionIds only; a non-array is passed on unchanged for the DB to refuse', () => {
+      const o = toDbOp(T, { ...base, op: 'submit', payload: { expectedRevision: 4, confirmHiddenQuestionIds: 'bad', answers: [], title: 'x' } } as never);
+      expect(o).toEqual({ expectedRevision: 4, confirmHiddenQuestionIds: 'bad', clientOpId: A, op: 'submit', tenantId: T, inspectionId: B });
+    });
+    it('attach_evidence sends only the envelope; unknown op sends only the envelope', () => {
+      expect(toDbOp(T, { ...base, op: 'attach_evidence', payload: { evidenceId: F } } as never)).toEqual({ clientOpId: A, op: 'attach_evidence', tenantId: T, inspectionId: B });
+    });
+    it('retry stability: stray keys changed between two sends give an identical DB op', () => {
+      const one = toDbOp(T, { ...base, op: 'answers', payload: { expectedRevision: 2, answers: [{ questionId: 'q1', value: 5, ts: 1 }], note: 'a' }, clientMeta: { n: 1 } } as never);
+      const two = toDbOp(T, { ...base, op: 'answers', payload: { answers: [{ value: 5, questionId: 'q1', ts: 2, extra: 'b' }], note: 'zzz', expectedRevision: 2 }, clientMeta: { n: 2 } } as never);
+      expect(JSON.stringify(two)).toBe(JSON.stringify(one));
+    });
+    it('deviceNowAtSend stays in the envelope only when given', () => {
+      expect(toDbOp(T, { ...base, op: 'start', deviceNowAtSend: '2026-11-28T00:00:00Z' } as never).deviceNowAtSend).toBe('2026-11-28T00:00:00Z');
+      expect('deviceNowAtSend' in toDbOp(T, { ...base, op: 'start' } as never)).toBe(false);
+    });
   });
   it('findings op (DB 067 shape) is sent flat with the batch tenantId', () => {
     const F = '55555555-5555-4555-8555-555555555555';

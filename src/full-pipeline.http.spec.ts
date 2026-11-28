@@ -108,8 +108,13 @@ describe('full pipeline (real AppModule, mocked network)', () => {
       expect(r.status).toBe(200); expect(restCalls()).toHaveLength(1);
     });
     it('sync: between 900,000 bytes and 1 MB is 413 payload_too_large from the Backend, and the DB is NOT called', async () => {
-      const r = await post('/v1/inspections/sync', { tenantId: T, ops: [op({ blob: 'x'.repeat(950_000) })] });
+      const r = await post('/v1/inspections/sync', { tenantId: T, ops: [{ clientOpId: V, op: 'answers', inspectionId: S, payload: { expectedRevision: 1, answers: [{ questionId: 'q1', value: 'x'.repeat(950_000) }] } }] });
       expect(r.status).toBe(413); expect(r.body).toMatchObject({ code: 'payload_too_large' }); expect(restCalls()).toHaveLength(0);
+    });
+    it('sync: a huge stray key that the allow-list drops does NOT count toward the size limit and is never sent', async () => {
+      const r = await post('/v1/inspections/sync', { tenantId: T, ops: [op({ blob: 'x'.repeat(950_000) })] });
+      expect(r.status).not.toBe(413);
+      expect(JSON.stringify(restCalls()).length).toBeLessThan(5_000);
     });
     it('sync: over 1 MB is refused by the parser with 413, no auth call, no DB call', async () => {
       const r = await request(app.getHttpServer()).post('/v1/inspections/sync').set('content-type', 'application/json').send(JSON.stringify({ tenantId: T, ops: [op({ blob: 'x'.repeat(1_200_000) })] }));

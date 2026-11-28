@@ -43,7 +43,7 @@ Reading an answer: a 502 `database_error` means the Backend called a DB function
 All through POST /v1/inspections/sync, HTTP 200 every time: read results[].status and reason, never only the HTTP code.
 | Step | Expect in results[0] | A different answer means |
 |---|---|---|
-| start (three-key employee, published template; templateId, siteId, title inside `payload` OR on the op) | applied; check the DB row got templateId, siteId and title either way | rejected template_version_retired_or_missing: a key is missing (needs forms.read tenant, inspections.read and create at the site) or the template is not published |
+| start (three-key employee, published template; templateId, siteId, title inside `payload` OR on the op) | applied; check the DB row got templateId, siteId and title either way. Sync drops keys the DB does not read (allow-list per op type): if a value is missing in the DB row, the allow-list is wrong, report it | rejected template_version_retired_or_missing: a key is missing (needs forms.read tenant, inspections.read and create at the site) or the template is not published |
 | same op again (same clientOpId and payload) | duplicate | applied twice = idempotency broken, stop |
 | same clientOpId, different payload | rejected payload_mismatch, stored row unchanged | applied = overwrite, stop |
 | answers op (with expectedRevision) | applied | rejected revision_conflict: stale revision; validation_failed: details lists codes |
