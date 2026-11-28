@@ -318,6 +318,14 @@ The body is `{code}` (and `message` only where noted). Show the UI text for the 
 | evidence_inspection_full / evidence_inspection_bytes_exceeded / evidence_submission_too_large (code submission_too_large) | 422 | same | This inspection has reached its limit of files or total size. | وصل هذا التفتيش إلى الحد الأقصى لعدد الملفات أو حجمها الإجمالي. |
 | evidence_file_too_large / evidence_photo_too_large | 413 | same | This file is too large (limits: photo 10 MB, file 25 MB, 100 MB per inspection). | هذا الملف كبير جدًا (الحدود: صورة 10 ميغابايت، ملف 25 ميغابايت، 100 ميغابايت لكل تفتيش). |
 
+### Details on the 076 errors (DB 076 v3 migration text; v4 adds the evidence id; draft, not on TEST)
+The DB writes DETAIL as a JSON array text with snake_case keys. The Backend reads only these keys and returns ids only; any other text is dropped.
+- Resubmit route, 422: `{"code":"evidence_ref_invalid","details":[{"questionId":"photo1","evidenceId":"<uuid>"}]}` (also evidence_ref_duplicate). `evidenceId` appears only when the DB sends it (v4); `details` is absent when the DB sends nothing usable.
+- Resubmit route, 422: `{"code":"resubmit_no_real_change","details":{"questionIds":["q1","q3"]}}` (the flagged questions still unchanged; no `details` when no flagged questions exist).
+- Sync (HTTP 200): the op result is passed through exactly as the DB writes it, NOT renamed: `{status:"rejected", reason:"evidence_ref_invalid", errors:[{"code":"evidence_ref_invalid","question_id":"photo1","detail":"<evidence uuid, v4>"}]}`, and for resubmit_no_real_change `errors:[{"code":"resubmit_no_real_change","detail":"q1,q3"}]` (comma separated question ids). The UI must read `question_id` and `detail` there.
+- Not proven: whether PostgREST carries the DETAIL into `details` for the api.inspection_resubmit route (22023 path); mocked tests only.
+
+
 ## UI must know (from the role audit, mocked; see role-audit.md)
 - My Work: send `mine=true` on GET /v1/inspections. Without it the site read key returns every inspection at the site. The filter uses the token's user id; the caller cannot choose another. mine is not an access control.
 - Sync returns HTTP 200 even when ops are rejected. Read results[].status and reason, never the HTTP code alone.

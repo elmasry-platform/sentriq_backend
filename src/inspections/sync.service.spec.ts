@@ -175,6 +175,15 @@ describe('InspectionSyncService', () => {
     const o = await svc(jest.fn().mockResolvedValue({ results: [r] })).sync('t', { tenantId: T, ops: [{ ...op(A), type: 'submit' }] } as never);
     expect(o.results).toEqual([r]);
   });
+  it('DB 076 sync results pass through untouched, errors[] included: snake_case question_id and detail exactly as the DB wrote them (v3 and v4 shapes)', async () => {
+    const E1 = '11111111-aaaa-4aaa-8aaa-111111111111';
+    const rs = [
+      { clientOpId: A, status: 'rejected', reason: 'resubmit_no_real_change', errors: [{ code: 'resubmit_no_real_change', detail: 'q1,q3' }] },
+      { clientOpId: A, status: 'rejected', reason: 'evidence_ref_invalid', errors: [{ code: 'evidence_ref_invalid', question_id: 'photo1' }] },
+      { clientOpId: A, status: 'rejected', reason: 'evidence_ref_duplicate', errors: [{ code: 'evidence_ref_duplicate', question_id: 'photo2', detail: E1 }] },
+    ];
+    for (const r of rs) { const o = await svc(jest.fn().mockResolvedValue({ results: [r] })).sync('t', { tenantId: T, ops: [{ ...op(A), type: 'submit' }] } as never); expect(o.results).toEqual([r]); }
+  });
   it('an op tenantId different from the batch tenantId is refused with 400 tenant_mismatch; equal is fine', () => {
     const other = '99999999-9999-4999-8999-999999999999';
     expect(() => toDbOp(T, { clientOpId: A, op: 'start', inspectionId: B, tenantId: other } as never)).toThrow(BadRequestException);

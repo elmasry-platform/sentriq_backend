@@ -136,6 +136,34 @@ describe('DB error names to HTTP statuses (real controllers, services, pipes; Po
     expect(rpc.mock.calls[0][rpc.mock.calls[0].length - 1]).toBe('user-token');
   });
 
+  // DB 076 detail texts, exactly as DE's v3 migration builds them (jsonb_build_array(private.form_err(...))::text) and the v4 shape with the evidence uuid in "detail".
+  const E1 = '11111111-aaaa-4aaa-8aaa-111111111111';
+  const fire = async (name: string, sqlstate: string, details: string | undefined) => {
+    rpc.mockReset(); rpc.mockRejectedValue(new PostgrestError(400, sqlstate, name, undefined, details));
+    return request(app.getHttpServer()).post(RESUBMIT.path).send(RESUBMIT.body);
+  };
+  it.each(['SY001', '22023'])('076 evidence_ref_invalid/duplicate (%s): v3 detail gives details [{questionId}], v4 adds evidenceId; only those keys', async (sq) => {
+    for (const n of ['evidence_ref_invalid', 'evidence_ref_duplicate']) {
+      const v3 = await fire(n, sq, `[{"code":"${n}","question_id":"photo1"}]`);
+      expect(v3.status).toBe(422); expect(v3.body).toMatchObject({ code: n, details: [{ questionId: 'photo1' }] }); expect(v3.body.details[0]).not.toHaveProperty('evidenceId');
+      const v4 = await fire(n, sq, `[{"code":"${n}","question_id":"photo1","detail":"${E1}"}]`);
+      expect(v4.body.details).toEqual([{ questionId: 'photo1', evidenceId: E1 }]);
+    }
+  });
+  it.each(['SY001', '22023'])('076 resubmit_no_real_change (%s): detail "q1,q3" gives details {questionIds}; no detail gives {code} only', async (sq) => {
+    const a = await fire('resubmit_no_real_change', sq, '[{"code":"resubmit_no_real_change","detail":"q1,q3"}]');
+    expect(a.status).toBe(422); expect(a.body).toMatchObject({ code: 'resubmit_no_real_change', details: { questionIds: ['q1', 'q3'] } });
+    const b = await fire('resubmit_no_real_change', sq, '[{"code":"resubmit_no_real_change"}]');
+    expect(b.status).toBe(422); expect(b.body).toMatchObject({ code: 'resubmit_no_real_change' }); expect(b.body).not.toHaveProperty('details');
+  });
+  it('076 details: nothing but ids leaves; junk, other codes, a non-uuid evidence id and a non-JSON text are dropped, never echoed', async () => {
+    const r = await fire('evidence_ref_invalid', 'SY001', `[{"code":"evidence_ref_invalid","question_id":"q1","detail":"not-a-uuid","secret":"leak-me"},{"code":"other","question_id":"q9"},{"question_id":"q8"}]`);
+    expect(r.body).toMatchObject({ code: 'evidence_ref_invalid', details: [{ questionId: 'q1' }] }); expect(JSON.stringify(r.body)).not.toMatch(/leak-me|not-a-uuid|q9|q8/);
+    for (const bad of ['not json leak-me', '{"code":"evidence_ref_invalid","question_id":"q1"}', '[]', undefined]) {
+      const x = await fire('evidence_ref_invalid', 'SY001', bad);
+      expect(x.status).toBe(422); expect(x.body).toMatchObject({ code: 'evidence_ref_invalid' }); expect(x.body).not.toHaveProperty('details'); expect(JSON.stringify(x.body)).not.toContain('leak-me');
+    }
+  });
   it('form_approver_must_differ_from_author passes the DB hint as message and keeps the code', async () => {
     rpc.mockRejectedValue(Object.assign(new PostgrestError(403, '42501', 'form_approver_must_differ_from_author'), { hint: 'Ask another approver.' }));
     const r = await request(app.getHttpServer()).post(APPROVE.path).send(APPROVE.body);

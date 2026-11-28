@@ -318,6 +318,14 @@ describe('full pipeline (real AppModule, mocked network)', () => {
       expect(JSON.parse(String(restCalls()[0].init?.body))).toEqual({ p_tenant_id: S, p_evidence_id: T });
       expect((await post(`/v1/evidence/${T}/discard`, {})).status).toBe(400);
     });
+    it('076 details travel from the PostgREST body `details` to the 422 body, ids only (resubmit route)', async () => {
+      rest = () => ({ status: 400, body: { code: 'SY001', message: 'resubmit_no_real_change', details: '[{"code":"resubmit_no_real_change","detail":"q1,q3"}]', hint: null } });
+      const r = await post(`/v1/inspections/${T}/resubmit`, { expectedRevision: 1 });
+      expect(r.status).toBe(422); expect(r.body).toMatchObject({ code: 'resubmit_no_real_change', details: { questionIds: ['q1', 'q3'] } });
+      rest = () => ({ status: 400, body: { code: '22023', message: 'evidence_ref_duplicate', details: '[{"code":"evidence_ref_duplicate","question_id":"p1","detail":"11111111-aaaa-4aaa-8aaa-111111111111"}]', hint: null } });
+      const d = await post(`/v1/inspections/${T}/resubmit`, { expectedRevision: 1 });
+      expect(d.status).toBe(422); expect(d.body).toMatchObject({ code: 'evidence_ref_duplicate', details: [{ questionId: 'p1', evidenceId: '11111111-aaaa-4aaa-8aaa-111111111111' }] });
+    });
     it('download (DB 068 shape): needs ?tenantId (400 without, no DB call); 200 {url,...} signed with the CALLER token, no storageKey in the body; RPC args p_tenant_id/p_evidence_id; DB evidence_not_available = 409; no key = 404; sign failure = 403', async () => {
       const dl = (q = `?tenantId=${T}`, tok?: string) => get(`/v1/evidence/${T}/download${q}`, tok);
       rest = (u) => (u.includes('/storage/v1/object/sign/') ? { status: 200, body: { signedURL: '/object/sign/b/p?token=abc' } } : { status: 200, body: { evidenceId: T, storageKey: 'c/i/f.jpg', fileName: 'f.jpg', mimeType: 'image/jpeg', sizeBytes: 3, sha256: 'a'.repeat(64), supersededBy: null, expiresInSeconds: 600, disposition: 'attachment' } });

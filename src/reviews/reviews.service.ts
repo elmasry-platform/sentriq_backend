@@ -1,3 +1,4 @@
+import { parseEvidenceRefs, parseUnchangedQuestionIds } from '../common/db-detail';
 import { NotImplementedException, BadGatewayException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { PostgrestError, PostgrestService, BusyException, isLockTimeout } from '../supabase/postgrest.service';
 import { ReassignDto, ReopenDto, ResubmitDto, ReviewDecisionDto } from './dto';
@@ -27,14 +28,24 @@ export class ReviewsService {
       // inspection_resubmit / inspection_reopen: names not in the DB contract yet (reopen has no DB function), kept as spec only.
       // DB 075 draft (DE stack25): send refused when no independent final_reviewer exists (SY001, the api layer gives 22023 with this name).
       // DB 076 draft (DE decision, final hash pending): evidence ids in a photo/file answer. Same company and inspection, not superseded or rejected / the same id in two questions. HTTP 422 is the Backend's choice.
-      if (m === 'evidence_ref_invalid' || m === 'evidence_ref_duplicate') return new UnprocessableEntityException({ code: m });
+      if (m === 'evidence_ref_invalid' || m === 'evidence_ref_duplicate') return this.evidenceRefs(m, e.details);
       if (m === 'no_independent_reviewer') return new ConflictException({ code: m });
       // DB 076 draft: resubmit_no_real_change REPLACES reply_required_when_unchanged (076 no longer raises the old one; the old mapping stays only for a DB without 076, and the docs no longer list it). The DB detail with the unchanged flagged ids is not carried by the Backend error type, so it is not in the body.
-      if (m === 'resubmit_no_real_change') return new UnprocessableEntityException({ code: m });
+      if (m === 'resubmit_no_real_change') return this.unchanged(e.details);
       if (m === 'reply_required_when_unchanged') return new UnprocessableEntityException({ code: m });
       if (e.code === '42501' || e.status === 401 || e.status === 403) return new ForbiddenException({ code: 'forbidden' });
     }
     return new BadGatewayException('database_error');
+  }
+  /** 422 {code, details: [{questionId, evidenceId?}]} (ids only, from the DB DETAIL; no details key when the DB sent none). */
+  private evidenceRefs(code: string, details: string | undefined) {
+    const refs = parseEvidenceRefs(details, code);
+    return new UnprocessableEntityException(refs.length ? { code, details: refs } : { code });
+  }
+  /** 422 {code, details: {questionIds}} for the flagged questions still unchanged. */
+  private unchanged(details: string | undefined) {
+    const questionIds = parseUnchangedQuestionIds(details);
+    return new UnprocessableEntityException(questionIds.length ? { code: 'resubmit_no_real_change', details: { questionIds } } : { code: 'resubmit_no_real_change' });
   }
   private async run<T>(p: Promise<T>): Promise<T> { try { return await p; } catch (e) { throw this.fail(e); } }
 

@@ -8,6 +8,8 @@ export class PostgrestError extends Error {
     message: string,
     /** PostgREST `hint` (DB 071 puts a human sentence here on some refusals). */
     public readonly hint?: string,
+    /** PostgREST `details` (the DB DETAIL text, up to 2000 chars). Never returned raw: only parseQuestionRefs reads it, for the 076 errors. */
+    public readonly details?: string,
   ) {
     super(message);
     this.name = 'PostgrestError';
@@ -91,16 +93,18 @@ export class PostgrestService {
     let code: string | undefined;
     let message = `postgrest_http_${res.status}`;
     let hint: string | undefined;
+    let details: string | undefined;
     try {
-      const body = (await res.json()) as { code?: string; message?: string; hint?: string };
+      const body = (await res.json()) as { code?: string; message?: string; hint?: string; details?: unknown };
       code = body.code;
       if (typeof body.message === 'string') {
         message = body.message;
       }
       if (typeof body.hint === 'string' && body.hint.trim()) hint = body.hint.trim().slice(0, 300);
+      if (typeof body.details === 'string' && body.details.trim()) details = body.details.slice(0, 2000);
     } catch {
       // keep defaults
     }
-    return new PostgrestError(res.status, code, message, hint);
+    return new PostgrestError(res.status, code, message, hint, details);
   }
 }
