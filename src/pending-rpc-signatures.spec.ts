@@ -10,7 +10,7 @@ type Sig = { verified: boolean; required: string[]; optional: string[]; sent: st
 const sigs = JSON.parse(readFileSync(join(__dirname, '../test/fixtures-rpc-signatures-pending.json'), 'utf8')).functions as Record<string, Sig>;
 const U = '11111111-1111-4111-8111-111111111111';
 const rec: Record<string, Record<string, unknown>> = {};
-const rpc = jest.fn(async (fn: string, args: Record<string, unknown>) => { rec[fn] = args; return fn === 'inspection_sync' ? { results: [] } : fn === 'evidence_get_download' ? { scanStatus: 'pending' } : null; });
+const rpc = jest.fn(async (fn: string, args: Record<string, unknown>) => { rec[fn] = args; return fn === 'inspection_sync' ? { results: [] } : fn === 'evidence_get_download' ? { storageKey: 'p' } : null; });
 const pg = { rpc, select: jest.fn() } as unknown as PostgrestService;
 const storage = { signedDownloadUrl: jest.fn() } as never;
 
@@ -29,7 +29,7 @@ beforeAll(async () => {
   const e = new EvidenceService(pg, storage);
   await go(e.createIntent('t', { tenantId: U, clientEvidenceId: U, inspectionId: U, questionId: 'q', fileName: 'a.jpg', mimeType: 'image/jpeg', bytes: 10, sha256: 'a'.repeat(64) } as never));
   await go(e.confirm('t', U, { sha256: 'a'.repeat(64) } as never));
-  await go(e.download('t', U));
+  await go(e.download('t', U, U));
   await go(e.discard('t', U, { tenantId: U } as never));
   await go(new InspectionSyncService(pg).sync('t', { tenantId: U, ops: [{ clientOpId: U, type: 'submit', inspectionId: U, payload: {} }] } as never));
 });

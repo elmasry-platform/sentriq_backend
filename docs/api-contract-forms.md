@@ -61,7 +61,7 @@ Source: DE's evidence_rpc doc (after 068) plus DE's amend facts of 2:37 AM. STAT
 | POST /v1/evidence/intents | api.evidence_create_intent(p_tenant_id, p_linked_type, p_linked_id, p_file_name, p_mime_type, p_size_bytes, p_original_sha256 default null, p_supersedes default null) | {evidenceId, storageKey, fileName, mimeType, status} |
 | POST /v1/evidence/:id/confirm | api.evidence_confirm(p_tenant_id, p_evidence_id, p_sha256) (3 args, amended; the earlier 4-arg form with p_detected_mime is gone) | void |
 | POST /v1/evidence/:id/discard (new) | api.evidence_discard(p_tenant_id, p_evidence_id) (uploader, pending only) | void |
-| GET /v1/evidence/:id/download | api.evidence_get_download(p_tenant_id, p_evidence_id) | {evidenceId, storageKey, fileName, mimeType, sizeBytes, sha256, supersededBy, expiresInSeconds 600, disposition attachment} |
+| GET /v1/evidence/:id/download?tenantId= (tenantId required, 400 without) | api.evidence_get_download(p_tenant_id, p_evidence_id) | {evidenceId, storageKey, fileName, mimeType, sizeBytes, sha256, supersededBy, expiresInSeconds 600, disposition attachment} |
 | none | api.evidence_report_scan(p_tenant_id, p_evidence_id, p_scan_state clean or infected, p_sha256 default null, p_detected_mime default null) | service_role only; not called by this API. Errors: evidence_hash_invalid, evidence_detected_mime_invalid, evidence_hash_mismatch |
 | none (job) | api.evidence_cleanup_expired() | service_role only; returns {rejected, storageKeys[]}; a job outside this API must delete those storage objects |
 - BREAKING: api.confirm_evidence(uuid,uuid) (046) now always refuses (`evidence_confirm_moved_to_evidence_confirm`). The code must call api.evidence_confirm with 4 arguments.
@@ -307,7 +307,7 @@ The body is `{code}` (and `message` only where noted). Show the UI text for the 
 | evidence_object_missing | 409 | same | The file did not finish uploading. Upload it again. | لم يكتمل رفع الملف. ارفعه مرة أخرى. |
 | evidence_supersede_invalid | 409 | same | This file cannot be replaced. | لا يمكن استبدال هذا الملف. |
 | evidence_request_id_reused | 409 | same | This upload id was already used. Start the upload again. | تم استخدام معرّف الرفع هذا من قبل. ابدأ الرفع من جديد. |
-| evidence_not_available (DB, and the Backend download gate, which adds `scanStatus` to the body) | 409 | same | This file is not available to download. | هذا الملف غير متاح للتنزيل. |
+| evidence_not_available (DB only; the download route has no Backend scan gate and no `scanStatus` in the body, the DB refuses an unavailable file before any key is returned) | 409 | same | This file is not available to download. | هذا الملف غير متاح للتنزيل. |
 | evidence_infected | 422 | same | The file was blocked because it may contain a virus. | تم حظر الملف لأنه قد يحتوي على فيروس. |
 | evidence_hash_mismatch / evidence_hash_invalid / evidence_content_mismatch / evidence_object_mismatch | 422 | same | The file changed or was damaged during upload. Upload it again. | تغيّر الملف أو تضرر أثناء الرفع. ارفعه مرة أخرى. |
 | evidence_detected_mime_invalid / evidence_mime_mismatch / evidence_type_not_allowed / evidence_type_blocked / evidence_archive_refused | 422 | same | This file type is not allowed. | نوع هذا الملف غير مسموح. |

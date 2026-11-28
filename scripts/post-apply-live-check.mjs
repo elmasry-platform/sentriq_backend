@@ -94,7 +94,7 @@ check('review', 'POST /v1/inspections/:random/reopen (no DB function exists: the
 // evidence (DB 063/068; intents is not called)
 check('evidence', 'POST /v1/evidence/:random/confirm (refused)', await call('POST', `/v1/evidence/${U()}/confirm`, { sha256: 'a'.repeat(64) }), is(404, 403, 409, 422), '404/403/409/422');
 check('evidence', 'POST /v1/evidence/:random/discard (refused, no leak)', await call('POST', `/v1/evidence/${U()}/discard`, { tenantId: T }), is(403, 404), '403/404');
-check('evidence', 'GET /v1/evidence/:random/download (refused)', await call('GET', `/v1/evidence/${U()}/download`), is(404, 403, 409), '404/403/409');
+check('evidence', 'GET /v1/evidence/:random/download (refused)', await call('GET', `/v1/evidence/${U()}/download?tenantId=${T}`), is(404, 403, 409), '404/403/409');
 
 // schedules (DB 069)
 check('schedules', 'GET /v1/schedules', await call('GET', `/v1/schedules?tenantId=${T}`), (r) => r.status === 200 && Array.isArray(r.body), '200 array');

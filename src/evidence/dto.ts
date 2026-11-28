@@ -20,6 +20,8 @@ export class EvidenceConfirmDto {
   @Matches(/^[a-f0-9]{64}$/) sha256!: string;
 }
 /** POST /v1/evidence/:id/discard (DB 068 api.evidence_discard). Spec only until 068 is applied and verified. */
+/** GET /v1/evidence/:id/download?tenantId= (DB 068: api.evidence_get_download(p_tenant_id, p_evidence_id)). */
+export class EvidenceDownloadQuery { @IsUUID() tenantId!: string; }
 export class EvidenceDiscardDto {
   @IsUUID() tenantId!: string;
 }

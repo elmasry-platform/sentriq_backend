@@ -4,6 +4,7 @@ import { PostgrestError, PostgrestService } from '../supabase/postgrest.service'
 import { StorageService } from '../supabase/storage.service';
 
 const U = '11111111-1111-4111-8111-111111111111';
+const V = '22222222-2222-4222-8222-222222222222';
 const dto = { tenantId: U, clientEvidenceId: U, inspectionId: U, questionId: 'q1', fileName: 'a.jpg', mimeType: 'image/jpeg', bytes: 1000, sha256: 'a'.repeat(64) };
 const mk = (rpc: jest.Mock, sign = jest.fn().mockResolvedValue('https://x/signed')) =>
   new EvidenceService({ rpc } as unknown as PostgrestService, { signedDownloadUrl: sign } as unknown as StorageService);
@@ -34,27 +35,31 @@ describe('EvidenceService', () => {
     await expect(mk(err('x', '42501', 403)).createIntent('t', dto)).rejects.toBeInstanceOf(ForbiddenException);
     await expect(mk(err('boom', 'XX', 500)).createIntent('t', dto)).rejects.toBeInstanceOf(BadGatewayException);
   });
-  it('download signs a 10-minute link only when scan is clean', async () => {
+  it('download sends p_tenant_id and p_evidence_id, signs the DB storageKey for 10 minutes with the caller token, and never returns the key', async () => {
     const sign = jest.fn().mockResolvedValue('https://x/signed');
-    const out = await mk(jest.fn().mockResolvedValue({ storagePath: 'p/a.jpg', scanStatus: 'clean' }), sign).download('tokA', U);
+    const rpc = jest.fn().mockResolvedValue({ evidenceId: U, storageKey: 'p/a.jpg', fileName: 'a.jpg', mimeType: 'image/jpeg', sizeBytes: 5, sha256: 'a'.repeat(64), supersededBy: null, expiresInSeconds: 600, disposition: 'attachment' });
+    const out = await mk(rpc, sign).download('tokA', U, V);
+    expect(rpc).toHaveBeenCalledWith('evidence_get_download', { p_tenant_id: V, p_evidence_id: U }, 'tokA');
     expect(sign).toHaveBeenCalledWith('sentriq-hse-evidence', 'p/a.jpg', 600, 'tokA');
-    expect(out.expiresInSeconds).toBe(600);
+    expect(out).toMatchObject({ url: 'https://x/signed', expiresInSeconds: 600, fileName: 'a.jpg', disposition: 'attachment' });
+    expect(JSON.stringify(out)).not.toContain('p/a.jpg');
   });
-  it.each(['pending', 'quarantined', 'failed'])('download is 409 and never signs while scan_status=%s', async (s) => {
+  it('download: DB refusals evidence_not_available is 409 and never signs; the old storagePath shape gives 404 (no key)', async () => {
     const sign = jest.fn();
-    const e = await mk(jest.fn().mockResolvedValue({ storagePath: 'p', scanStatus: s }), sign).download('t', U).catch((x) => x);
+    const e = await mk(err('evidence_not_available', '22023', 400), sign).download('t', U, V).catch((x) => x);
     expect((e as HttpException).getStatus()).toBe(409);
+    await expect(mk(jest.fn().mockResolvedValue({ storagePath: 'p', scanStatus: 'clean' }), sign).download('t', U, V)).rejects.toBeInstanceOf(NotFoundException);
     expect(sign).not.toHaveBeenCalled();
   });
   it('download of an invisible row (other company/site) is 404 or 403, never a link', async () => {
     const sign = jest.fn();
-    await expect(mk(err('evidence_not_found'), sign).download('t', U)).rejects.toBeInstanceOf(NotFoundException);
-    await expect(mk(jest.fn().mockResolvedValue(null), sign).download('t', U)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(mk(err('evidence_not_found'), sign).download('t', U, V)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(mk(jest.fn().mockResolvedValue(null), sign).download('t', U, V)).rejects.toBeInstanceOf(NotFoundException);
     expect(sign).not.toHaveBeenCalled();
   });
   it('storage refusing the user token gives 403', async () => {
     const sign = jest.fn().mockRejectedValue(new Error('storage_sign_400'));
-    await expect(mk(jest.fn().mockResolvedValue({ storagePath: 'p', scanStatus: 'clean' }), sign).download('t', U)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(mk(jest.fn().mockResolvedValue({ storageKey: 'p' }), sign).download('t', U, V)).rejects.toBeInstanceOf(ForbiddenException);
   });
   it('discard sends tenant and evidence id; not pending is 409, other uploader or unknown is 403 (one answer), 22023 type rules are not leaked', async () => {
     const rpc = jest.fn().mockResolvedValue(null);

@@ -91,13 +91,17 @@
   },
   "evidence_get_download": {
    "verified": false,
-   "required": [],
+   "required": [
+    "p_tenant_id",
+    "p_evidence_id"
+   ],
    "optional": [],
    "sent": [
-    "p_id"
+    "p_evidence_id",
+    "p_tenant_id"
    ],
    "migration": "063",
-   "warning": "Not in DE contract 060-067 (063/065 absent from the file): still unverified"
+   "warning": "Signature (p_tenant_id uuid, p_evidence_id uuid) read from DE's 081 draft file and the 068 contract doc; 068 is not on TEST, so still unverified there"
   },
   "schedule_create": {
    "verified": true,

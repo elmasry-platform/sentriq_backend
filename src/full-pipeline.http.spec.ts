@@ -317,15 +317,18 @@ describe('full pipeline (real AppModule, mocked network)', () => {
       expect(JSON.parse(String(restCalls()[0].init?.body))).toEqual({ p_tenant_id: S, p_evidence_id: T });
       expect((await post(`/v1/evidence/${T}/discard`, {})).status).toBe(400);
     });
-    it('download: clean = 200 {url, expiresInSeconds} signed with the CALLER token; pending = 409 evidence_not_available with scanStatus; no path = 404; sign failure = 403', async () => {
-      rest = (u) => (u.includes('/storage/v1/object/sign/') ? { status: 200, body: { signedURL: '/object/sign/b/p?token=abc' } } : { status: 200, body: { storagePath: 'c/i/f.jpg', scanStatus: 'clean' } });
-      const ok = await get(`/v1/evidence/${T}/download`, 'tok-dl'); expect(ok.status).toBe(200); expect(ok.body.url).toContain('https://ref.supabase.co/storage/v1/object/sign/'); expect(typeof ok.body.expiresInSeconds).toBe('number');
+    it('download (DB 068 shape): needs ?tenantId (400 without, no DB call); 200 {url,...} signed with the CALLER token, no storageKey in the body; RPC args p_tenant_id/p_evidence_id; DB evidence_not_available = 409; no key = 404; sign failure = 403', async () => {
+      const dl = (q = `?tenantId=${T}`, tok?: string) => get(`/v1/evidence/${T}/download${q}`, tok);
+      rest = (u) => (u.includes('/storage/v1/object/sign/') ? { status: 200, body: { signedURL: '/object/sign/b/p?token=abc' } } : { status: 200, body: { evidenceId: T, storageKey: 'c/i/f.jpg', fileName: 'f.jpg', mimeType: 'image/jpeg', sizeBytes: 3, sha256: 'a'.repeat(64), supersededBy: null, expiresInSeconds: 600, disposition: 'attachment' } });
+      const before = restCalls().length; const noT = await dl(''); expect(noT.status).toBe(400); expect(restCalls().length).toBe(before);
+      const ok = await dl(undefined, 'tok-dl'); expect(ok.status).toBe(200); expect(ok.body.url).toContain('https://ref.supabase.co/storage/v1/object/sign/'); expect(ok.body.expiresInSeconds).toBe(600); expect(JSON.stringify(ok.body)).not.toContain('c/i/f.jpg');
+      const rpcCall = restCalls().find((c) => c.url.includes('/rpc/evidence_get_download')); expect(JSON.parse(String(rpcCall!.init!.body))).toEqual({ p_tenant_id: T, p_evidence_id: T });
       const sign = calls.find((c) => c.url.includes('/storage/v1/object/sign/')); expect((sign?.init?.headers as Record<string, string>).authorization).toBe('Bearer tok-dl');
-      rest = () => ({ status: 200, body: { storagePath: 'c/i/f.jpg', scanStatus: 'pending' } });
-      const pend = await get(`/v1/evidence/${T}/download`); expect(pend.status).toBe(409); expect(pend.body).toMatchObject({ code: 'evidence_not_available', scanStatus: 'pending' });
-      rest = () => ({ status: 200, body: {} }); expect((await get(`/v1/evidence/${T}/download`)).status).toBe(404);
-      rest = (u) => (u.includes('/storage/') ? { status: 400, body: { error: 'x' } } : { status: 200, body: { storagePath: 'p', scanStatus: 'clean' } });
-      const f = await get(`/v1/evidence/${T}/download`); expect(f.status).toBe(403); expect(f.body).toMatchObject({ code: 'forbidden' });
+      rest = () => ({ status: 400, body: { code: '22023', message: 'evidence_not_available', details: null, hint: null } });
+      const na = await dl(); expect(na.status).toBe(409); expect(na.body).toMatchObject({ code: 'evidence_not_available' });
+      rest = () => ({ status: 200, body: {} }); expect((await dl()).status).toBe(404);
+      rest = (u) => (u.includes('/storage/') ? { status: 400, body: { error: 'x' } } : { status: 200, body: { storageKey: 'p' } });
+      const f = await dl(); expect(f.status).toBe(403); expect(f.body).toMatchObject({ code: 'forbidden' });
     });
     it.each(Object.keys(EVIDENCE_ERROR_STATUS))('DB %s keeps its own code in the body with a 409, 413 or 422 status', async (name) => {
       rest = () => pgErr('22023', name); const r = await post(`/v1/evidence/${T}/confirm`, { sha256: 'a'.repeat(64) });
