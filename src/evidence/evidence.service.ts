@@ -2,7 +2,7 @@ import { BadGatewayException, ConflictException, ForbiddenException, HttpExcepti
 import { PostgrestError, PostgrestService, BusyException, isLockTimeout } from '../supabase/postgrest.service';
 import { StorageService } from '../supabase/storage.service';
 import { EVIDENCE_POLICY as P } from '../policy/policy';
-import { checkEvidenceUpload } from '../policy/evidence-check';
+import { canDownload, checkEvidenceUpload } from '../policy/evidence-check';
 import { EvidenceConfirmDto, EvidenceDiscardDto, EvidenceIntentDto } from './dto';
 
 export const EVIDENCE_BUCKET = 'sentriq-hse-evidence';
@@ -59,9 +59,12 @@ export class EvidenceService {
   /** api.evidence_get_download(p_tenant_id, p_evidence_id) -> {evidenceId, storageKey, fileName, mimeType, sizeBytes, sha256, supersededBy, expiresInSeconds, disposition} (DB 068; 081 draft adds a reviewer branch).
    *  The DB decides who may download and refuses unavailable files (evidence_not_available, 22023) before returning a key, so there is no scan gate here. The storage key is used only to sign the link and is never returned to the caller. */
   async download(token: string, id: string, tenantId: string) {
-    let row: { storageKey?: string; fileName?: string; mimeType?: string; sizeBytes?: number; sha256?: string; supersededBy?: string | null; disposition?: string };
+    let row: { storageKey?: string; fileName?: string; mimeType?: string; sizeBytes?: number; sha256?: string; supersededBy?: string | null; disposition?: string; scanState?: string; scanStatus?: string };
     try { row = await this.pg.rpc('evidence_get_download', { p_tenant_id: tenantId, p_evidence_id: id }, token); } catch (e) { throw this.fail(e); }
     if (!row?.storageKey) throw new NotFoundException({ code: 'evidence_not_found' });
+    // Second layer: the 068/081 return has NO scan field today, so this only acts if the DB ever returns one. 'clean' is the only value that passes.
+    const scan = row.scanState ?? row.scanStatus;
+    if (scan !== undefined && !canDownload(scan)) throw new HttpException({ code: 'evidence_not_available', scanStatus: scan }, 409);
     try {
       const url = await this.storage.signedDownloadUrl(EVIDENCE_BUCKET, row.storageKey, P.signedLinkTtlSeconds, token);
       return { url, expiresInSeconds: P.signedLinkTtlSeconds, evidenceId: id, fileName: row.fileName, mimeType: row.mimeType, sizeBytes: row.sizeBytes, sha256: row.sha256, supersededBy: row.supersededBy ?? null, disposition: row.disposition ?? 'attachment' };

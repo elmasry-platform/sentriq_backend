@@ -51,6 +51,15 @@ describe('EvidenceService', () => {
     await expect(mk(jest.fn().mockResolvedValue({ storagePath: 'p', scanStatus: 'clean' }), sign).download('t', U, V)).rejects.toBeInstanceOf(NotFoundException);
     expect(sign).not.toHaveBeenCalled();
   });
+  it('download second layer: if the DB return carries a scan field, only clean passes (no signing otherwise); absent field = DB decides', async () => {
+    for (const k of ['scanState', 'scanStatus']) for (const st of ['pending', 'infected', 'not_scanned', 'quarantined', '']) {
+      const sign = jest.fn();
+      const e = await mk(jest.fn().mockResolvedValue({ storageKey: 'p', [k]: st }), sign).download('t', U, V).catch((x) => x);
+      expect({ k, st, s: (e as HttpException).getStatus() }).toEqual({ k, st, s: 409 }); expect(sign).not.toHaveBeenCalled();
+    }
+    const sign = jest.fn().mockResolvedValue('u');
+    expect((await mk(jest.fn().mockResolvedValue({ storageKey: 'p', scanState: 'clean' }), sign).download('t', U, V)).url).toBe('u');
+  });
   it('download of an invisible row (other company/site) is 404 or 403, never a link', async () => {
     const sign = jest.fn();
     await expect(mk(err('evidence_not_found'), sign).download('t', U, V)).rejects.toBeInstanceOf(NotFoundException);
