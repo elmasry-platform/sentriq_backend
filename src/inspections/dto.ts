@@ -7,6 +7,8 @@ export const SYNC_OP_TYPES = ['start', 'answers', 'attach_evidence', 'findings',
 export const MAX_SYNC_OPS = 100;
 export const FINDING_PRIORITIES = ['low', 'medium', 'high', 'critical'] as const;
 export const MAX_FINDING_PHOTO_REFS = 10;
+/** DB limit per findings op: 100 findings and 100 removals. */
+export const MAX_FINDINGS_PER_OP = 100;
 
 /** ISO 8601 date-time WITH a zone (Z or +hh:mm / -hh:mm). Epoch numbers and zone-less strings are refused: the DB would silently ignore them (clock note lost). */
 export const ISO_WITH_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
@@ -44,8 +46,8 @@ export class SyncOpDto {
   @IsOptional() @IsUUID() tenantId?: string;
   @IsOptional() @IsInt() @Min(0) @Max(2147483647) expectedRevision?: number;
   @ValidateIf((o: SyncOpDto) => (o.op ?? o.type) === 'findings' || o.findings !== undefined)
-  @IsDefined() @IsArray() @ArrayMaxSize(1000) @ValidateNested({ each: true }) @Type(() => FindingDto) findings?: FindingDto[];
-  @IsOptional() @IsArray() @IsUUID('all', { each: true }) removeFindingIds?: string[];
+  @IsDefined() @IsArray() @ArrayMaxSize(MAX_FINDINGS_PER_OP) @ValidateNested({ each: true }) @Type(() => FindingDto) findings?: FindingDto[];
+  @IsOptional() @IsArray() @ArrayMaxSize(MAX_FINDINGS_PER_OP) @IsUUID('all', { each: true }) removeFindingIds?: string[];
   @IsOptional() @IsArray() @IsString({ each: true }) confirmHiddenQuestionIds?: string[];
 }
 

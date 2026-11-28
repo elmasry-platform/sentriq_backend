@@ -29,6 +29,15 @@ describe('sync DTO (after 067)', () => {
     expect(await bad({ description: 'a'.repeat(4001) })).not.toHaveLength(0);
     expect(await check([{ clientOpId: U, op: 'findings', inspectionId: I }])).not.toHaveLength(0);
   });
+  it('limits a findings op to 100 findings and 100 removals (DB limits)', async () => {
+    const mk = (n: number) => Array.from({ length: n }, (_, i) => ({ ...fnd, id: `55555555-5555-4555-8555-${String(i).padStart(12, '0')}` }));
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => `66666666-6666-4666-8666-${String(i).padStart(12, '0')}`);
+    const run = (o: Record<string, unknown>) => check([{ clientOpId: U, op: 'findings', inspectionId: I, findings: [fnd], ...o }]);
+    expect(await run({ findings: mk(100) })).toHaveLength(0);
+    expect(await run({ findings: mk(101) })).not.toHaveLength(0);
+    expect(await run({ removeFindingIds: ids(100) })).toHaveLength(0);
+    expect(await run({ removeFindingIds: ids(101) })).not.toHaveLength(0);
+  });
   it('accepts deviceNowAtSend (ISO 8601 with Z or offset) on an op, and its absence', async () => {
     expect(await check([op({ deviceNowAtSend: '2026-11-28T00:01:02.345Z' })])).toHaveLength(0);
     expect(await check([op()])).toHaveLength(0);
