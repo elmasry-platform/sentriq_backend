@@ -4,6 +4,7 @@
 |---|---|
 | [api-contract-forms.md](api-contract-forms.md) | Routes, DTO rules, error names, route status against the database, and the Evidence section (spec only until 068 is applied and verified). |
 | [sync-start-and-finding-photos.md](sync-start-and-finding-photos.md) | What the UI sends to POST /v1/inspections/sync: the `start` op, the revision chain, finding fields, photoRefs labels, request limits (413). Evidence rules are in the contract doc. |
+| [ui-contract-types.ts](ui-contract-types.ts) | TypeScript request and response types per route for the UI to copy (forms, capabilities, sync, reviews). Read routes, evidence, schedules are not typed yet (no verified source). |
 | [plans/test-apply-060-067.md](plans/test-apply-060-067.md) | DRAFT apply plan for migrations 060, 061, 062, 064, 067 on TEST (not approved, nothing applied). |
 | [plans/test-apply-068-evidence.md](plans/test-apply-068-evidence.md) | DRAFT apply plan for 068 (evidence). Applies only after 060 to 067 are applied and checked. |
 | [plans/pool-storm-risks.md](plans/pool-storm-risks.md) | What the connection-pool storm can do to an apply run and the stop condition. |
