@@ -132,7 +132,7 @@ describe('InspectionSyncService', () => {
     const o = toDbOp(T, { clientOpId: A, op: 'findings', inspectionId: B, expectedRevision: 4, findings: [{ id: F, title: 't', priority: 'high' }], removeFindingIds: [], confirmHiddenQuestionIds: ['q2'] } as never);
     expect(o).toEqual({ clientOpId: A, op: 'findings', tenantId: T, inspectionId: B, expectedRevision: 4, findings: [{ id: F, title: 't', priority: 'high' }], removeFindingIds: [], confirmHiddenQuestionIds: ['q2'] });
   });
-  // Decision: every rejected/validation_failed op is blocking (kept, shown, never retried in a loop). DB 074 draft: an op on a cancelled draft has errors[0] {op_failed, 23514}.
+  // Reviewer recommendation (not yet approved by Mohamed): every rejected/validation_failed op is blocking (kept, shown, never retried in a loop). DB 074 draft: an op on a cancelled draft has errors[0] {op_failed, 23514}.
   it('every rejected validation_failed result is marked blocking: true; other results are untouched', async () => {
     const T = '33333333-3333-4333-8333-333333333333';
     const C = '77777777-7777-4777-8777-777777777777';

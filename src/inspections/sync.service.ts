@@ -75,7 +75,7 @@ export function toDbOp(batchTenantId: string, o: SyncOpDto): Record<string, unkn
 }
 
 /** Forwards the batch to api.inspection_sync (DB-owned, idempotent). The backend never decides outcomes itself. */
-/** ONE place for the blocking rule. Decision (Reviewer, relayed): every sync op with status rejected + reason validation_failed is BLOCKING: the client never retries it in a loop,
+/** ONE place for the blocking rule. Reviewer recommendation, not yet approved by Mohamed: every sync op with status rejected + reason validation_failed is BLOCKING: the client never retries it in a loop,
  *  never drops it, keeps it on the device and shows it. The DB gives an op on a cancelled schedule draft the shape rejected / validation_failed / errors[0] {op_failed, '23514'}
  *  (DE, local stack, not TEST) and the text inspection_cancelled does not reach the result, so the cause cannot be named; the Backend adds only `blocking: true`. */
 export function isBlockingReject(r: { status?: string; reason?: string }): boolean {
