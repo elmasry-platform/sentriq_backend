@@ -64,4 +64,10 @@ describe('EvidenceService', () => {
     expect(await run('evidence_not_pending', '22023')).toBeInstanceOf(ConflictException);
     expect(await run('insufficient_privilege', '42501')).toBeInstanceOf(ForbiddenException);
   });
+  it('evidence_target_missing (DB 068, 22023) is 404 with its own code on intent; no DB text leaked', async () => {
+    const intent = { tenantId: U, clientEvidenceId: U, inspectionId: U, questionId: 'q', fileName: 'a.jpg', mimeType: 'image/jpeg', bytes: 10, sha256: 'a'.repeat(64) };
+    const e = (await mk(jest.fn().mockRejectedValue(new PostgrestError(400, '22023', 'evidence_target_missing'))).createIntent('t', intent as never).catch((x) => x)) as HttpException;
+    expect(e).toBeInstanceOf(NotFoundException);
+    expect(e.getResponse()).toEqual({ code: 'evidence_target_missing' });
+  });
 });

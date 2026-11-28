@@ -105,6 +105,7 @@ export interface InspectionFinding { id: Uuid; workspaceId: Uuid; siteId: Uuid; 
 export interface EvidenceDiscardRequest { tenantId: Uuid }
 // Errors: 409 evidence_not_pending, 403 forbidden (not the uploader and unknown id give the same answer). Does NOT delete the stored object (no cleanup owner yet).
 
+// Evidence intent error (DB 068): 404 evidence_target_missing (the inspection is gone).
 // ---- Not typed yet (no verified source): reopen (no DB function), evidence intent/confirm/download (change with DB 068). Schedules: typed at the end of this file (DB 069 draft).
 export type UnverifiedResponse = unknown;
 
@@ -134,7 +135,7 @@ export interface ScheduleReassignResponse { scheduleId: Uuid; revision: number; 
 export interface ScheduleUpgradeRequest { expectedRevision: number }
 export interface ScheduleUpgradeResponse { scheduleId: Uuid; revision: number; version: number }
 // Errors: 404 schedule_not_found; 409 schedule_revision_conflict (reload, never auto-retry), schedule_already_cancelled, inspector_unchanged, schedule_version_unchanged;
-// 403 forbidden, cannot_reassign_own_schedule; 422 template_not_published, template_retired, reason_too_short, inspector_no_site_access, reviewer_not_in_tenant,
+// 403 forbidden, cannot_reassign_own_schedule; 422 template_not_published, template_retired, reason_too_short, inspector_no_site_access, reviewer_not_in_tenant, reviewer_same_as_inspector (create and reassign),
 // schedule_timezone_invalid, schedule_frequency_invalid, schedule_interval_invalid, schedule_due_days_invalid, schedule_title_invalid, schedule_start_in_past, schedule_end_before_start; 503 busy_retry.
 /** GET /v1/schedules?tenantId=&siteId=&status=active|cancelled&limit=&offset= (newest first, default 50, max 200) */
 export interface Schedule {

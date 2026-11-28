@@ -8,7 +8,7 @@ import { CancelDto, CreateScheduleDto, ListOccurrencesQuery, ListSchedulesQuery,
  *  The DB owns generation, the pinned version, and the provisional overdue rule. We only translate. Every DB error NAME is mapped to a stable code. */
 const CONFLICT = ['schedule_already_cancelled', 'inspector_unchanged', 'schedule_version_unchanged'];
 const UNPROCESSABLE = [
-  'template_not_published', 'template_retired', 'reason_too_short', 'inspector_no_site_access', 'reviewer_not_in_tenant',
+  'template_not_published', 'template_retired', 'reason_too_short', 'inspector_no_site_access', 'reviewer_not_in_tenant', 'reviewer_same_as_inspector',
   'schedule_timezone_invalid', 'schedule_frequency_invalid', 'schedule_interval_invalid', 'schedule_due_days_invalid', 'schedule_title_invalid',
   'schedule_start_in_past', 'schedule_end_before_start',
 ];

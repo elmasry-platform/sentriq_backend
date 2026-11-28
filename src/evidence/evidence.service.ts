@@ -17,6 +17,8 @@ export class EvidenceService {
     if (e instanceof PostgrestError) {
       if (e.message === 'evidence_not_pending') return new ConflictException({ code: 'evidence_not_pending' });
       if (e.message === 'evidence_not_found') return new NotFoundException({ code: 'evidence_not_found' });
+      // DB 068: the inspection a new evidence row points to is gone. A missing resource, like evidence_not_found: 404 with its own code.
+      if (e.message === 'evidence_target_missing') return new NotFoundException({ code: 'evidence_target_missing' });
       if (e.message === 'evidence_payload_mismatch') return new ConflictException({ code: 'payload_mismatch' });
       if (e.message === 'evidence_submission_too_large') return new UnprocessableEntityException({ code: 'submission_too_large' });
       if (e.code === '42501' || e.status === 401 || e.status === 403) return new ForbiddenException({ code: 'forbidden' });
