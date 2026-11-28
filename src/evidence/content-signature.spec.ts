@@ -10,7 +10,7 @@ const PDF = Uint8Array.from(asc('%PDF-1.7\n'));
 describe('content signatures (header check only; pure)', () => {
   it('recognises JPEG, PNG, PDF, HEIC and nothing else', () => {
     expect([detectKind(JPEG), detectKind(PNG), detectKind(PDF), detectKind(ftyp('heic'))]).toEqual(['jpeg', 'png', 'pdf', 'heic']);
-    for (const bad of [b(), b(0xff, 0xd8), b(0x89, 0x50, 0x4e, 0x47), Uint8Array.from(asc('MZ\x90\x00')), Uint8Array.from(asc('<html>')), Uint8Array.from(asc('%PDF-'))]) expect(detectKind(bad)).toBeNull();
+    for (const bad of [b(), b(0xff, 0xd8), b(0xff, 0xd8, 0x00, 0x00), b(0x89, 0x50, 0x4e, 0x47), Uint8Array.from(asc('MZ\x90\x00')), Uint8Array.from(asc('<html>')), Uint8Array.from(asc('%PDF-'))]) expect(detectKind(bad)).toBeNull();
   });
   it('PDF marker is accepted within the first 1024 bytes only and needs a digit after it', () => {
     const pad = (n: number) => Uint8Array.from([...Array(n).fill(0x20), ...asc('%PDF-1.4')]);
