@@ -5,8 +5,8 @@ import { IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min } fr
 export const EVIDENCE_LINKED_TYPES = ['inspection', 'finding', 'action', 'follow_up'] as const;
 export class EvidenceIntentDto {
   @IsUUID() tenantId!: string;
-  /** Client-generated; the same id on retry returns the same row (DB: p_client_request_id). The DB refuses a reused id with different content (evidence_request_id_reused). */
-  @IsOptional() @IsUUID() clientEvidenceId?: string;
+  /** REQUIRED, client-generated (offline retry idempotency); the same id on retry returns the same row (DB: p_client_request_id). The DB refuses a reused id with different content (evidence_request_id_reused). */
+  @IsUUID() clientEvidenceId!: string;
   @IsIn(EVIDENCE_LINKED_TYPES as unknown as string[]) linkedType!: (typeof EVIDENCE_LINKED_TYPES)[number];
   @IsUUID() linkedId!: string;
   @IsString() @MaxLength(255) fileName!: string;

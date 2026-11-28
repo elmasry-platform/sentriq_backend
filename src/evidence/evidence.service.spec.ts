@@ -22,10 +22,20 @@ describe('EvidenceService', () => {
     await mk(rpc).createIntent('tokA', dto);
     expect(rpc).toHaveBeenCalledWith('evidence_create_intent', { p_tenant_id: U, p_linked_type: 'inspection', p_linked_id: U, p_file_name: 'a.jpg', p_mime_type: 'image/jpeg', p_size_bytes: 1000, p_original_sha256: null, p_supersedes: null, p_client_request_id: U }, 'tokA');
   });
-  it('passes the original hash and the superseded row id; no client id = null', async () => {
+  it('passes the original hash, the superseded row id and the client id', async () => {
     const rpc = jest.fn().mockResolvedValue({ id: 'e1' });
-    await mk(rpc).createIntent('t', { ...dto, clientEvidenceId: undefined, originalSha256: 'b'.repeat(64), supersedes: V });
-    expect(rpc).toHaveBeenCalledWith('evidence_create_intent', expect.objectContaining({ p_original_sha256: 'b'.repeat(64), p_supersedes: V, p_client_request_id: null }), 't');
+    await mk(rpc).createIntent('t', { ...dto, originalSha256: 'b'.repeat(64), supersedes: V });
+    expect(rpc).toHaveBeenCalledWith('evidence_create_intent', expect.objectContaining({ p_original_sha256: 'b'.repeat(64), p_supersedes: V, p_client_request_id: U }), 't');
+  });
+  it('retry with the same clientEvidenceId and same content: the same DB row comes back both times, and both calls carry the same p_client_request_id (the DB decides; mocked)', async () => {
+    const row = { evidenceId: V, storageKey: 'k', fileName: 'a.jpg', mimeType: 'image/jpeg', status: 'pending' };
+    const rpc = jest.fn().mockResolvedValue(row);
+    const a = await mk(rpc).createIntent('t', dto); const b = await mk(rpc).createIntent('t', dto);
+    expect(a).toEqual(b); expect(rpc.mock.calls[0][1].p_client_request_id).toBe(U); expect(rpc.mock.calls[1][1].p_client_request_id).toBe(U);
+  });
+  it('same clientEvidenceId with other content: DB evidence_request_id_reused is 409 with its own code', async () => {
+    const e = await mk(err('evidence_request_id_reused')).createIntent('t', dto).catch((x) => x);
+    expect((e as HttpException).getStatus()).toBe(409); expect((e as HttpException).getResponse()).toMatchObject({ code: 'evidence_request_id_reused' });
   });
   it('same client id with different content = 409 payload_mismatch', async () => {
     await expect(mk(err('evidence_payload_mismatch')).createIntent('t', dto)).rejects.toBeInstanceOf(ConflictException);

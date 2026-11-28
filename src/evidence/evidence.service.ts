@@ -47,7 +47,7 @@ export class EvidenceService {
       return await this.pg.rpc('evidence_create_intent', {
         p_tenant_id: d.tenantId, p_linked_type: d.linkedType, p_linked_id: d.linkedId,
         p_file_name: d.fileName, p_mime_type: d.mimeType, p_size_bytes: d.bytes,
-        p_original_sha256: d.originalSha256 ?? null, p_supersedes: d.supersedes ?? null, p_client_request_id: d.clientEvidenceId ?? null,
+        p_original_sha256: d.originalSha256 ?? null, p_supersedes: d.supersedes ?? null, p_client_request_id: d.clientEvidenceId,
       }, token);
     } catch (e) { throw this.fail(e); }
   }

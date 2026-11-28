@@ -303,7 +303,7 @@ describe('full pipeline (real AppModule, mocked network)', () => {
       expect((await post('/v1/evidence/intents', { ...intent, ...over })).status).toBe(400); expect(restCalls()).toHaveLength(0);
     });
     it('intent: a missing required field is 400', async () => {
-      for (const k of Object.keys(intent).filter((x) => x !== 'clientEvidenceId')) { const b: Record<string, unknown> = { ...intent }; delete b[k]; expect({ k, s: (await post('/v1/evidence/intents', b)).status }).toEqual({ k, s: 400 }); }
+      for (const k of Object.keys(intent)) { const b: Record<string, unknown> = { ...intent }; delete b[k]; expect({ k, s: (await post('/v1/evidence/intents', b)).status }).toEqual({ k, s: 400 }); }
     });
     it('confirm passes the DB answer through; a bad sha256 is 400', async () => {
       rest = () => ({ status: 200, body: { id: V, status: 'confirmed' } });
