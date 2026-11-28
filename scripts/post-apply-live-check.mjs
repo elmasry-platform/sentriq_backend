@@ -1,14 +1,18 @@
 // Post-apply live check for TEST, run AFTER DB 060..070 are applied and approved. Not run yet (nothing is applied).
+// Refuses to run unless CONFIRM_TARGET equals the TEST project ref. Prints BASE_URL before the first call.
 // Calls every Backend route with ONE user token and prints PASS/FAIL per route. Writes nothing:
 //   GET routes read real data; every POST/PUT uses a random id that does not exist (or an invalid body), so the DB must refuse it.
-//   Not called on purpose (they would create rows): POST /v1/inspections/sync op start, POST /v1/forms, POST /v1/forms/:id/clone of a real form,
+//   Not called on purpose (they would create rows; api.inspection_sync even stores REJECTED ops in hse.sync_operations, so NO sync op is sent, not even a bad one): POST /v1/inspections/sync, POST /v1/forms, POST /v1/forms/:id/clone of a real form,
 //   POST /v1/evidence/intents, POST /v1/schedules. Those are QA's smoke (2_qa_smoke_after_apply.mjs), with fixtures that QA owns.
-// Env: BASE_URL (Backend, e.g. a LOCAL `npm start` against TEST; no deploy is needed or implied), TOKEN (a user session), TENANT_ID,
+// Env: CONFIRM_TARGET (must be ekwimtbmfouiobjwpuev), BASE_URL (Backend, e.g. a LOCAL `npm start` against TEST; no deploy is needed or implied), TOKEN (a user session), TENANT_ID,
 //      optional SITE_ID, FORM_ID (a form the user can read), INSPECTION_ID (an inspection the user can read).
-// Never prints the token. Exit 1 on any FAIL. A route that answers 502 database_error is reported as "NOT APPLIED?" and counts as FAIL.
+// Never prints the token or any response body: a FAIL prints only the HTTP status and the error code. Exit 1 on any FAIL. A route that answers 502 database_error is reported as "NOT APPLIED?" and counts as FAIL.
 const e = process.env;
-for (const n of ['BASE_URL', 'TOKEN', 'TENANT_ID']) if (!e[n]) { console.error(`missing ${n}`); process.exit(2); }
+for (const n of ['CONFIRM_TARGET', 'BASE_URL', 'TOKEN', 'TENANT_ID']) if (!e[n]) { console.error(`missing ${n}`); process.exit(2); }
+const TEST_REF = 'ekwimtbmfouiobjwpuev';
+if (e.CONFIRM_TARGET !== TEST_REF) { console.error(`refusing: CONFIRM_TARGET must equal the TEST project ref (${TEST_REF})`); process.exit(2); }
 const base = e.BASE_URL.replace(/\/+$/, '');
+console.log(`TARGET ${TEST_REF} | BASE_URL ${base} | read-only checks, nothing is written`);
 const U = () => crypto.randomUUID();
 const call = async (method, path, body, token = e.TOKEN) => {
   const h = { 'content-type': 'application/json' }; if (token) h.authorization = `Bearer ${token}`;
@@ -20,7 +24,7 @@ let fails = 0; const rows = [];
 const check = (family, name, r, ok, expect) => {
   const pass = ok(r); if (!pass) fails++;
   const note = !pass && r.status === 502 ? ' NOT APPLIED? (502 database_error)' : '';
-  const line = `${pass ? 'PASS' : 'FAIL'} [${family}] ${name} | want ${expect} | got ${r.status}${note}${pass ? '' : ' ' + JSON.stringify(r.body).slice(0, 140)}`;
+  const line = `${pass ? 'PASS' : 'FAIL'} [${family}] ${name} | want ${expect} | got ${r.status}${note}${pass ? '' : ` code=${typeof r.body?.code === 'string' && /^[a-z0-9_]{1,60}$/i.test(r.body.code) ? r.body.code : 'none'}`}`;
   rows.push(line); console.log(line);
 };
 const is = (...codes) => (r) => codes.includes(r.status);
@@ -70,26 +74,21 @@ if (e.INSPECTION_ID) {
   check('read', '.../findings (DB 070: photoRefs column)', await call('GET', `/v1/inspections/${id}/findings`), (r) => r.status === 200 && Array.isArray(r.body) && r.body.every((x) => 'photoRefs' in x), '200, photoRefs');
 }
 
-// sync (answers op on a random inspection: the DB must reject it, nothing is written)
-const syncRes = await call('POST', '/v1/inspections/sync', { tenantId: T, ops: [{ clientOpId: U(), op: 'answers', inspectionId: U(), expectedRevision: 1, payload: {}, answers: [] }] });
-check('sync', 'POST /v1/inspections/sync (op on a random inspection is rejected per op)', syncRes, (r) => (r.status === 200 && r.body?.results?.[0]?.status !== 'applied') || [403, 404, 409, 422].includes(r.status), '200 with a rejected result, or 4xx');
-check('sync', 'POST /v1/inspections/sync (empty ops is 400)', await call('POST', '/v1/inspections/sync', { tenantId: T, ops: [] }), is(400), '400');
-check('sync', 'POST /v1/inspections/sync (bad body is 400)', await call('POST', '/v1/inspections/sync', { evil: 1 }), is(400), '400');
-check('sync', 'POST /v1/inspections/sync over 1 MB is 413', await call('POST', '/v1/inspections/sync', { tenantId: T, ops: [], pad: 'x'.repeat(1_100_000) }), is(413), '413');
+// sync: NOT called. api.inspection_sync stores every op result, even a rejected one, so one run would write a ledger row. QA's smoke covers sync.
 
 // reviews (DB 062)
 const R = U();
 check('review', 'POST /v1/inspections/:random/review (refused)', await call('POST', `/v1/inspections/${R}/review`, { expectedRevision: 1, decision: 'approve' }), is(404, 403, 409), '404/403/409');
 check('review', 'POST /v1/inspections/:random/resubmit (refused)', await call('POST', `/v1/inspections/${R}/resubmit`, { expectedRevision: 1 }), is(404, 403, 409), '404/403/409');
 check('review', 'POST /v1/inspections/:random/reassign (404 for a non-manager or missing)', await call('POST', `/v1/inspections/${R}/reassign`, { expectedRevision: 1, membershipId: U() }), is(404, 403), '404/403');
-check('review', 'POST /v1/inspections/:random/reopen (spec only: expect the Backend refusal, not a DB result)', await call('POST', `/v1/inspections/${R}/reopen`, { expectedRevision: 1, reason: 'live check' }), is(404, 403, 409, 501, 503), '4xx or 501');
+check('review', 'POST /v1/inspections/:random/reopen (no DB function exists: the Backend answers 501)', await call('POST', `/v1/inspections/${R}/reopen`, { expectedRevision: 1, reason: 'live check' }), is(501), '501');
 
 // evidence (DB 063/068; intents is not called)
 check('evidence', 'POST /v1/evidence/:random/confirm (refused)', await call('POST', `/v1/evidence/${U()}/confirm`, { sha256: 'a'.repeat(64) }), is(404, 403, 409, 422), '404/403/409/422');
 check('evidence', 'POST /v1/evidence/:random/discard (refused, no leak)', await call('POST', `/v1/evidence/${U()}/discard`, { tenantId: T }), is(403, 404), '403/404');
 check('evidence', 'GET /v1/evidence/:random/download (refused)', await call('GET', `/v1/evidence/${U()}/download`), is(404, 403, 409), '404/403/409');
 
-// schedules (DB 065, if applied)
+// schedules (DB 069)
 check('schedules', 'GET /v1/schedules', await call('GET', `/v1/schedules?tenantId=${T}`), (r) => r.status === 200 && Array.isArray(r.body), '200 array');
 check('schedules', 'GET /v1/occurrences', await call('GET', `/v1/occurrences?tenantId=${T}`), (r) => r.status === 200 && Array.isArray(r.body), '200 array');
 check('schedules', 'GET /v1/occurrences?status=a,b (bad is 400)', await call('GET', `/v1/occurrences?tenantId=${T}&status=a,b`), is(400), '400');

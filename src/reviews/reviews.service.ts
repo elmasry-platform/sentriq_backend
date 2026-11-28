@@ -1,4 +1,4 @@
-import { BadGatewayException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { NotImplementedException, BadGatewayException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { PostgrestError, PostgrestService, BusyException, isLockTimeout } from '../supabase/postgrest.service';
 import { ReassignDto, ReopenDto, ResubmitDto, ReviewDecisionDto } from './dto';
 
@@ -48,7 +48,8 @@ export class ReviewsService {
   reassign(token: string, id: string, d: ReassignDto) {
     return this.run(this.pg.rpc('inspection_reassign', { p_id: id, p_expected_revision: d.expectedRevision, p_membership_id: d.membershipId }, token));
   }
-  reopen(token: string, id: string, d: ReopenDto) {
-    return this.run(this.pg.rpc('inspection_reopen', { p_id: id, p_expected_revision: d.expectedRevision, p_reason: d.reason }, token));
+  /** No api.inspection_reopen exists in DB 060 to 070: answer 501 without calling the DB. Restore the RPC call (p_id, p_expected_revision, p_reason) when DE ships and the signature is verified on TEST. */
+  reopen(_token: string, _id: string, _d: ReopenDto): Promise<never> {
+    return Promise.reject(new NotImplementedException({ code: 'reopen_not_available' }));
   }
 }

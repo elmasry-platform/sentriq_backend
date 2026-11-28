@@ -49,7 +49,7 @@ export class InspectionSyncService {
       // The DB's own size refusal (22023, message payload_too_large) is the client's to fix: 413. Other 22023 (ops_not_an_array, too_many_ops) are OUR bugs: log, 502.
       if (e instanceof PostgrestError && e.code === '22023') {
         if (e.message === 'payload_too_large') throw new PayloadTooLargeException({ code: 'payload_too_large' });
-        this.log.error(`inspection_sync 22023 ${e.message}`);
+        this.log.error('inspection_sync code=22023'); // code only: never the DB message
       }
       if (e instanceof PostgrestError && (e.code === 'P0409' || e.message === 'inspection_review_stale')) {
         throw new ConflictException({ code: 'inspection_revision_conflict' });

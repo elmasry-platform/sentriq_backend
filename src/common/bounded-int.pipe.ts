@@ -4,9 +4,9 @@ import { BadRequestException, PipeTransform } from '@nestjs/common';
 export class BoundedIntPipe implements PipeTransform<unknown, number> {
   constructor(private readonly min = 1, private readonly max = 1_000_000) {}
   transform(v: unknown): number {
-    if (typeof v !== 'string' || !/^\d{1,9}$/.test(v)) throw new BadRequestException('invalid_integer');
-    const n = Number(v);
-    if (n < this.min || n > this.max) throw new BadRequestException('invalid_integer');
+    // The global ValidationPipe (transform: true) may already have turned the string into a number from the parameter type; accept both.
+    const n = typeof v === 'number' ? v : typeof v === 'string' && /^\d{1,9}$/.test(v) ? Number(v) : NaN;
+    if (!Number.isInteger(n) || n < this.min || n > this.max) throw new BadRequestException('invalid_integer');
     return n;
   }
 }

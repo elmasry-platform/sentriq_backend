@@ -1,4 +1,4 @@
-import { PayloadTooLargeException, BadGatewayException, BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { Logger, PayloadTooLargeException, BadGatewayException, BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { InspectionSyncService, toDbOp } from './sync.service';
 import { BusyException, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 
@@ -95,9 +95,14 @@ describe('InspectionSyncService', () => {
       expect(rpc).toHaveBeenCalledTimes(1);
     });
     it('22023 (DB rule error) is NOT turned into a conflict or busy: today it is a generic 502 database_error with no DB text leaked', async () => {
+      const logged: string[] = [];
+      const spy = jest.spyOn(Logger.prototype, 'error').mockImplementation((m: unknown) => { logged.push(String(m)); });
       const e = await fail(new PostgrestError(400, '22023', 'secret internal detail')).catch((x) => x);
+      spy.mockRestore();
       expect(e).toBeInstanceOf(BadGatewayException);
       expect(JSON.stringify(e.getResponse())).not.toContain('secret');
+      expect(logged.join(' ')).toContain('code=22023');
+      expect(logged.join(' ')).not.toContain('secret');
     });
   });
   it('a start, answers, findings, submit chain keeps each expectedRevision as sent (start has none); a DB revision_conflict result is a per-op rejection that passes through', async () => {

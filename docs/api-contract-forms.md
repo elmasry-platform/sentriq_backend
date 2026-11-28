@@ -145,7 +145,7 @@ Whole-call failures: 403 forbidden, 409 inspection_revision_conflict, 503 busy_r
 | GET /v1/inspections/review-queue | api.v_review_queue | DB 070 local draft, NOT on TEST |
 | GET /v1/inspections/:id/history | api.v_inspection_history | DB 062, NOT on TEST |
 | POST /v1/inspections/:id/reassign | api.inspection_reassign | DB 062, NOT on TEST |
-| POST /v1/inspections/:id/reopen | none (DE has inspection_reassign only) | SPEC ONLY, no DB function |
+| POST /v1/inspections/:id/reopen | none in 060 to 070 | answers 501 reopen_not_available, no DB call |
 | evidence routes (intent, confirm, discard, download) | 068 (at the Reviewer, NOT on TEST) | SPEC ONLY. TEST has only the old api.confirm_evidence(uuid,uuid), which 068 makes always refuse |
 | schedules routes | none in 060-067 | SPEC ONLY, no DB function |
 Resubmit errors: 409 inspection_not_returned, 404 inspection_not_found, 422 reply_required_when_unchanged (SQLSTATE 23514). inspection_not_reassignable is mapped to 409 (a state conflict like inspection_not_reviewable; there is no API route for reassign yet).

@@ -25,7 +25,7 @@ export const DB_CONTRACT: Record<string, { kind: 'rpc' | 'view'; migration: stri
   inspection_sync: { kind: 'rpc', migration: '061 (M03)', status: 'pending' },
   inspection_review_decide: { kind: 'rpc', migration: '062 (M04)', status: 'pending' },
   inspection_resubmit: { kind: 'rpc', migration: '062 (M04)', status: 'pending' },
-  inspection_reopen: { kind: 'rpc', migration: '062 (M04)', status: 'pending' },
+  inspection_reopen: { kind: 'rpc', migration: 'none in 060-070 (route answers 501, no call made)', status: 'pending' },
   evidence_create_intent: { kind: 'rpc', migration: '063 (M05)', status: 'pending' },
   evidence_confirm: { kind: 'rpc', migration: '063 (M05)', status: 'pending' },
   evidence_get_download: { kind: 'rpc', migration: '063 (M05)', status: 'pending' },

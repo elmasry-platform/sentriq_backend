@@ -55,13 +55,9 @@
    "verified": false,
    "required": [],
    "optional": [],
-   "sent": [
-    "p_id",
-    "p_expected_revision",
-    "p_reason"
-   ],
+   "sent": [],
    "migration": "062",
-   "warning": "NOT in DE contract 060-067 (only inspection_reassign exists): no DB function for reopen yet"
+   "warning": "No DB function exists in 060 to 070. The Backend answers 501 reopen_not_available and sends NO call (sent is empty on purpose). When DE ships it: restore p_id, p_expected_revision, p_reason, fill required, set verified."
   },
   "evidence_create_intent": {
    "verified": false,
