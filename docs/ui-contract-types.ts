@@ -1,6 +1,6 @@
 /**
  * Request and response types for the Backend routes, for the UI to COPY (no import from the Backend).
- * Read-route types come from DE's DB read contracts (REVIEW 176). Source: the Backend DTO classes (the dto.ts file of each module under src) at the commit named below and DE's contract. Only fields that are verified are typed;
+ * Read-route types come from DE's DB read contracts (DE read contracts). Source: the Backend DTO classes (the dto.ts file of each module under src) at the commit named below and DE's contract. Only fields that are verified are typed;
  * `unknown` means the response is the database's own JSON and its columns are not confirmed yet (read views: waiting on DE's column lists).
  * Status per route: see docs/api-contract-forms.md ("Route status vs the database"). Routes whose DB function is not on TEST are marked.
  * Evidence routes are NOT here: they change with DB 068 and stay spec only (docs/api-contract-forms.md, Evidence).
@@ -76,7 +76,7 @@ export interface ReassignResponse { inspectionId: Uuid; inspectorMembershipId: U
 // Errors: 404 inspection_not_found, 409 inspection_revision_conflict, 409 inspection_approved_immutable, 409 inspection_not_reassignable, 409 inspector_unchanged,
 // 403 cannot_reassign_own_inspection, 422 inspector_not_in_tenant, 422 inspector_no_site_access. (HTTP codes are the Backend's choice.)
 
-// ---- Read routes (thin views; the caller's own row level security decides every row). Types from the DB read contracts (DE files, Reviewer REVIEW 176).
+// ---- Read routes (thin views; the caller's own row level security decides every row). Types from the DB read contracts (DE files).
 // Paging: limit 1..200 (default 50), offset >= 0. Sort is fixed by the Backend. An invisible row and a missing row look the same (404 or an empty list).
 export type InspectionStatus = 'draft' | 'submitted' | 'in_review' | 'returned' | 'approved';
 export type ReviewStage = 'reviewer_1' | 'reviewer_2' | 'final_reviewer';

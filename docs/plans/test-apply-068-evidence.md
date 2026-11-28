@@ -2,7 +2,7 @@
 
 > See also: [test-apply-060-067.md](test-apply-060-067.md) (must be applied first), [../api-contract-forms.md](../api-contract-forms.md) (Evidence section), [../README.md](../README.md).
 Project: SENTRIQ TEST, ref `ekwimtbmfouiobjwpuev`, only. No production, no service-role key. 068 comes AFTER 060, 061, 062, 064, 067 (plan file 1). Nothing here is applied or approved; the owner's go (relayed by the parent) is a separate approval line.
-Reviewer YES on 068 final: REVIEW 172, relayed by the parent. File hash prefixes from that relay: migration cbf70154da, rollback 5b1dede228. Facts below marked (DE) come from DE's real files as relayed by the parent (REVIEW 173); I have not read the SQL files myself (not in my sandbox). Reviewer YES on this plan draft after fixes: REVIEW 173.
+068 review status is relayed by the parent and is not evidence here. File hash prefixes from that relay: migration cbf70154da, rollback 5b1dede228. Facts below marked (DE) come from DE's real files as relayed by the parent (REVIEW 173); I have not read the SQL files myself (not in my sandbox). Reviewer YES on this plan draft after fixes: REVIEW 173.
 
 ## Approvals needed (separate, from Mohamed through the parent; none exists)
 A. Apply of 068 on TEST (after 060 to 067), including the live bucket change below and the BACKFILL UPDATE of hse.evidence_files.inspection_id, which is the FIRST DATA WRITE in the whole 060 to 068 set (per the Reviewer, REVIEW 173; I did not re-check 060 to 067 for data writes, and every step also inserts its schema_migrations row).
@@ -39,7 +39,7 @@ Version 202611250068. Files (DE): supabase/migrations/202611250068_hse_evidence_
    7. Storage metadata with the UPLOADER'S token (needs approval B): one authenticated uploader insert at the storageKey returned by evidence_create_intent in a QA company; then storage.objects metadata size, mimetype and owner_id are set as the DB expects (the DB checks the stored object's owner, size and mime at confirm). Use an existing QA user token supplied by QA; I mint nothing. Nothing is deleted; the row and object stay pending.
    8. Refusals stay (expected, not failures): `evidence_confirm` on that test row with a VALID 64-hex sha256 fails with `evidence_scan_required` (a missing or malformed hash fails first with `evidence_hash_invalid`, so send a valid one); `evidence_get_download` fails with `evidence_not_available`. EV-AV stays BLOCKED until a scanner owner exists; QA must not expect an upload to complete.
    9. The catalog diff against the before snapshot shows only 068 objects.
-4. Backend after apply: update src/db-contract.ts and the signature fixtures; routes stay spec only until the Reviewer says YES on route code.
+4. Backend after apply: update src/db-contract.ts and the signature fixtures; routes stay spec only until route code is reviewed and the signatures are verified on TEST.
 
 ## Rollback (reverse order: 068 first, then 067 and the others)
 - Only the LAST applied step: `rbdry` first, the Reviewer reads /tmp/apply_<ver>_rbdry.sql, then `rbreal`; same guards (lock_timeout 3s, statement_timeout 15s, one transaction, deletes the schema_migrations row, refuses unless max(version) is this one, needs APPLY_APPROVED).
