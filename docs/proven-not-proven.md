@@ -3,7 +3,7 @@
 Head df34d0b (code as of b2900bb). Plain version: the Backend behaves as designed when the database answers the way DE's files say. Nobody has seen it talk to the real database yet.
 
 ## What ran (on a laptop, no network to TEST, run by the Backend)
-- Jest: 32 suites, 462 passed, 5 skipped, 0 failed. The 5 skipped need DE's real migration files and run only when a folder with them is given.
+- Jest: 32 suites, 462 passed, 5 skipped, 0 failed. 4 skipped are routes whose DB function is not on TEST yet (reopen, three evidence functions); 1 needs DE's real migration files and runs only when a folder with them is given (DE_FILES_DIR).
 - HTTP-level tests: full pipeline 103, DB error map 62, list routes 81, role audit 14, plus smaller ones. They run the real app (token check, rate limit, validation, controllers, services, the database client). ONLY the network is faked: the Supabase auth and database calls return the JSON shape PostgREST uses.
 - A name test compares every error name raised in DE's 058 to 071 files with how the Backend treats it (97 names).
 
@@ -24,7 +24,7 @@ Head df34d0b (code as of b2900bb). Plain version: the Backend behaves as designe
 - Rate limits count per server instance, not globally. The auth cache is off by default.
 - Throughput, cold starts, large lists, storage upload and scan flow, token expiry details, and the live-check script against a real target have not been tried.
 - Which DB answers are stored and replayed (the queue table) comes from reading SQL, not from a run.
-- Reviewer YES is on diffs. Nothing is deployed, applied or merged.
+- Review results are relayed to the Backend by the coordinator; this file is not itself evidence of any approval. They concern diffs, not a running system. Nothing is deployed, applied or merged.
 
 ## Open
 - The sync key list per op type is a second copy of the DB contract (start: siteId, templateId, title; answers: expectedRevision, answers items {questionId, value}; findings: expectedRevision, findings items, removeFindingIds, confirmHiddenQuestionIds; submit: expectedRevision, confirmHiddenQuestionIds, reply; attach_evidence: envelope only). Re-grep it whenever DE changes 061, 062, 064, 067, 072 or 073. If it is wrong the Backend silently drops a key the DB reads; the first TEST sync rows show it.
