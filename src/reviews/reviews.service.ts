@@ -18,7 +18,7 @@ export class ReviewsService {
       if (m === 'inspection_not_found') return new NotFoundException({ code: m });
       if (m === 'inspection_revision_conflict' || m === 'inspection_review_stale' || e.code === '40001' || e.code === 'P0409') return new ConflictException({ code: 'inspection_revision_conflict' });
       if (['inspection_not_reviewable', 'inspection_not_returned', 'inspection_not_reassignable'].includes(m)) return new ConflictException({ code: m });
-      if (['self_review_not_allowed', 'inspection_review_not_permitted', 'cannot_reassign_own_inspection'].includes(m)) return new ForbiddenException({ code: m });
+      if (['self_review_not_allowed', 'inspection_review_not_permitted', 'review_not_independent', 'cannot_reassign_own_inspection'].includes(m)) return new ForbiddenException({ code: m });
       // reassign (062): the DB's immutability message has spaces; the HTTP codes below are the Backend's choice (the DB only gives names and SQLSTATE).
       if (m === 'approved inspection is immutable') return new ConflictException({ code: 'inspection_approved_immutable' });
       if (m === 'inspector_unchanged') return new ConflictException({ code: m });
@@ -29,6 +29,8 @@ export class ReviewsService {
       // DB 076 draft (DE decision, final hash pending): evidence ids in a photo/file answer. Same company and inspection, not superseded or rejected / the same id in two questions. HTTP 422 is the Backend's choice.
       if (m === 'evidence_ref_invalid' || m === 'evidence_ref_duplicate') return new UnprocessableEntityException({ code: m });
       if (m === 'no_independent_reviewer') return new ConflictException({ code: m });
+      // DB 076 draft: resubmit_no_real_change REPLACES reply_required_when_unchanged (076 no longer raises the old one; the old mapping stays for a DB without 076). The DB detail with the unchanged flagged ids is not carried by the Backend error type, so it is not in the body.
+      if (m === 'resubmit_no_real_change') return new UnprocessableEntityException({ code: m });
       if (m === 'reply_required_when_unchanged') return new UnprocessableEntityException({ code: m });
       if (e.code === '42501' || e.status === 401 || e.status === 403) return new ForbiddenException({ code: 'forbidden' });
     }

@@ -256,6 +256,7 @@ The body is `{code}` (and `message` only where noted). Show the UI text for the 
 | inspector_unchanged | 409 | same | That person is already the inspector. | هذا الشخص هو المفتش بالفعل. |
 | self_review_not_allowed | 403 | same | You cannot review your own inspection. | لا يمكنك مراجعة تفتيشك الخاص. |
 | inspection_review_not_permitted | 403 | same | You are not allowed to review this inspection. | غير مسموح لك بمراجعة هذا التفتيش. |
+| review_not_independent (DB 079 draft, 42501) | 403 | same | You cannot decide this review: you are not independent of this inspection. | لا يمكنك اتخاذ قرار في هذه المراجعة: لست مستقلاً عن هذا التفتيش. (machine draft, needs native Arabic review) |
 | cannot_reassign_own_inspection | 403 | same | You cannot reassign your own inspection. | لا يمكنك إعادة إسناد تفتيشك الخاص. |
 | inspector_not_in_tenant | 422 | same | That person is not a member of this company. | هذا الشخص ليس عضوًا في هذه الشركة. |
 | inspector_no_site_access | 422 | same | That person has no access to this site. | ليس لهذا الشخص صلاحية الوصول إلى هذا الموقع. |
@@ -267,7 +268,8 @@ The body is `{code}` (and `message` only where noted). Show the UI text for the 
 | invalid_uuid (Backend, sync start: payload.siteId or payload.templateId is not a uuid; body has field and clientOpId) | 400 | same | The place or the form in this change is not valid. | المكان أو النموذج في هذا التغيير غير صالح. |
 | sync_log_cap_reached (Backend, from DB 073 draft) | 429 | same | Too many changes were sent. Wait a minute and try again. | تم إرسال عدد كبير من التغييرات. انتظر دقيقة ثم حاول مرة أخرى. |
 | no_independent_reviewer (DB 075 draft: resubmit route gives 409 {code}; sync submit gives rejected with reason no_independent_reviewer, no `blocking`, retry after a reviewer is added) | 409 | same | This inspection cannot be sent yet: no other active reviewer is available to review it. Ask a manager to assign a reviewer. | لا يمكن إرسال هذا التفتيش بعد: لا يوجد مراجع نشط آخر لمراجعته. اطلب من المدير تعيين مراجع. (machine draft, needs native Arabic review) |
-| reply_required_when_unchanged | 422 | same | Nothing changed. Write a reply explaining why before resubmitting. | لم يتغير شيء. اكتب ردًا يوضح السبب قبل إعادة الإرسال. |
+| resubmit_no_real_change (DB 076 draft, replaces reply_required_when_unchanged; resubmit route 22023 -> 422; sync: op reason, SY001. The DB detail listing the unchanged flagged ids is not passed on) | 422 | same | Nothing changed on the flagged questions. Change at least one flagged answer before resubmitting. | لم يتغير شيء في الأسئلة المحددة. غيّر إجابة واحدة على الأقل من الأسئلة المحددة قبل إعادة الإرسال. (machine draft, needs native Arabic review) |
+| reply_required_when_unchanged (older DB only; 076 no longer raises it) | 422 | same | Nothing changed. Write a reply explaining why before resubmitting. | لم يتغير شيء. اكتب ردًا يوضح السبب قبل إعادة الإرسال. |
 | reopen_not_available | 501 | same | Reopening is not available yet. | إعادة الفتح غير متاحة بعد. |
 
 ### Sync results (HTTP 200, read results[].status and reason; never show the raw reason)

@@ -14,7 +14,7 @@ const REASONS = new Set([
   'payload_mismatch', 'assignment_revoked', 'inspection_already_submitted', 'template_version_retired_or_missing',
   'site_access_lost', 'validation_failed', 'evidence_missing', 'server_conflict',
   'revision_conflict', 'inspection_returned', 'not_permitted', 'previous_op_rejected', 'op_not_supported', 'op_malformed', 'reply_required_when_unchanged',
-  'evidence_ref_invalid', 'evidence_ref_duplicate', // DB 076 draft (SY001, name as the op reason; DE final hash pending)
+  'resubmit_no_real_change', 'evidence_ref_invalid', 'evidence_ref_duplicate', // DB 076 draft (SY001, name as the op reason; DE final hash pending)
   'no_independent_reviewer', // DB 075 draft: SY001, the name reaches the sync result as the reason (DE test D3/F4)
 ]);
 const SAFE_REASON = /^[a-z][a-z0-9_]{2,59}$/;

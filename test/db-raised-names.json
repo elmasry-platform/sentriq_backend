@@ -70,6 +70,8 @@
   "question_type_not_supported",
   "reason_too_short",
   "no_independent_reviewer",
+  "resubmit_no_real_change",
+  "review_not_independent",
   "reply_required_when_unchanged",
   "reviewer_not_in_tenant",
   "reviewer_same_as_inspector",
