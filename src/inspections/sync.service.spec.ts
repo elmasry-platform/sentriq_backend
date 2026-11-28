@@ -92,6 +92,11 @@ describe('InspectionSyncService', () => {
       const o = toDbOp(T, { ...base, op: 'start', payload: { siteId: S, templateId: F, title: 't', expectedRevision: 3, stray: 1 }, stray2: 2 } as never);
       expect(o).toEqual({ siteId: S, templateId: F, title: 't', clientOpId: A, op: 'start', tenantId: T, inspectionId: B });
     });
+    it('answers: an array-of-strings value (evidence ids for a photo/file question) passes unchanged, in order, and the question id stays; nothing is validated by the Backend', () => {
+      const ids = ['e6000000-0000-4000-8000-000000000001', 'e6000000-0000-4000-8000-000000000002'];
+      const o = toDbOp(T, { ...base, op: 'answers', payload: { expectedRevision: 2, answers: [{ questionId: 'photo1', value: ids, evil: 1 }, { questionId: 'photo2', value: [] }] } } as never) as { answers: Array<{ questionId: string; value: unknown }> };
+      expect(o.answers).toEqual([{ questionId: 'photo1', value: ids }, { questionId: 'photo2', value: [] }]);
+    });
     it('answers keeps expectedRevision and answers; items keep only questionId and value', () => {
       const o = toDbOp(T, { ...base, op: 'answers', payload: { expectedRevision: 2, answers: [{ questionId: 'q1', value: 5, evil: 1, score: 9 }], siteId: S, stray: 1 } } as never);
       expect(o).toEqual({ expectedRevision: 2, answers: [{ questionId: 'q1', value: 5 }], clientOpId: A, op: 'answers', tenantId: T, inspectionId: B });
