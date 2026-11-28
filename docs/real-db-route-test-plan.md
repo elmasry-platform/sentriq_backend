@@ -48,7 +48,7 @@ Which migration owns each function is taken from DE's names file (names_all-dc85
 | 23 | GET /v1/inspections/:id/findings | v_findings | 062/070 | findings with photo refs |
 | 24 | POST /v1/inspections/:id/review | inspection_review_decide | 062 | approve/return/reject; inspector cannot review own; critical flag with 0 stages routes to Default Reviewer Role or blocks (DB gap today) |
 | 25 | POST /v1/inspections/:id/reassign | inspection_reassign | 062 | reviewer swap |
-| 26 | POST /v1/inspections/:id/resubmit | inspection_resubmit | 062 | only flagged questions edited resumes at returning stage; other change restarts at stage 1; history kept |
+| 26 | POST /v1/inspections/:id/resubmit | inspection_resubmit | 062 | a flagged change resumes at the returning stage; any unflagged change restarts at stage 1; no real change = 422 resubmit_no_real_change; history kept |
 | 27 | POST /v1/inspections/:id/reopen | reopen function (DB not on TEST) | not scheduled | not testable until DE confirms a function and step |
 | 28 | POST /v1/evidence/intents | evidence_create_intent | 064/067 (verify) | allowed types jpeg/png/heic/pdf; webp and video refused; size limits |
 | 29 | POST /v1/evidence/:id/confirm | evidence_confirm | 067 | confirm after upload; scan state |
@@ -60,8 +60,13 @@ Which migration owns each function is taken from DE's names file (names_all-dc85
 | 35 | POST /v1/schedules/:id/reassign | schedule_reassign | 069 | inspector swap on future occurrences |
 | 36 | POST /v1/schedules/:id/upgrade | schedule_upgrade | 069 | template version upgrade |
 | 37 | GET /v1/occurrences | read | 069 | occurrences in range |
+| 38 | POST /v1/inspections/:id/resubmit | inspection_resubmit | 076 (draft) | flagged question unchanged and an unflagged answer changed = 422 resubmit_no_real_change |
+| 39 | POST /v1/inspections/:id/resubmit | inspection_resubmit | 076 (draft) | flagged answer changed (nothing else) = 200, resumes at the returning stage |
+| 40 | POST /v1/inspections/:id/resubmit | inspection_resubmit | 076 (draft) | flagged and unflagged both changed = 200, restarts at stage 1 |
+| 41 | POST /v1/evidence/:id/confirm | evidence_confirm | 076 (draft) | the same file uploaded again = 422 (needs DE's fix; the exact code is DE's) |
+| 42 | POST /v1/inspections/sync (answers) and resubmit | inspection_sync, inspection_resubmit | 076 (draft) | the same evidence id in two questions = 422 evidence_ref_duplicate |
 
-Row count: 37 including /health and route 27; DE and QA should agree the list that counts as "the 36".
+Row count: 37 including /health and route 27, plus rows 38-42 (076 draft cases, not part of the step-058 run); DE and QA should agree the list that counts as "the 36".
 
 ## Cross-cutting proofs the owner asked for
 - Offline: a queued batch (start, answers, evidence ref, submit) replayed in one /sync call after a gap; duplicate replay is idempotent; conflict shows server version, unsent answers kept.
