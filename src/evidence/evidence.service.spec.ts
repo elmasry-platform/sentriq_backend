@@ -155,4 +155,41 @@ describe('EvidenceService', () => {
       });
     });
   });
+
+  describe('confirm content check (mocked only; flag off by default; header check, not a scan)', () => {
+    afterEach(() => { evidenceFlags.contentCheck = false; });
+    const pend = (fileName: string, status = 'pending') => ({ storageKey: 'tenant/x/k', fileName, mimeType: 'image/jpeg', sizeBytes: 5, status });
+    const run = async (fn: (name: string) => unknown, readPrefix: jest.Mock) => {
+      const rpc = jest.fn(async (name: string) => fn(name));
+      const svc = new EvidenceService({ rpc } as unknown as PostgrestService, { readPrefix } as unknown as StorageService);
+      const e = await svc.confirm('tok', V, { tenantId: U, sha256: 'a'.repeat(64) } as never).catch((x) => x);
+      return { rpc, e };
+    };
+    const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0]);
+    it('flag off: no pending read, no storage read, confirm goes straight to the DB', async () => {
+      const rp = jest.fn(); const { rpc } = await run(() => ({ ok: 1 }), rp);
+      expect(rpc.mock.calls.map((c) => c[0])).toEqual(['evidence_confirm']); expect(rp).not.toHaveBeenCalled();
+    });
+    it('flag on, matching bytes: reads 4096 bytes with the user token, then confirms', async () => {
+      evidenceFlags.contentCheck = true; const rp = jest.fn().mockResolvedValue(JPEG);
+      const { rpc, e } = await run((n) => (n === 'evidence_get_pending' ? pend('a.jpg') : { ok: 1 }), rp);
+      expect(e).toEqual({ ok: 1 }); expect(rp).toHaveBeenCalledWith('sentriq-hse-evidence', 'tenant/x/k', 4096, 'tok');
+      expect(rpc.mock.calls.map((c) => c[0])).toEqual(['evidence_get_pending', 'evidence_confirm']);
+    });
+    it('flag on, renamed file: 422 evidence_content_mismatch, discard is called, confirm is NOT', async () => {
+      evidenceFlags.contentCheck = true;
+      const { rpc, e } = await run((n) => (n === 'evidence_get_pending' ? pend('a.png') : undefined), jest.fn().mockResolvedValue(JPEG));
+      expect((e as HttpException).getStatus()).toBe(422); expect((e as HttpException).getResponse()).toEqual({ code: 'evidence_content_mismatch' });
+      expect(rpc.mock.calls.map((c) => c[0])).toEqual(['evidence_get_pending', 'evidence_discard']);
+    });
+    it('flag on, fail closed: bad pending answer 502, not pending 409, object 404 409, other storage error 502; confirm never reached', async () => {
+      evidenceFlags.contentCheck = true;
+      for (const [pending, rp, status] of [[null, jest.fn(), 502], [{ fileName: 'a.jpg' }, jest.fn(), 502], [pend('a.jpg', 'confirmed'), jest.fn(), 409],
+        [pend('a.jpg'), jest.fn().mockRejectedValue(new Error('storage_read_404')), 409], [pend('a.jpg'), jest.fn().mockRejectedValue(new Error('storage_read_500')), 502], [pend('a.jpg'), jest.fn().mockRejectedValue(new Error('storage_read_empty')), 502]] as Array<[unknown, jest.Mock, number]>) {
+        const { rpc, e } = await run((n) => (n === 'evidence_get_pending' ? pending : { ok: 1 }), rp);
+        expect({ s: (e as HttpException).getStatus, st: (e as HttpException).getStatus?.() }.st).toBe(status);
+        expect(rpc.mock.calls.map((c) => c[0])).not.toContain('evidence_confirm');
+      }
+    });
+  });
 });

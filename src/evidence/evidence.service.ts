@@ -3,6 +3,7 @@ import { PostgrestError, PostgrestService, BusyException, isLockTimeout } from '
 import { StorageService } from '../supabase/storage.service';
 import { EVIDENCE_POLICY as P, evidenceFlags } from '../policy/policy';
 import { canDownload, checkEvidenceName, checkEvidenceTotals, checkEvidenceUpload, normaliseEvidenceMime, EvidenceUsage } from '../policy/evidence-check';
+import { contentMatchesName, PREFIX_BYTES } from './content-signature';
 import { EvidenceConfirmDto, EvidenceDiscardDto, EvidenceIntentDto } from './dto';
 
 export const EVIDENCE_BUCKET = 'sentriq-hse-evidence';
@@ -70,7 +71,24 @@ export class EvidenceService {
     } catch (e) { throw this.fail(e); }
   }
 
+  /** Draft api.evidence_get_pending(p_tenant_id, p_evidence_id) -> {storageKey, fileName, mimeType, sizeBytes, status}, uploader only, user token. Not in any migration I hold; used only when evidenceFlags.contentCheck is on. */
+  private async contentCheck(token: string, id: string, tenantId: string): Promise<void> {
+    let row: { storageKey?: unknown; fileName?: unknown; status?: unknown } | null;
+    try { row = await this.pg.rpc('evidence_get_pending', { p_tenant_id: tenantId, p_evidence_id: id }, token); } catch (e) { throw this.fail(e); }
+    if (!row || typeof row.storageKey !== 'string' || row.storageKey === '' || typeof row.fileName !== 'string') throw new BadGatewayException('database_error');
+    if (row.status !== 'pending') throw new ConflictException({ code: 'evidence_not_pending' });
+    let bytes: Uint8Array;
+    try { bytes = await this.storage.readPrefix(EVIDENCE_BUCKET, row.storageKey, PREFIX_BYTES, token); }
+    catch (e) { throw /storage_read_404/.test(String((e as Error)?.message)) ? new ConflictException({ code: 'evidence_object_missing' }) : new BadGatewayException('storage_read_failed'); }
+    if (!contentMatchesName(row.fileName, bytes)) {
+      // The row can never be confirmed: reject it as the uploader (pending only). Best effort; the object itself stays in Storage (no cleanup owner exists).
+      try { await this.pg.rpc('evidence_discard', { p_tenant_id: tenantId, p_evidence_id: id }, token); } catch { /* the 422 below is the answer either way */ }
+      throw new HttpException({ code: 'evidence_content_mismatch' }, 422);
+    }
+  }
+
   async confirm(token: string, id: string, d: EvidenceConfirmDto) {
+    if (evidenceFlags.contentCheck) await this.contentCheck(token, id, d.tenantId);
     try { return await this.pg.rpc('evidence_confirm', { p_tenant_id: d.tenantId, p_evidence_id: id, p_sha256: d.sha256 }, token); } catch (e) { throw this.fail(e); }
   }
 
