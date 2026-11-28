@@ -10,6 +10,7 @@ import { enablePortalCors } from './cors';
  * FULL PIPELINE, MOCKED SUPABASE. The app is built the way main.ts builds it: real AppModule (real auth guard, identity service, throttler, PostgREST client, every controller and service),
  * bodyParser off + applyHardening (body limits, helmet, no-store, BusyFilter), CORS, and the strict global ValidationPipe. ONLY the network is replaced: global fetch answers the Supabase
  * auth endpoint and PostgREST with the JSON shape PostgREST uses ({code, message, details, hint}). Nothing touches a database. It does NOT prove what the real DB or PostgREST answers.
+ * ALSO NOT PROVEN: (a) the DE functions 060-071 are NOT on TEST, so every DB answer here is assumed from DE's files; (b) the 413 sizes use the Backend's own byte count (Express parser and SYNC_MAX_BYTES), not Vercel's request-body limit (4.5 MB by default, see docs "Limits"), which is never reached first.
  */
 const T = '11111111-1111-4111-8111-111111111111', S = '22222222-2222-4222-8222-222222222222', V = '33333333-3333-4333-8333-333333333333', USER = '44444444-4444-4444-8444-444444444444';
 const ANON = 'anon-key-for-test';
@@ -155,16 +156,16 @@ describe('full pipeline (real AppModule, mocked network)', () => {
     const intent = { tenantId: T, clientEvidenceId: V, inspectionId: S, questionId: 'q1', fileName: 'a.jpg', mimeType: 'image/jpeg', bytes: 1000, sha256: 'a'.repeat(64) };
     const CASES: Array<[string, string, () => Promise<request.Response>, { status: number; body: unknown }, number, string]> = [
       ['422 reviewer_same_as_inspector', 'schedule create', () => post('/v1/schedules', sched), pgErr('22023', 'reviewer_same_as_inspector'), 422, 'reviewer_same_as_inspector'],
-      ['404 evidence_target_missing', 'evidence intent', () => post('/v1/evidence/intents', intent), pgErr('P0002', 'evidence_target_missing', 404), 404, 'evidence_target_missing'],
+      ['404 evidence_target_missing', 'evidence intent', () => post('/v1/evidence/intents', intent), pgErr('22023', 'evidence_target_missing'), 404, 'evidence_target_missing']  // DE raises it as 22023, PostgREST answers HTTP 400; the Backend chooses 404,
       ['403 insufficient_privilege (42501)', 'evidence intent', () => post('/v1/evidence/intents', intent), pgErr('42501', 'insufficient_privilege', 403), 403, 'forbidden'],
       ['403 PostgREST 401/403 with no code', 'review', () => post(`/v1/inspections/${T}/review`, { expectedRevision: 1, decision: 'approve' }), { status: 403, body: { message: 'permission denied' } }, 403, 'forbidden'],
       ['413 payload_too_large from the DB', 'sync', () => post('/v1/inspections/sync', { tenantId: T, ops: [op({})] }), pgErr('22023', 'payload_too_large'), 413, 'payload_too_large'],
       ['409 P0409 (custom SQLSTATE arrives as HTTP 400)', 'review', () => post(`/v1/inspections/${T}/review`, { expectedRevision: 1, decision: 'approve' }), pgErr('P0409', 'inspection_revision_conflict'), 409, 'inspection_revision_conflict'],
       ['409 schedule_revision_conflict', 'schedule cancel', () => post(`/v1/schedules/${T}/cancel`, { expectedRevision: 1, reason: 'site closed' }), pgErr('P0409', 'schedule_revision_conflict'), 409, 'schedule_revision_conflict'],
-      ['409 40001 on sync', 'sync', () => post('/v1/inspections/sync', { tenantId: T, ops: [op({})] }), pgErr('40001', 'inspection review is stale', 409), 409, 'inspection_revision_conflict'],
+      ['409 40001 on sync (DEFENSIVE: no DE migration in the final stack raises 40001 "inspection review is stale"; kept in case a DB path does)', 'sync', () => post('/v1/inspections/sync', { tenantId: T, ops: [op({})] }), pgErr('40001', 'inspection review is stale', 409), 409, 'inspection_revision_conflict'],
       ['422 evidence_inspection_full', 'evidence confirm', () => post(`/v1/evidence/${T}/confirm`, { sha256: 'a'.repeat(64) }), pgErr('22023', 'evidence_inspection_full'), 422, 'evidence_inspection_full'],
       ['413 evidence_photo_too_large', 'evidence intent', () => post('/v1/evidence/intents', intent), pgErr('22023', 'evidence_photo_too_large'), 413, 'evidence_photo_too_large'],
-      ['404 inspection_not_found on reassign', 'reassign', () => post(`/v1/inspections/${T}/reassign`, { expectedRevision: 1, membershipId: V }), pgErr('P0002', 'inspection_not_found', 404), 404, 'inspection_not_found'],
+      ['404 inspection_not_found on reassign', 'reassign', () => post(`/v1/inspections/${T}/reassign`, { expectedRevision: 1, membershipId: V }), pgErr('22023', 'inspection_not_found'), 404, 'inspection_not_found']  // same: 22023 and HTTP 400 from PostgREST,
       ['423 form_locked_in_approval', 'form approve', () => post(`/v1/forms/${T}/approve`, { expectedRevision: 1 }), pgErr('23514', 'form_locked_in_approval'), 423, 'form_locked_in_approval'],
     ];
     it.each(CASES)('%s (%s)', async (_n, _r, run, pg, status, code) => {
@@ -180,6 +181,11 @@ describe('full pipeline (real AppModule, mocked network)', () => {
     it('lock timeout 55P03: retried once (2 DB calls), then 503 busy_retry with Retry-After: 1', async () => {
       rest = () => pgErr('55P03', 'canceling statement due to lock timeout');
       const r = await post(`/v1/inspections/${T}/review`, { expectedRevision: 1, decision: 'approve' });
+      expect(r.status).toBe(503); expect(r.body).toMatchObject({ code: 'busy_retry' }); expect(r.headers['retry-after']).toBe('1'); expect(restCalls()).toHaveLength(2);
+    });
+    it('lock timeout on a FORM route with the real DE name form_locked_try_again (55P03; lock_timeout is only set in the form RPCs): retried once, then 503 busy_retry', async () => {
+      rest = () => pgErr('55P03', 'form_locked_try_again');
+      const r = await post(`/v1/forms/${T}/approve`, { expectedRevision: 1 });
       expect(r.status).toBe(503); expect(r.body).toMatchObject({ code: 'busy_retry' }); expect(r.headers['retry-after']).toBe('1'); expect(restCalls()).toHaveLength(2);
     });
     it('P0409 and 40001 are NEVER retried (exactly one DB call)', async () => {
