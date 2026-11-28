@@ -160,10 +160,15 @@ describe('InspectionSyncService', () => {
     const out = await mk2([ok, bad]).sync('t', { tenantId: TEN, ops: [{ ...op(ok.clientOpId), type: 'findings' }, { ...op(bad.clientOpId), type: 'findings' }] } as never);
     expect(out.results[0]).toEqual(ok);
     expect(out.results[1]).toEqual({ ...bad, blocking: true });
-    for (const r of ['site_access_lost', 'assignment_revoked', 'inspection_already_submitted', 'payload_mismatch', 'revision_conflict', 'inspection_returned', 'not_permitted', 'previous_op_rejected', 'op_not_supported', 'op_malformed']) {
+    for (const r of ['site_access_lost', 'assignment_revoked', 'inspection_already_submitted', 'payload_mismatch', 'revision_conflict', 'inspection_returned', 'not_permitted', 'previous_op_rejected', 'op_not_supported', 'op_malformed', 'no_independent_reviewer']) {
       const o = await mk2([{ clientOpId: A, status: 'rejected', reason: r }]).sync('t', { tenantId: TEN, ops: [op(A)] } as never);
       expect(o.results[0].reason).toBe(r);
     }
+  });
+  it('DB 075 draft: submit rejected with reason no_independent_reviewer passes through as is, no blocking flag, no rewrite (DE test D3/F4)', async () => {
+    const r = { clientOpId: A, status: 'rejected', reason: 'no_independent_reviewer' };
+    const o = await svc(jest.fn().mockResolvedValue({ results: [r] })).sync('t', { tenantId: T, ops: [{ ...op(A), type: 'submit' }] } as never);
+    expect(o.results).toEqual([r]);
   });
   it('an op tenantId different from the batch tenantId is refused with 400 tenant_mismatch; equal is fine', () => {
     const other = '99999999-9999-4999-8999-999999999999';
