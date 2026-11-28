@@ -37,6 +37,11 @@ describe('evidence policy', () => {
       expect(checkEvidenceTotals({ count: 20, bytes: 0, maxFiles: 20 }, 1)).toBe('evidence_inspection_full');
       expect(checkEvidenceTotals({ count: 500, bytes: 0 }, 1)).toBeNull();
     });
+    it('null limits from the DB mean no limit (an action target is never capped); only a missing value uses the policy constants, whose file count stays undefined', () => {
+      expect(checkEvidenceTotals({ count: 500, bytes: 900 * MB, maxFiles: null, maxBytes: null }, 25 * MB)).toBeNull();
+      expect(checkEvidenceTotals({ count: 0, bytes: 100 * MB, maxBytes: undefined }, 1)).toBe('evidence_inspection_bytes_exceeded');
+      expect(checkEvidenceTotals({ count: 500, bytes: 0 }, 1)).toBeNull();
+    });
     it('a DB maxBytes overrides the policy default; the count is checked before the bytes', () => {
       expect(checkEvidenceTotals({ count: 0, bytes: 5, maxBytes: 10 }, 6)).toBe('evidence_inspection_bytes_exceeded');
       expect(checkEvidenceTotals({ count: 1, bytes: 5, maxBytes: 10, maxFiles: 1 }, 6)).toBe('evidence_inspection_full');

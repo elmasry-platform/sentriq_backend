@@ -40,12 +40,13 @@ export function checkEvidenceName(fileName: string, normalisedMime: string): Evi
   return EXT_MIME[ext] === normalisedMime ? null : 'evidence_mime_mismatch';
 }
 
-export interface EvidenceUsage { count: number; bytes: number; maxFiles?: number; maxBytes?: number }
+export interface EvidenceUsage { count: number; bytes: number; maxFiles?: number | null; maxBytes?: number | null }
 /** Totals for ONE inspection (its own evidence plus its findings'), counted by the DB (draft api.evidence_usage). Early, friendly rejection only: the DB trigger stays the race-safe authority. */
 export function checkEvidenceTotals(u: EvidenceUsage, addBytes: number): 'evidence_inspection_full' | 'evidence_inspection_bytes_exceeded' | null {
-  const maxFiles = u.maxFiles ?? P.maxFilesPerSubmission;
-  if (maxFiles !== undefined && u.count + 1 > maxFiles) return 'evidence_inspection_full';
-  const maxBytes = u.maxBytes ?? P.maxPerSubmissionBytes;
-  if (u.bytes + addBytes > maxBytes) return 'evidence_inspection_bytes_exceeded';
+  // null from the DB = no limit for this target (action, follow-up). Only a MISSING value (undefined) falls back to the policy constants.
+  const maxFiles = u.maxFiles === undefined ? P.maxFilesPerSubmission : u.maxFiles;
+  if (maxFiles !== undefined && maxFiles !== null && u.count + 1 > maxFiles) return 'evidence_inspection_full';
+  const maxBytes = u.maxBytes === undefined ? P.maxPerSubmissionBytes : u.maxBytes;
+  if (maxBytes !== null && u.bytes + addBytes > maxBytes) return 'evidence_inspection_bytes_exceeded';
   return null;
 }

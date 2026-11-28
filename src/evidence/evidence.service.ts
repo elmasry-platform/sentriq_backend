@@ -49,7 +49,7 @@ export class EvidenceService {
     const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
     const opt = (v: unknown) => v === undefined || v === null || num(v); // null means no limit (a target with no inspection)
     if (!o || !num(o.count) || !num(o.bytes) || !opt(o.maxFiles) || !opt(o.maxBytes)) throw new BadGatewayException('database_error');
-    return { count: o.count as number, bytes: o.bytes as number, maxFiles: o.maxFiles ?? undefined, maxBytes: o.maxBytes ?? undefined };
+    return { count: o.count as number, bytes: o.bytes as number, maxFiles: o.maxFiles, maxBytes: o.maxBytes };
   }
 
   async createIntent(token: string, d: EvidenceIntentDto) {
