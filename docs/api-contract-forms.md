@@ -146,7 +146,7 @@ Rules behind the table: the DB stores the result of every op it ran (same client
 | 413 payload_too_large | no | split the batch; a single op over 900,000 bytes can never be sent: park it and show an error | resends the same batch, or one oversized op |
 | 401 | no | refresh the token, resend once; if refresh fails, sign out | keeps resending with a dead token |
 | 403 forbidden (whole call) | no | permission is gone: stop sending, keep the queue, tell the user | resends |
-| 409 inspection_revision_conflict (whole call, 40001/P0409) | no | rare (not the per-op revision_conflict). Read the inspection again, rebuild the ops with the new expectedRevision and NEW clientOpIds | resends the same batch |
+| 409 inspection_revision_conflict (whole call) | no | rare: api.inspection_sync does not raise it as a whole-call error (the per-op revision_conflict is SY001, a stored rejection, see below); it would only come from an unexpected 40001/P0409. If seen: read the inspection again, rebuild the ops with the new expectedRevision and NEW clientOpIds | resends the same batch |
 | 429 | no | wait (back off, at least a few seconds), resend | resends at once |
 | 503 busy_retry | no | wait `Retry-After` (1 s) and back off, resend the same batch (safe: the DB replays) | |
 | 429 sync_log_cap_reached (DB 073 draft; whole call rolled back, `Retry-After: 60`) | no | wait at least a minute, then resend the same batch; the cap is per hour, so keep backing off (minutes) while it repeats | resends at once |
@@ -156,7 +156,8 @@ Rules behind the table: the DB stores the result of every op it ran (same client
 | rejected `inspection_already_submitted` | YES | the inspection is closed for sync: drop the op, refresh the inspection | resends |
 | rejected `inspection_already_exists` (start) | YES | the start already happened under another id: drop it, refresh | resends |
 | rejected `template_version_retired_or_missing` | YES | cannot start now: park, tell the user | resends |
-| rejected `validation_failed` (+errors), `reply_required_when_unchanged` | YES | user must fix the data; resend as a NEW op with a NEW clientOpId | resends the same op |
+| rejected `validation_failed` from the apply path (+errors), `reply_required_when_unchanged` | YES | user must fix the data; resend as a NEW op with a NEW clientOpId | resends the same op |
+| rejected `validation_failed` with error `op_malformed` (unknown op type, missing ids) | NO (earlier branch, not stored) | a client bug; fix the op (the Backend normally refuses these first with 400); same advice: a new op | resends it unchanged |
 | rejected `op_not_supported` (attach_evidence) | NO | always refused, never works: drop the op. Evidence goes through the evidence routes, not sync | keeps `attach_evidence` ops in the queue |
 | rejected `payload_mismatch` | NO | the same id was sent with changed content: use a new id for the changed op, or resend exactly the stored content. Never regenerate content under an old id | rebuilds the op content but keeps its id |
 | rejected `previous_op_rejected` | NO | fix the earlier op first (new id), then resend this op unchanged; if it also carries an old expectedRevision it will get `revision_conflict` | drops the first op but keeps resending the later ones against the old revision |
