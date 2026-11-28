@@ -97,7 +97,7 @@ export interface InspectionHistoryEvent {
   changedQuestionIds: string[]; flaggedQuestionIds: string[]; noChange: boolean; resumed: boolean; forcedReview: boolean;
   fromMembershipId: Uuid | null; toMembershipId: Uuid | null; createdAt: string;
 }
-/** GET /v1/inspections/:id/findings (oldest first). Needs the findings.read permission: a reviewer with only the review key sees zero findings until 070 is applied. photoRefs exists only after DB 070. */
+/** GET /v1/inspections/:id/findings (oldest first). INSPECTORS WITHOUT findings.manage/read GET AN EMPTY LIST even for their own findings: keep findings from the sync result, do not rely on this route. Needs the findings.read permission: a reviewer with only the review key sees zero findings until 070 is applied. photoRefs exists only after DB 070. */
 export interface InspectionFinding { id: Uuid; workspaceId: Uuid; siteId: Uuid; inspectionId: Uuid; questionId: string | null; title: string; description: string | null; priority: 'low' | 'medium' | 'high' | 'critical'; status: 'open' | 'action_created' | 'resolved'; createdAt: string }
 // Review queue: NO view or function exists today (api.v_review_queue is planned in DB 070). Until then use GET /v1/inspections?status=submitted,in_review (RLS limits a reviewer to the stages they hold). There is no due date, so "overdue" cannot be computed.
 

@@ -155,3 +155,8 @@ Spec-only routes must not be part of any deploy, QA or acceptance claim until a 
 
 
 Approve template refusal (DB 071, stopgap, Reviewer YES REVIEW 184): form_approver_must_differ_from_author (42501) returns 403 {code, message}; message is the DB HINT, passed through (max 300 chars), absent when the DB sends none. Mocked tests only.
+
+## Who can start, sync and read findings (DE roles test, REVIEW 145 item 4; relayed, not run by the Backend)
+- To start and sync at all an employee needs hse.forms.read (tenant scope), hse.inspections.read and hse.inspections.create at the site. With ONLY the create key, start is rejected with template_version_retired_or_missing (a misleading name: it is a missing permission). The UI should not treat it as a retired template without checking the user's keys.
+- An assigned inspector without hse.findings.manage can create and edit their own open findings through sync, but cannot read findings back: v_findings gives 0 rows. GET /v1/inspections/:id/findings is NOT a list inspectors can rely on (an empty list is normal for them). The app must keep its own findings from the sync result. Only holders of findings.read (and, after DB 070, the review key) get rows.
+- No Backend code change: /:id/findings forwards the caller's token and returns whatever RLS allows.
