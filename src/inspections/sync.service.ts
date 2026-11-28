@@ -75,6 +75,13 @@ export class InspectionSyncService {
 
   async sync(token: string, dto: SyncBatchDto): Promise<{ results: SyncResult[] }> {
     const ids = new Set(dto.ops.map((o) => o.clientOpId));
+    // Two ops with the same clientOpId in one batch cannot be told apart in the answer (results are matched by id): refuse the whole batch before any DB call.
+    const seen = new Set<string>();
+    for (const o of dto.ops) {
+      const k = o.clientOpId.toLowerCase();
+      if (seen.has(k)) throw new BadRequestException({ code: 'duplicate_client_op_id', clientOpId: o.clientOpId });
+      seen.add(k);
+    }
     const pOps = dto.ops.map((o) => toDbOp(dto.tenantId, o));
     if (Buffer.byteLength(JSON.stringify(pOps), 'utf8') > SYNC_MAX_BYTES) throw new PayloadTooLargeException({ code: 'payload_too_large' });
     let raw: unknown;

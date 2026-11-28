@@ -123,6 +123,10 @@ describe('full pipeline (real AppModule, mocked network)', () => {
         expect(r.status).toBe(400); expect(r.body).toMatchObject({ code: 'reply_invalid', clientOpId: V }); expect(restCalls()).toHaveLength(0);
       }
     });
+    it('sync: duplicate clientOpId in one batch is 400 duplicate_client_op_id with the id in the body, no DB call', async () => {
+      const r = await post('/v1/inspections/sync', { tenantId: T, ops: [op({}), op({})] });
+      expect(r.status).toBe(400); expect(r.body).toMatchObject({ code: 'duplicate_client_op_id', clientOpId: V }); expect(restCalls()).toHaveLength(0);
+    });
     it('sync: a huge stray key that the allow-list drops does NOT count toward the size limit and is never sent', async () => {
       const r = await post('/v1/inspections/sync', { tenantId: T, ops: [op({ blob: 'x'.repeat(950_000) })] });
       expect(r.status).not.toBe(413);

@@ -61,6 +61,15 @@ describe('InspectionSyncService', () => {
     const fewer = await run([{ status: 'applied' }]);
     expect(fewer.results).toEqual([{ clientOpId: A, status: 'rejected', reason: 'server_no_result' }, { clientOpId: C, status: 'rejected', reason: 'server_no_result' }]);
   });
+  it('two ops with the same clientOpId in one batch (also differing only in letter case) are 400 duplicate_client_op_id and the DB is not called', async () => {
+    const rpc = jest.fn();
+    const svc = new InspectionSyncService({ rpc } as unknown as PostgrestService);
+    const mk = (id: string) => ({ clientOpId: id, op: 'start', inspectionId: B, payload: {} });
+    for (const ops of [[mk(A), mk(A)], [mk('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'), mk('AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA')]]) {
+      await expect(svc.sync('tok', { tenantId: T, ops } as never)).rejects.toMatchObject({ response: { code: 'duplicate_client_op_id' } });
+    }
+    expect(rpc).not.toHaveBeenCalled();
+  });
   describe('payload allow-list per op type', () => {
     const F = '55555555-5555-4555-8555-555555555555';
     const S = '66666666-6666-4666-8666-666666666666';
