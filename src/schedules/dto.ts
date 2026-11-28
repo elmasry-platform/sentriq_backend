@@ -1,34 +1,56 @@
-import { BadRequestException, PipeTransform } from '@nestjs/common';
-import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+
+/** Shapes follow DB 069 (DE draft v3, local, NOT on TEST): api.schedule_create / cancel / reassign / upgrade, api.v_schedules, api.v_occurrences. */
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const nonBlank = /\S{1}[\s\S]*\S|\S/; // not only whitespace (the DB counts non-space characters for reasons)
 
 export class CreateScheduleDto {
   @IsUUID() tenantId!: string;
-  /** Published template; the schedule pins the version published at creation. */
-  @IsUUID() templateId!: string;
   @IsUUID() siteId!: string;
-  @IsUUID() assigneeMembershipId!: string;
+  /** Published template; the schedule pins the LATEST version at creation. */
+  @IsUUID() templateId!: string;
+  @IsString() @MinLength(1) @MaxLength(200) @Matches(nonBlank) title!: string;
   @IsIn(['daily', 'weekly', 'monthly', 'yearly']) frequency!: 'daily' | 'weekly' | 'monthly' | 'yearly';
-  @Type(() => Number) @IsInt() @Min(1) @Max(52) @IsOptional() interval?: number;
-  @Matches(/^\d{4}-\d{2}-\d{2}$/) startDate!: string;
-  @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsOptional() endDate?: string;
-  /** IANA zone; due dates are computed in it. */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(52) interval?: number;
+  /** First local date (in `timezone`). The DB refuses a past date (schedule_start_in_past). */
+  @Matches(DATE) startDate!: string;
+  @IsOptional() @Matches(DATE) endDate?: string;
+  /** IANA zone, e.g. Africa/Cairo; the DB checks it against pg_timezone_names. */
   @IsString() @MaxLength(64) timezone!: string;
-  @Type(() => Number) @IsInt() @Min(0) @Max(30) dueAfterDays!: number;
-}
-export class ReassignDto {
-  @IsUUID() assigneeMembershipId!: string;
-  @IsString() @MinLength(5) @MaxLength(2000) reason!: string;
+  @Type(() => Number) @IsInt() @Min(0) @Max(365) dueAfterDays!: number;
+  @IsUUID() inspectorMembershipId!: string;
+  /** Stored and returned only; not wired into review routing yet (DE). */
+  @IsOptional() @IsUUID() reviewerMembershipId?: string;
 }
 export class CancelDto {
+  @Type(() => Number) @IsInt() @Min(1) expectedRevision!: number;
   @IsString() @MinLength(5) @MaxLength(2000) reason!: string;
 }
+/** membershipId is a MEMBERSHIP id, not a user id. */
+export class ReassignDto {
+  @Type(() => Number) @IsInt() @Min(1) expectedRevision!: number;
+  @IsUUID() membershipId!: string;
+}
+export class UpgradeDto {
+  @Type(() => Number) @IsInt() @Min(1) expectedRevision!: number;
+}
 
-/** Optional ?status=: one lowercase word (letters and underscore). Blocks repeated params (arrays) and filter syntax. The DB owns the real status names. */
-export class StatusFilterPipe implements PipeTransform<unknown, string | undefined> {
-  transform(v: unknown): string | undefined {
-    if (v === undefined || v === '') return undefined;
-    if (typeof v !== 'string' || !/^[a-z_]{1,30}$/.test(v)) throw new BadRequestException('invalid_status');
-    return v;
-  }
+const bool = ({ value }: { value: unknown }) => (value === 'true' ? true : value === 'false' ? false : value);
+export class ListSchedulesQuery {
+  @IsUUID() tenantId!: string;
+  @IsOptional() @IsUUID() siteId?: string;
+  @IsOptional() @IsIn(['active', 'cancelled']) status?: 'active' | 'cancelled';
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100000) offset?: number;
+}
+export class ListOccurrencesQuery {
+  @IsUUID() tenantId!: string;
+  @IsOptional() @IsUUID() scheduleId?: string;
+  /** overdue=true keeps only overdue rows (provisional DB rule: a draft or returned inspection past its due time). */
+  @IsOptional() @Transform(bool) @IsBoolean() overdue?: boolean;
+  @IsOptional() @Matches(DATE) dueFrom?: string;
+  @IsOptional() @Matches(DATE) dueTo?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(500) limit?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100000) offset?: number;
 }

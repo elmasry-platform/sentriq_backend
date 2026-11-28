@@ -91,8 +91,11 @@ check('evidence', 'GET /v1/evidence/:random/download (refused)', await call('GET
 // schedules (DB 069)
 check('schedules', 'GET /v1/schedules', await call('GET', `/v1/schedules?tenantId=${T}`), (r) => r.status === 200 && Array.isArray(r.body), '200 array');
 check('schedules', 'GET /v1/occurrences', await call('GET', `/v1/occurrences?tenantId=${T}`), (r) => r.status === 200 && Array.isArray(r.body), '200 array');
-check('schedules', 'GET /v1/occurrences?status=a,b (bad is 400)', await call('GET', `/v1/occurrences?tenantId=${T}&status=a,b`), is(400), '400');
-check('schedules', 'POST /v1/schedules/:random/cancel (refused)', await call('POST', `/v1/schedules/${U()}/cancel`, { reason: 'live check' }), is(404, 403, 422), '404/403/422');
+check('schedules', 'GET /v1/occurrences?overdue=maybe (bad is 400)', await call('GET', `/v1/occurrences?tenantId=${T}&overdue=maybe`), is(400), '400');
+check('schedules', 'POST /v1/schedules/:random/cancel (refused)', await call('POST', `/v1/schedules/${U()}/cancel`, { expectedRevision: 1, reason: 'live check' }), is(404, 403), '404/403');
+check('schedules', 'POST /v1/schedules/:random/reassign (refused)', await call('POST', `/v1/schedules/${U()}/reassign`, { expectedRevision: 1, membershipId: U() }), is(404, 403), '404/403');
+check('schedules', 'POST /v1/schedules/:random/upgrade (refused)', await call('POST', `/v1/schedules/${U()}/upgrade`, { expectedRevision: 1 }), is(404, 403), '404/403');
+check('schedules', 'GET /v1/occurrences?overdue=true (provisional rule)', await call('GET', `/v1/occurrences?tenantId=${T}&overdue=true&limit=5`), (r) => r.status === 200 && Array.isArray(r.body), '200 array');
 
 // headers
 const h = await call('GET', '/health', undefined, null);

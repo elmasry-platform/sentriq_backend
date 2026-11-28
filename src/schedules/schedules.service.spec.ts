@@ -1,30 +1,88 @@
-import { ConflictException, ForbiddenException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import 'reflect-metadata';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { BadGatewayException, ConflictException, ForbiddenException, HttpException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { SchedulesService } from './schedules.service';
+import { CancelDto, CreateScheduleDto, ListOccurrencesQuery, ListSchedulesQuery, ReassignDto, UpgradeDto } from './dto';
 import { PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 
-const U = '11111111-1111-4111-8111-111111111111';
+const U = '11111111-1111-4111-8111-111111111111', V = '22222222-2222-4222-8222-222222222222';
 const mk = (rpc: jest.Mock, select = jest.fn()) => new SchedulesService({ rpc, select } as unknown as PostgrestService);
 const err = (m: string, code = '22023', status = 400) => jest.fn().mockRejectedValue(new PostgrestError(status, code, m));
-const create = { tenantId: U, templateId: U, siteId: U, assigneeMembershipId: U, frequency: 'weekly' as const, startDate: '2026-12-01', timezone: 'Africa/Cairo', dueAfterDays: 2 };
+const create = { tenantId: U, siteId: U, templateId: U, title: 'Daily fire check', frequency: 'weekly' as const, startDate: '2026-12-01', timezone: 'Africa/Cairo', dueAfterDays: 2, inspectorMembershipId: V };
+const valid = async (C: new () => object, o: Record<string, unknown>) => (await validate(plainToInstance(C, o), { whitelist: true, forbidNonWhitelisted: true })).length;
+const status = async (p: Promise<unknown>) => ((await p.catch((x: unknown) => x)) as HttpException);
 
-describe('SchedulesService', () => {
-  it('forwards token, timezone and due offset to the DB', async () => {
-    const rpc = jest.fn().mockResolvedValue({ id: 's1' });
+describe('SchedulesService (DB 069 names; mocked, nothing here touches a database)', () => {
+  it('create sends exactly the 069 argument names, defaults interval 1 and nulls', async () => {
+    const rpc = jest.fn().mockResolvedValue({ scheduleId: 's1' });
     await mk(rpc).create('tokA', create);
-    expect(rpc).toHaveBeenCalledWith('schedule_create', expect.objectContaining({ p_timezone: 'Africa/Cairo', p_due_after_days: 2, p_interval: 1 }), 'tokA');
+    expect(rpc).toHaveBeenCalledWith('schedule_create', {
+      p_tenant_id: U, p_site_id: U, p_template_id: U, p_title: 'Daily fire check', p_frequency: 'weekly', p_interval: 1, p_start_date: '2026-12-01', p_end_date: null,
+      p_timezone: 'Africa/Cairo', p_due_after_days: 2, p_inspector_membership_id: V, p_reviewer_membership_id: null,
+    }, 'tokA');
   });
-  it('maps unpublished/retired template to 422 and double cancel to 409', async () => {
-    await expect(mk(err('template_not_published')).create('t', create)).rejects.toBeInstanceOf(UnprocessableEntityException);
-    await expect(mk(err('template_retired')).create('t', create)).rejects.toBeInstanceOf(UnprocessableEntityException);
-    await expect(mk(err('schedule_already_cancelled')).cancel('t', U, { reason: 'r' })).rejects.toBeInstanceOf(ConflictException);
+  it('cancel, reassign and upgrade send the expected revision and the 069 names', async () => {
+    const rpc = jest.fn().mockResolvedValue({});
+    const s = mk(rpc);
+    await s.cancel('t', U, { expectedRevision: 3, reason: 'site closed' });
+    await s.reassign('t', U, { expectedRevision: 3, membershipId: V });
+    await s.upgrade('t', U, { expectedRevision: 3 });
+    expect(rpc.mock.calls).toEqual([
+      ['schedule_cancel', { p_id: U, p_expected_revision: 3, p_reason: 'site closed' }, 't'],
+      ['schedule_reassign', { p_id: U, p_expected_revision: 3, p_membership_id: V }, 't'],
+      ['schedule_upgrade', { p_id: U, p_expected_revision: 3 }, 't'],
+    ]);
   });
-  it('cross-company schedule is 404 / 403 for the caller, never data', async () => {
-    await expect(mk(err('schedule_not_found')).reassign('tokB', U, { assigneeMembershipId: U, reason: 'r' })).rejects.toBeInstanceOf(NotFoundException);
-    await expect(mk(err('x', '42501', 403)).cancel('tokB', U, { reason: 'r' })).rejects.toBeInstanceOf(ForbiddenException);
+  it('error names: 404, 409 (revision P0409 never retried), 403 and 422 as the DB names them', async () => {
+    const s = (m: string, c?: string) => mk(err(m, c));
+    expect(await status(s('schedule_not_found').cancel('t', U, { expectedRevision: 1, reason: 'xxxxx' }))).toBeInstanceOf(NotFoundException);
+    const rev = await status(s('schedule_revision_conflict', 'P0409').upgrade('t', U, { expectedRevision: 1 }));
+    expect(rev).toBeInstanceOf(ConflictException); expect(rev.getResponse()).toEqual({ code: 'schedule_revision_conflict' });
+    for (const m of ['schedule_already_cancelled', 'inspector_unchanged', 'schedule_version_unchanged']) expect(await status(s(m, '23514').upgrade('t', U, { expectedRevision: 1 }))).toBeInstanceOf(ConflictException);
+    for (const m of ['template_not_published', 'template_retired', 'reason_too_short', 'inspector_no_site_access', 'reviewer_not_in_tenant', 'schedule_timezone_invalid', 'schedule_frequency_invalid', 'schedule_interval_invalid', 'schedule_due_days_invalid', 'schedule_title_invalid', 'schedule_start_in_past', 'schedule_end_before_start']) {
+      const e = await status(s(m).create('t', create)); expect({ m, c: e.getStatus() }).toEqual({ m, c: 422 }); expect(e.getResponse()).toEqual({ code: m });
+    }
+    const own = await status(s('cannot_reassign_own_schedule', '42501').reassign('t', U, { expectedRevision: 1, membershipId: V }));
+    expect(own).toBeInstanceOf(ForbiddenException); expect(own.getResponse()).toEqual({ code: 'cannot_reassign_own_schedule' });
+    expect(await status(mk(err('insufficient_privilege', '42501', 403)).create('t', create))).toBeInstanceOf(ForbiddenException);
   });
-  it('lists occurrences by status through the caller view', async () => {
+  it('unknown database errors are a generic 502 with no DB text', async () => {
+    const e = await status(mk(err('secret detail', 'XX000', 500)).create('t', create));
+    expect(e).toBeInstanceOf(BadGatewayException); expect(JSON.stringify(e.getResponse())).not.toContain('secret');
+  });
+  it('list: workspace filter, newest first, paging, optional site and status', async () => {
     const select = jest.fn().mockResolvedValue([]);
-    await mk(jest.fn(), select).occurrences('tokA', U, 'overdue');
-    expect(select).toHaveBeenCalledWith('v_occurrences', expect.objectContaining({ status: 'eq.overdue' }), 'tokA');
+    await mk(jest.fn(), select).list('tokA', plainToInstance(ListSchedulesQuery, { tenantId: U, siteId: V, status: 'active', limit: '10', offset: '5' }));
+    expect(select).toHaveBeenCalledWith('v_schedules', { select: '*', workspaceId: `eq.${U}`, order: 'createdAt.desc,id.desc', limit: '10', offset: '5', siteId: `eq.${V}`, status: 'eq.active' }, 'tokA');
   });
+  it('occurrences: schedule, overdue and a due date range (and-list), oldest due first', async () => {
+    const select = jest.fn().mockResolvedValue([]);
+    await mk(jest.fn(), select).occurrences('tokA', plainToInstance(ListOccurrencesQuery, { tenantId: U, scheduleId: V, overdue: 'true', dueFrom: '2026-12-01', dueTo: '2026-12-31' }));
+    expect(select).toHaveBeenCalledWith('v_occurrences', expect.objectContaining({
+      workspaceId: `eq.${U}`, scheduleId: `eq.${V}`, overdue: 'eq.true', and: '(dueDate.gte.2026-12-01,dueDate.lte.2026-12-31)', order: 'dueDate.asc,id.asc', limit: '200', offset: '0',
+    }), 'tokA');
+    await mk(jest.fn(), select).occurrences('t', plainToInstance(ListOccurrencesQuery, { tenantId: U }));
+    expect(select.mock.calls[1][1].and).toBeUndefined(); expect(select.mock.calls[1][1].overdue).toBeUndefined();
+  });
+  it('DTO validation', async () => {
+    expect(await valid(CreateScheduleDto, create)).toBe(0);
+    expect(await valid(CreateScheduleDto, { ...create, reviewerMembershipId: V, endDate: '2027-01-01', interval: 2, dueAfterDays: 365 })).toBe(0);
+    for (const bad of [{ title: '' }, { title: '   ' }, { title: 'x'.repeat(201) }, { frequency: 'once' }, { interval: 0 }, { interval: 53 }, { dueAfterDays: 366 }, { dueAfterDays: -1 }, { startDate: '12/01/2026' }, { inspectorMembershipId: 'x' }, { assigneeMembershipId: V }, { evil: 1 }]) {
+      expect({ bad, n: (await valid(CreateScheduleDto, { ...create, ...bad })) > 0 }).toEqual({ bad, n: true });
+    }
+    expect(await valid(CreateScheduleDto, { ...create, inspectorMembershipId: undefined })).toBeGreaterThan(0);
+    expect(await valid(CancelDto, { expectedRevision: 1, reason: 'abcde' })).toBe(0);
+    expect(await valid(CancelDto, { expectedRevision: 1, reason: 'abcd' })).toBeGreaterThan(0);
+    expect(await valid(CancelDto, { reason: 'abcde' })).toBeGreaterThan(0);
+    expect(await valid(ReassignDto, { expectedRevision: 2, membershipId: V })).toBe(0);
+    expect(await valid(ReassignDto, { expectedRevision: 2, membershipId: V, reason: 'old field' })).toBeGreaterThan(0);
+    expect(await valid(UpgradeDto, { expectedRevision: 0 })).toBeGreaterThan(0);
+    expect(await valid(ListSchedulesQuery, { tenantId: U, status: 'bogus' })).toBeGreaterThan(0);
+    expect(await valid(ListOccurrencesQuery, { tenantId: U, overdue: 'maybe' })).toBeGreaterThan(0);
+    expect(await valid(ListOccurrencesQuery, { tenantId: U, dueFrom: 'soon' })).toBeGreaterThan(0);
+    expect(await valid(ListOccurrencesQuery, { tenantId: U, status: 'overdue' })).toBeGreaterThan(0);
+    expect(await valid(ListOccurrencesQuery, { tenantId: U, limit: '501' })).toBeGreaterThan(0);
+  });
+  it('UnprocessableEntityException is what 422 is (sanity)', () => { expect(new UnprocessableEntityException().getStatus()).toBe(422); });
 });

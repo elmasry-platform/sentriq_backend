@@ -12,7 +12,6 @@ import { InspectionsController } from './inspections/inspections.controller';
 import { EvidenceController } from './evidence/evidence.controller';
 import { SchedulesController } from './schedules/schedules.controller';
 import { ReviewsController } from './reviews/reviews.controller';
-import { StatusFilterPipe } from './schedules/dto';
 import { BoundedIntPipe } from './common/bounded-int.pipe';
 import { memoizeUntilFailure } from './common/retry-once-ready';
 import { enablePortalCors } from './cors';
@@ -28,13 +27,6 @@ describe('security self-review', () => {
       else expect({ path, guarded: guards.includes(SupabaseAuthGuard) }).toEqual({ path, guarded: true });
     }
   });
-  it('the schedules status filter accepts one lowercase word only', () => {
-    const p = new StatusFilterPipe();
-    expect(p.transform(undefined)).toBeUndefined();
-    expect(p.transform('overdue')).toBe('overdue');
-    for (const bad of [['a', 'b'], 'a,b', 'in.(x)', 'Overdue', 'x'.repeat(31), { a: 1 }]) expect(() => p.transform(bad)).toThrow();
-  });
-
   @Controller('forms') class F { @Get() g() { return { ok: 1 }; } @Put() p() { return { ok: 1 }; } }
   @Module({ controllers: [F] }) class M {}
   let app: NestExpressApplication;

@@ -22,9 +22,10 @@ beforeAll(async () => {
   await go(r.reassign('t', U, { expectedRevision: 1, membershipId: U } as never));
   await go(r.reopen('t', U, { expectedRevision: 1, reason: 'r' } as never));
   const s = new SchedulesService(pg);
-  await go(s.create('t', { tenantId: U, templateId: U, siteId: U, assigneeMembershipId: U, frequency: 'daily', startDate: '2026-12-01', timezone: 'Africa/Cairo', dueAfterDays: 1 } as never));
-  await go(s.cancel('t', U, { reason: 'r' } as never));
-  await go(s.reassign('t', U, { assigneeMembershipId: U, reason: 'r' } as never));
+  await go(s.create('t', { tenantId: U, siteId: U, templateId: U, title: 't', frequency: 'daily', startDate: '2026-12-01', timezone: 'Africa/Cairo', dueAfterDays: 1, inspectorMembershipId: U } as never));
+  await go(s.cancel('t', U, { expectedRevision: 1, reason: 'r' } as never));
+  await go(s.reassign('t', U, { expectedRevision: 1, membershipId: U } as never));
+  await go(s.upgrade('t', U, { expectedRevision: 1 } as never));
   const e = new EvidenceService(pg, storage);
   await go(e.createIntent('t', { tenantId: U, clientEvidenceId: U, inspectionId: U, questionId: 'q', fileName: 'a.jpg', mimeType: 'image/jpeg', bytes: 10, sha256: 'a'.repeat(64) } as never));
   await go(e.confirm('t', U, { sha256: 'a'.repeat(64) } as never));

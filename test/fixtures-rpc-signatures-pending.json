@@ -100,46 +100,71 @@
    "warning": "Not in DE contract 060-067 (063/065 absent from the file): still unverified"
   },
   "schedule_create": {
-   "verified": false,
-   "required": [],
-   "optional": [],
-   "sent": [
+   "verified": true,
+   "required": [
     "p_tenant_id",
-    "p_template_id",
     "p_site_id",
-    "p_assignee",
+    "p_template_id",
+    "p_title",
     "p_frequency",
     "p_interval",
     "p_start_date",
     "p_end_date",
     "p_timezone",
-    "p_due_after_days"
+    "p_due_after_days",
+    "p_inspector_membership_id"
    ],
-   "migration": "065",
-   "warning": "Not in DE contract 060-067 (063/065 absent from the file): still unverified"
+   "optional": [
+    "p_reviewer_membership_id"
+   ],
+   "sent": [
+    "p_tenant_id",
+    "p_site_id",
+    "p_template_id",
+    "p_title",
+    "p_frequency",
+    "p_interval",
+    "p_start_date",
+    "p_end_date",
+    "p_timezone",
+    "p_due_after_days",
+    "p_inspector_membership_id",
+    "p_reviewer_membership_id"
+   ],
+   "migration": "069",
+   "source": "DE 069 draft v3 patch (local, NOT on TEST): 0001-069-scheduling-M07..."
   },
   "schedule_cancel": {
-   "verified": false,
-   "required": [],
+   "verified": true,
+   "required": [
+    "p_id",
+    "p_expected_revision",
+    "p_reason"
+   ],
    "optional": [],
    "sent": [
     "p_id",
+    "p_expected_revision",
     "p_reason"
    ],
-   "migration": "065",
-   "warning": "Not in DE contract 060-067 (063/065 absent from the file): still unverified"
+   "migration": "069",
+   "source": "DE 069 draft v3 patch (local, NOT on TEST): 0001-069-scheduling-M07..."
   },
   "schedule_reassign": {
-   "verified": false,
-   "required": [],
+   "verified": true,
+   "required": [
+    "p_id",
+    "p_expected_revision",
+    "p_membership_id"
+   ],
    "optional": [],
    "sent": [
     "p_id",
-    "p_assignee",
-    "p_reason"
+    "p_expected_revision",
+    "p_membership_id"
    ],
-   "migration": "065",
-   "warning": "Not in DE contract 060-067 (063/065 absent from the file): still unverified"
+   "migration": "069",
+   "source": "DE 069 draft v3 patch (local, NOT on TEST): 0001-069-scheduling-M07..."
   },
   "inspection_reassign": {
    "verified": true,
@@ -170,6 +195,20 @@
    ],
    "migration": "068",
    "source": "DB read contracts (REVIEW 176, M068 lines 249-262)"
+  },
+  "schedule_upgrade": {
+   "verified": true,
+   "required": [
+    "p_id",
+    "p_expected_revision"
+   ],
+   "optional": [],
+   "sent": [
+    "p_id",
+    "p_expected_revision"
+   ],
+   "migration": "069",
+   "source": "DE 069 draft v3 patch (local, NOT on TEST): 0001-069-scheduling-M07..."
   }
  }
 }

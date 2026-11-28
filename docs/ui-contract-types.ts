@@ -97,15 +97,15 @@ export interface InspectionHistoryEvent {
   changedQuestionIds: string[]; flaggedQuestionIds: string[]; noChange: boolean; resumed: boolean; forcedReview: boolean;
   fromMembershipId: Uuid | null; toMembershipId: Uuid | null; createdAt: string;
 }
-/** GET /v1/inspections/:id/findings (oldest first). INSPECTORS WITHOUT findings.manage/read GET AN EMPTY LIST even for their own findings: keep findings from the sync result, do not rely on this route. Needs the findings.read permission: a reviewer with only the review key sees zero findings until 070 is applied. photoRefs exists only after DB 070. */
-export interface InspectionFinding { id: Uuid; workspaceId: Uuid; siteId: Uuid; inspectionId: Uuid; questionId: string | null; title: string; description: string | null; priority: 'low' | 'medium' | 'high' | 'critical'; status: 'open' | 'action_created' | 'resolved'; createdAt: string }
-// Review queue: NO view or function exists today (api.v_review_queue is planned in DB 070). Until then use GET /v1/inspections?status=submitted,in_review (RLS limits a reviewer to the stages they hold). There is no due date, so "overdue" cannot be computed.
+/** GET /v1/inspections/:id/findings (oldest first). INSPECTORS WITHOUT findings.manage/read GET AN EMPTY LIST even for their own findings: keep findings from the sync result, do not rely on this route. Needs findings.read or findings.manage; after DB 070 a holder of the review key also reads the findings of the inspections they can review (until 070 is applied that reviewer sees zero). photoRefs (text[], labels only) exists only after DB 070. */
+export interface InspectionFinding { id: Uuid; workspaceId: Uuid; siteId: Uuid; inspectionId: Uuid; questionId: string | null; title: string; description: string | null; priority: 'low' | 'medium' | 'high' | 'critical'; status: 'open' | 'action_created' | 'resolved'; createdAt: string; photoRefs?: string[] /* DB 070 only */ }
+// Review queue: before DB 070 use GET /v1/inspections?status=submitted,in_review (RLS limits a reviewer to the stages they hold). The 070 queue is typed at the end of this file.
 
 // ---- Evidence discard (POST /v1/evidence/:id/discard, 204). DB 068, spec only.
 export interface EvidenceDiscardRequest { tenantId: Uuid }
 // Errors: 409 evidence_not_pending, 403 forbidden (not the uploader and unknown id give the same answer). Does NOT delete the stored object (no cleanup owner yet).
 
-// ---- Not typed yet (no verified source): reopen (no DB function), schedules, evidence intent/confirm/download (change with DB 068).
+// ---- Not typed yet (no verified source): reopen (no DB function), evidence intent/confirm/download (change with DB 068). Schedules: typed at the end of this file (DB 069 draft).
 export type UnverifiedResponse = unknown;
 
 // ---- Review queue (GET /v1/inspections/review-queue?tenantId=&siteId=&assignedToMe=&limit=&offset=). DB 070 is a LOCAL DRAFT: NOT on TEST. Oldest submission first.
@@ -114,4 +114,35 @@ export type UnverifiedResponse = unknown;
 export interface ReviewQueueItem {
   id: Uuid; workspaceId: Uuid; siteId: Uuid; templateId: Uuid; templateTitle: unknown /* jsonb, as stored (may be a localized object) */; title: string;
   status: InspectionStatus; currentStage: ReviewStage | null; inspectorMembershipId: Uuid; revision: number; submittedAt: string | null; waitingHours: number /* int */; assignedToMe: boolean;
+}
+
+// ---- Schedules (DB 069, DE draft v3, LOCAL: NOT on TEST; routes answer 502 database_error there). Tenant managers only (the DB decides); an inspector may READ their own schedules.
+/** POST /v1/schedules -> 201 ScheduleCreateResponse. Pins the LATEST published version at creation; the DB generates 30 days of draft inspections at once. */
+export interface ScheduleCreateRequest {
+  tenantId: Uuid; siteId: Uuid; templateId: Uuid; title: string /* 1-200 */; frequency: 'daily' | 'weekly' | 'monthly' | 'yearly'; interval?: number /* 1-52, default 1 */;
+  startDate: string /* YYYY-MM-DD, local date in timezone, not in the past */; endDate?: string; timezone: string /* IANA, e.g. Africa/Cairo */; dueAfterDays: number /* 0-365 */;
+  inspectorMembershipId: Uuid /* a MEMBERSHIP id */; reviewerMembershipId?: Uuid /* stored only, not used for routing yet */;
+}
+export interface ScheduleCreateResponse { scheduleId: Uuid; revision: number; version: number; generated: number /* occurrences now existing */ }
+/** POST /v1/schedules/:id/cancel (200). Removes untouched FUTURE drafts only; touched drafts stay. */
+export interface ScheduleCancelRequest { expectedRevision: number; reason: string /* min 5 non-space chars */ }
+export interface ScheduleCancelResponse { scheduleId: Uuid; revision: number; removedDrafts: number }
+/** POST /v1/schedules/:id/reassign (200). Moves untouched future drafts to the new inspector. A manager who is the current inspector cannot reassign their own schedule. */
+export interface ScheduleReassignRequest { expectedRevision: number; membershipId: Uuid }
+export interface ScheduleReassignResponse { scheduleId: Uuid; revision: number; reassignedDrafts: number }
+/** POST /v1/schedules/:id/upgrade (200). Pins NEW occurrences to the latest published version; existing ones keep theirs. */
+export interface ScheduleUpgradeRequest { expectedRevision: number }
+export interface ScheduleUpgradeResponse { scheduleId: Uuid; revision: number; version: number }
+// Errors: 404 schedule_not_found; 409 schedule_revision_conflict (reload, never auto-retry), schedule_already_cancelled, inspector_unchanged, schedule_version_unchanged;
+// 403 forbidden, cannot_reassign_own_schedule; 422 template_not_published, template_retired, reason_too_short, inspector_no_site_access, reviewer_not_in_tenant,
+// schedule_timezone_invalid, schedule_frequency_invalid, schedule_interval_invalid, schedule_due_days_invalid, schedule_title_invalid, schedule_start_in_past, schedule_end_before_start; 503 busy_retry.
+/** GET /v1/schedules?tenantId=&siteId=&status=active|cancelled&limit=&offset= (newest first, default 50, max 200) */
+export interface Schedule {
+  id: Uuid; workspaceId: Uuid; siteId: Uuid; templateId: Uuid; templateVersion: number; title: string; frequency: 'daily' | 'weekly' | 'monthly' | 'yearly'; interval: number;
+  startDate: string; endDate: string | null; timezone: string; dueAfterDays: number; inspectorMembershipId: Uuid; reviewerMembershipId: Uuid | null;
+  status: 'active' | 'cancelled'; revision: number; overdueCount: number /* PROVISIONAL rule */; createdAt: string;
+}
+/** GET /v1/occurrences?tenantId=&scheduleId=&overdue=true|false&dueFrom=&dueTo=&limit=&offset= (oldest due first, default 200, max 500). `overdue` is PROVISIONAL (DB): a draft or returned inspection past dueAt. */
+export interface ScheduleOccurrence {
+  id: Uuid; workspaceId: Uuid; scheduleId: Uuid; localDate: string; dueDate: string; dueAt: string; inspectionId: Uuid | null; inspectionStatus: InspectionStatus | null; cancelled: boolean; overdue: boolean | null;
 }

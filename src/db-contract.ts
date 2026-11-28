@@ -29,10 +29,11 @@ export const DB_CONTRACT: Record<string, { kind: 'rpc' | 'view'; migration: stri
   evidence_create_intent: { kind: 'rpc', migration: '063 (M05)', status: 'pending' },
   evidence_confirm: { kind: 'rpc', migration: '063 (M05)', status: 'pending' },
   evidence_get_download: { kind: 'rpc', migration: '063 (M05)', status: 'pending' },
-  v_schedules: { kind: 'view', migration: '065 (M07)', status: 'pending' },
-  v_occurrences: { kind: 'view', migration: '065 (M07)', status: 'pending' },
-  schedule_create: { kind: 'rpc', migration: '065 (M07)', status: 'pending' },
-  schedule_cancel: { kind: 'rpc', migration: '065 (M07)', status: 'pending' },
-  schedule_reassign: { kind: 'rpc', migration: '065 (M07)', status: 'pending' },
+  v_schedules: { kind: 'view', migration: '069 (local draft)', status: 'pending' },
+  v_occurrences: { kind: 'view', migration: '069 (local draft)', status: 'pending' },
+  schedule_create: { kind: 'rpc', migration: '069 (local draft)', status: 'pending' },
+  schedule_cancel: { kind: 'rpc', migration: '069 (local draft)', status: 'pending' },
+  schedule_reassign: { kind: 'rpc', migration: '069 (local draft)', status: 'pending' },
+  schedule_upgrade: { kind: 'rpc', migration: '069 (local draft)', status: 'pending' },
 };
 export const pendingDbObjects = () => Object.entries(DB_CONTRACT).filter(([, v]) => v.status === 'pending').map(([k, v]) => `${k} (${v.migration})`);
