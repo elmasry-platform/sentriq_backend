@@ -330,7 +330,7 @@ The body is `{code}` (and `message` only where noted). Show the UI text for the 
 ## Unknown query parameters
 Routes with a query DTO (the list routes) answer 400 for an unknown parameter. Routes without one (capabilities, compare, reviews, history, findings, versions, evidence download) IGNORE unknown parameters and answer as if they were absent (200). The UI must not rely on a 400 there.
 
-## Decisions of Nov 28 that touch the API (Mohamed, relayed by the coordinator)
+## Requirement changes that touch the API (context only; not an approval record)
 - New yearly schedules are refused: POST /v1/schedules with frequency yearly is 400 (daily, weekly, monthly only). Existing yearly rows are still returned by the read routes; nothing is deleted. Back in when he approves the requirement.
 - Retire replaces Archive: POST /v1/forms/:id/status accepts retired and draft only; archived is 400. A reason is mandatory for retired (DB). Un-retire = status draft, if the DB allows that transition from retired (not verified, no real-DB test).
 - DB side, not done in the Backend: critical flag with no review stage routes to the company's Default Reviewer Role or blocks the send (the DB today forces a final_reviewer stage and has no default-reviewer concept); schedule cancel keeps future empty drafts as Cancelled with reason and date (069 rework); 150-question counting (instructions not counted, repeat group once).

@@ -182,7 +182,7 @@ describe('full pipeline (real AppModule, mocked network)', () => {
     });
   });
 
-  describe('Mohamed Nov 28: no new yearly schedules, Retire replaces Archive (400 before any DB call)', () => {
+  describe('requirement change: no new yearly schedules, Retire replaces Archive (400 before any DB call)', () => {
     it('POST /v1/schedules with frequency yearly is 400; daily, weekly, monthly pass validation', async () => {
       const b = { tenantId: T, siteId: T, templateId: T, title: 't', startDate: '2027-01-01', timezone: 'Africa/Cairo', dueAfterDays: 1, inspectorMembershipId: T };
       const bad = await post('/v1/schedules', { ...b, frequency: 'yearly' });
