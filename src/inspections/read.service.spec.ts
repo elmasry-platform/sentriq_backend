@@ -3,7 +3,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { BadGatewayException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { InspectionReadService } from './read.service';
-import { ListInspectionsQuery } from './read.dto';
+import { ListInspectionsQuery, ReviewQueueQuery } from './read.dto';
 import { PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 
 const T = '33333333-3333-4333-8333-333333333333', I = '44444444-4444-4444-8444-444444444444';
@@ -60,5 +60,27 @@ describe('inspection read routes (thin views)', () => {
     const bad = await fail(new PostgrestError(500, 'XX000', 'secret detail'));
     expect(bad).toBeInstanceOf(BadGatewayException);
     expect(JSON.stringify(bad.getResponse())).not.toContain('secret');
+  });
+  it('review queue (DB 070): view, workspace filter, oldest first, assignedToMe filter, validation', async () => {
+    const select = jest.fn().mockResolvedValue([]);
+    await svc(select).reviewQueue('t', plainToInstance(ReviewQueueQuery, { tenantId: T, siteId: I, assignedToMe: 'true', limit: '5' }));
+    const [view, query] = select.mock.calls[0];
+    expect(view).toBe('v_review_queue');
+    expect(query).toMatchObject({ workspaceId: `eq.${T}`, siteId: `eq.${I}`, assignedToMe: 'eq.true', order: 'submittedAt.asc,id.asc', limit: '5', offset: '0' });
+    expect(query.select.split(',')).toEqual(['id', 'workspaceId', 'siteId', 'templateId', 'templateTitle', 'title', 'status', 'currentStage', 'inspectorMembershipId', 'revision', 'submittedAt', 'waitingHours', 'assignedToMe']);
+    await svc(select).reviewQueue('t', plainToInstance(ReviewQueueQuery, { tenantId: T }));
+    expect(select.mock.calls[1][1].assignedToMe).toBeUndefined();
+    const e = async (o: Record<string, unknown>) => (await validate(plainToInstance(ReviewQueueQuery, o), { whitelist: true, forbidNonWhitelisted: true })).length;
+    expect(await e({ tenantId: T })).toBe(0);
+    expect(await e({ tenantId: T, assignedToMe: 'false' })).toBe(0);
+    expect(await e({ tenantId: T, assignedToMe: 'maybe' })).toBeGreaterThan(0);
+    expect(await e({})).toBeGreaterThan(0);
+    expect(await e({ tenantId: T, evil: 1 })).toBeGreaterThan(0);
+  });
+  it('reviews and findings select * so flaggedQuestionIds and photoRefs pass through once 070 exists', async () => {
+    const select = jest.fn().mockResolvedValue([{ id: 'x', flaggedQuestionIds: ['q1'], photoRefs: ['a'] }]);
+    expect(await svc(select).reviews('t', I)).toEqual([{ id: 'x', flaggedQuestionIds: ['q1'], photoRefs: ['a'] }]);
+    await svc(select).findings('t', I);
+    expect(select.mock.calls.every((c) => c[1].select === '*')).toBe(true);
   });
 });

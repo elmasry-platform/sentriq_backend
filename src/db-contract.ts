@@ -18,6 +18,7 @@ export const DB_CONTRACT: Record<string, { kind: 'rpc' | 'view'; migration: stri
   v_inspections: { kind: 'view', migration: 'earlier (M0001)', status: 'on_test' },
   v_inspection_reviews: { kind: 'view', migration: 'earlier (M0001)', status: 'on_test' },
   v_findings: { kind: 'view', migration: 'earlier (M0001)', status: 'on_test' },
+  v_review_queue: { kind: 'view', migration: '070 (local draft)', status: 'pending' },
   v_inspection_history: { kind: 'view', migration: '062 (M04)', status: 'pending' },
   inspection_reassign: { kind: 'rpc', migration: '062 (M04)', status: 'pending' },
   evidence_discard: { kind: 'rpc', migration: '068', status: 'pending' },

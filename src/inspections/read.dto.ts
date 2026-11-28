@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayUnique, IsArray, IsIn, IsInt, IsOptional, IsUUID, Max, Min } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsUUID, Max, Min } from 'class-validator';
 
 export const INSPECTION_STATUSES = ['draft', 'submitted', 'in_review', 'returned', 'approved'] as const;
 export const MAX_LIST_LIMIT = 200;
@@ -12,6 +12,16 @@ export class ListInspectionsQuery {
   /** Comma separated, e.g. status=submitted,in_review. */
   @IsOptional() @Transform(({ value }) => (typeof value === 'string' ? value.split(',').filter(Boolean) : value))
   @IsArray() @ArrayMaxSize(INSPECTION_STATUSES.length) @ArrayUnique() @IsIn(INSPECTION_STATUSES as unknown as string[], { each: true }) status?: string[];
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(MAX_LIST_LIMIT) limit?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100000) offset?: number;
+}
+
+/** GET /v1/inspections/review-queue (reads api.v_review_queue, DB 070, local draft: NOT on TEST). */
+export class ReviewQueueQuery {
+  @IsUUID() tenantId!: string;
+  @IsOptional() @IsUUID() siteId?: string;
+  /** assignedToMe=true keeps only rows where the reader holds the review key. */
+  @IsOptional() @Transform(({ value }) => (value === 'true' ? true : value === 'false' ? false : value)) @IsBoolean() assignedToMe?: boolean;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(MAX_LIST_LIMIT) limit?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(100000) offset?: number;
 }

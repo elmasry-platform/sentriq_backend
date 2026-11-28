@@ -89,7 +89,7 @@ export interface InspectionListItem {
 /** GET /v1/inspections/:id  (full row; `answers` can be large). Not in the view: form_version_id, the template definition, answers_snapshot, finding and evidence counts. */
 export interface InspectionDetail extends InspectionListItem { answers: Array<{ questionId: string; value: unknown }> }
 /** GET /v1/inspections/:id/reviews (oldest first). */
-export interface InspectionReview { id: Uuid; workspaceId: Uuid; inspectionId: Uuid; stage: ReviewStage; decision: 'approved' | 'returned'; actorId: Uuid; reason: string | null; revision: number; at: string /* after 070: also flaggedQuestionIds */ }
+export interface InspectionReview { id: Uuid; workspaceId: Uuid; inspectionId: Uuid; stage: ReviewStage; decision: 'approved' | 'returned'; actorId: Uuid; reason: string | null; revision: number; at: string; flaggedQuestionIds?: string[] /* DB 070 only; absent before it. The return's flagged questions */ }
 /** GET /v1/inspections/:id/history (oldest first by createdAt). EXISTS ONLY AFTER DB 062. Note snake_case tenant_id, unlike the other views. */
 export interface InspectionHistoryEvent {
   id: Uuid; tenant_id: Uuid; inspectionId: Uuid; event: 'submitted' | 'stage_approved' | 'approved' | 'returned' | 'resubmitted' | 'reassigned'; revision: number;
@@ -97,7 +97,7 @@ export interface InspectionHistoryEvent {
   changedQuestionIds: string[]; flaggedQuestionIds: string[]; noChange: boolean; resumed: boolean; forcedReview: boolean;
   fromMembershipId: Uuid | null; toMembershipId: Uuid | null; createdAt: string;
 }
-/** GET /v1/inspections/:id/findings (oldest first). Needs the findings.read permission: a reviewer with only the review permission sees ZERO findings (DE decision pending; after 070 a review-key read is planned). No photoRefs in this view until 070. */
+/** GET /v1/inspections/:id/findings (oldest first). Needs the findings.read permission: a reviewer with only the review permission sees ZERO findings (DE decision pending; after 070 a review-key read is planned). photoRefs exists only after DB 070. */
 export interface InspectionFinding { id: Uuid; workspaceId: Uuid; siteId: Uuid; inspectionId: Uuid; questionId: string | null; title: string; description: string | null; priority: 'low' | 'medium' | 'high' | 'critical'; status: 'open' | 'action_created' | 'resolved'; createdAt: string }
 // Review queue: NO view or function exists today (api.v_review_queue is planned in DB 070). Until then use GET /v1/inspections?status=submitted,in_review (RLS limits a reviewer to the stages they hold). There is no due date, so "overdue" cannot be computed.
 
@@ -107,3 +107,11 @@ export interface EvidenceDiscardRequest { tenantId: Uuid }
 
 // ---- Not typed yet (no verified source): reopen (no DB function), schedules, evidence intent/confirm/download (change with DB 068).
 export type UnverifiedResponse = unknown;
+
+// ---- Review queue (GET /v1/inspections/review-queue?tenantId=&siteId=&assignedToMe=&limit=&offset=). DB 070 is a LOCAL DRAFT: NOT on TEST. Oldest submission first.
+/** assignedToMe = "I hold the review key" (a stage key holder sees every inspection at that stage). The queue also lists the reader's OWN submissions and the DB refuses their
+ *  decision (403 self_review_not_allowed): do not offer Approve/Return on a row where inspectorMembershipId is the reader's own membership. There is no "overdue": only waitingHours. */
+export interface ReviewQueueItem {
+  id: Uuid; workspaceId: Uuid; siteId: Uuid; templateId: Uuid; templateTitle: unknown /* jsonb, as stored (may be a localized object) */; title: string;
+  status: InspectionStatus; currentStage: ReviewStage | null; inspectorMembershipId: Uuid; revision: number; submittedAt: string | null; waitingHours: number /* int */; assignedToMe: boolean;
+}

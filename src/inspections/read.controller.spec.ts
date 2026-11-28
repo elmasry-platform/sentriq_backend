@@ -10,7 +10,7 @@ import { SupabaseAuthGuard } from '../identity/supabase-auth.guard';
 const T = '33333333-3333-4333-8333-333333333333', I = '44444444-4444-4444-8444-444444444444';
 describe('inspection read routes over HTTP (guard and services mocked: NOTHING here touches a database)', () => {
   let app: INestApplication;
-  const read = { list: jest.fn(), get: jest.fn(), reviews: jest.fn(), history: jest.fn(), findings: jest.fn() };
+  const read = { list: jest.fn(), get: jest.fn(), reviews: jest.fn(), history: jest.fn(), findings: jest.fn(), reviewQueue: jest.fn() };
   beforeAll(async () => {
     const mod = await Test.createTestingModule({ controllers: [InspectionsController], providers: [{ provide: InspectionSyncService, useValue: {} }, { provide: InspectionReadService, useValue: read }] })
       .overrideGuard(SupabaseAuthGuard).useValue({ canActivate: (c: { switchToHttp: () => { getRequest: () => { accessToken?: string } } }) => { c.switchToHttp().getRequest().accessToken = 'user-token'; return true; } }).compile();
@@ -44,5 +44,12 @@ describe('inspection read routes over HTTP (guard and services mocked: NOTHING h
       const r = await get(`/v1/inspections/${I}/${p}`);
       expect({ p, status: r.status, body: r.body }).toEqual({ p, status: 200, body: [] });
     }
+  });
+  it('review-queue: path is not read as an inspection id; params parsed; bad input is 400', async () => {
+    const r = await get(`/v1/inspections/review-queue?tenantId=${T}&assignedToMe=true&limit=5`);
+    expect(r.status).toBe(200);
+    expect(read.reviewQueue).toHaveBeenCalledWith('user-token', expect.objectContaining({ tenantId: T, assignedToMe: true, limit: 5 }));
+    expect(read.get).not.toHaveBeenCalled();
+    for (const qs of ['', `tenantId=${T}&assignedToMe=maybe`, `tenantId=${T}&limit=0`, `tenantId=${T}&evil=1`]) expect((await get(`/v1/inspections/review-queue?${qs}`)).status).toBe(400);
   });
 });

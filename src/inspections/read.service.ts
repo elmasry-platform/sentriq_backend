@@ -1,16 +1,17 @@
 import { BadGatewayException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PostgrestError, PostgrestService } from '../supabase/postgrest.service';
-import { DEFAULT_LIST_LIMIT, ListInspectionsQuery } from './read.dto';
+import { DEFAULT_LIST_LIMIT, ListInspectionsQuery, ReviewQueueQuery } from './read.dto';
 
 /**
  * Thin reads over the api views (security_invoker: the caller's own RLS decides every row; user token forwarded, no service key).
  * Column names are the views' real names (DB read contracts). Known gaps, not hidden:
- *  - no review queue view or function exists: use list with status=submitted,in_review;
- *  - v_inspection_reviews has no flagged_question_ids (they are in history for return events);
- *  - v_findings has no photo_refs, and needs findings.read: a reviewer with only the review key sees ZERO findings (DE decision pending);
+ *  - review-queue needs DB 070 (local draft, not on TEST); flaggedQuestionIds (reviews) and photoRefs (findings) also arrive with 070 (both read with select=*);
+ *  - v_findings needs findings.read: a reviewer with only the review key sees ZERO findings (DE decision pending);
  *  - v_inspection_history exists only after DB 062 and uses snake_case tenant_id; the view has no ORDER BY, so we sort by createdAt.
  */
 const LIST_COLUMNS = ['id', 'workspaceId', 'siteId', 'templateId', 'templateVersion', 'title', 'inspectorId', 'inspectorMembershipId', 'status', 'currentStage', 'revision', 'createdAt', 'submittedAt', 'updatedAt'].join(',');
+
+const QUEUE_COLUMNS = ['id', 'workspaceId', 'siteId', 'templateId', 'templateTitle', 'title', 'status', 'currentStage', 'inspectorMembershipId', 'revision', 'submittedAt', 'waitingHours', 'assignedToMe'].join(',');
 
 @Injectable()
 export class InspectionReadService {
@@ -30,6 +31,13 @@ export class InspectionReadService {
     if (q.siteId) query.siteId = `eq.${q.siteId}`;
     if (q.status?.length) query.status = `in.(${q.status.join(',')})`;
     return this.run(this.pg.select<unknown[]>('v_inspections', query, token));
+  }
+  /** After DB 070 only. Oldest submission first. assignedToMe means "I hold the review key"; it can include the reader's own submissions (the DB refuses their decision). */
+  reviewQueue(token: string, q: ReviewQueueQuery) {
+    const query: Record<string, string> = { select: QUEUE_COLUMNS, workspaceId: `eq.${q.tenantId}`, order: 'submittedAt.asc,id.asc', limit: String(q.limit ?? DEFAULT_LIST_LIMIT), offset: String(q.offset ?? 0) };
+    if (q.siteId) query.siteId = `eq.${q.siteId}`;
+    if (q.assignedToMe !== undefined) query.assignedToMe = `eq.${q.assignedToMe}`;
+    return this.run(this.pg.select<unknown[]>('v_review_queue', query, token));
   }
   /** Detail with the full answers. An invisible row and a missing row give the same 404. */
   async get(token: string, id: string) {
