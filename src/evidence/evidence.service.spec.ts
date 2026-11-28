@@ -98,14 +98,14 @@ describe('EvidenceService', () => {
 
   describe('limits and names in the Backend (mocked; the DB stays the authority)', () => {
     const MB = 1024 * 1024;
-    it('heif for a .heic name is sent to the DB as image/heic; .heif and extension/mime mismatches are 422 with no DB call', async () => {
+    it('image/heif is refused even for a .heic name; heic goes to the DB as given; .heif, ext/mime mismatches, .exe, bare dots, empty mime are 422 with no DB call', async () => {
       const rpc = jest.fn().mockResolvedValue({ id: 'e1' });
-      await mk(rpc).createIntent('t', { ...dto, fileName: 'IMG.HEIC', mimeType: 'image/heif' });
+      await mk(rpc).createIntent('t', { ...dto, fileName: 'IMG.HEIC', mimeType: 'image/heic; x=y' });
       expect(rpc.mock.calls[0][1]).toMatchObject({ p_file_name: 'IMG.HEIC', p_mime_type: 'image/heic' });
-      const bad: Array<[string, string, string]> = [['a.heif', 'image/heif', 'unsupported_type'], ['a.heif', 'image/heic', 'evidence_type_not_allowed'], ['a.pdf', 'image/jpeg', 'evidence_mime_mismatch'], ['a.exe', 'image/jpeg', 'evidence_type_not_allowed'], ['a.jpg', '', 'unsupported_type']];
+      const bad: Array<[string, string, string]> = [['IMG.HEIC', 'image/heif', 'unsupported_type'], ['a.heif', 'image/heif', 'unsupported_type'], ['a.heif', 'image/heic', 'evidence_type_not_allowed'], ['a.pdf', 'image/jpeg', 'evidence_mime_mismatch'], ['a.exe', 'image/jpeg', 'evidence_type_not_allowed'], ['a.jpg', '', 'unsupported_type']];
       for (const [fileName, mimeType, code] of bad) {
         const r = jest.fn(); const e = await mk(r).createIntent('t', { ...dto, fileName, mimeType }).catch((x) => x);
-        expect({ fileName, s: (e as HttpException).getStatus(), c: (e as HttpException).getResponse() }).toEqual({ fileName, s: 422, c: { code } }); expect(r).not.toHaveBeenCalled();
+        expect({ fileName, mimeType, s: (e as HttpException).getStatus(), c: (e as HttpException).getResponse() }).toEqual({ fileName, mimeType, s: 422, c: { code } }); expect(r).not.toHaveBeenCalled();
       }
     });
     describe('totals (api.evidence_usage is a draft RPC; flag off by default)', () => {

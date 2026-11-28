@@ -19,7 +19,8 @@ export function canDownload(scanStatus: string): boolean { return scanStatus ===
 /**
  * Declared-data checks only. The Backend never receives file bytes (the client uploads to Storage), so NOTHING here proves a file really is a JPEG, PNG,
  * HEIC or PDF. Real content proof is the DB scan path (scan_detected_mime, evidence_content_mismatch at confirm), which needs a scanner that does not exist yet.
- * Mirrors DB 068: allowed extensions jpg, jpeg, png, heic, pdf (no .heif name); the mime must match the extension; image/heif is accepted for a .heic name only.
+ * Allowed extensions jpg, jpeg, png, heic, pdf (no .heif name); the mime must match the extension EXACTLY. image/heif is refused outright: a .heic name or a client-declared
+ * mime is not proof of content, and no content check exists yet (owner, Telegram 32580880, relayed by the parent). Note: the DB 068 draft still maps heif to heic; that is DE's file.
  */
 const EXT_MIME: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', heic: 'image/heic', pdf: 'application/pdf' };
 
@@ -28,10 +29,9 @@ export function evidenceExtension(fileName: string): string | null {
   if (parts.length < 2 || parts[0] === '') return null;
   return parts[parts.length - 1].toLowerCase();
 }
-/** Lower-case, drop parameters (";..."), and turn image/heif into image/heic ONLY for a .heic name. Any other heif stays heif and is then refused. */
-export function normaliseEvidenceMime(fileName: string, mimeType: string): string {
-  const m = mimeType.split(';')[0].trim().toLowerCase();
-  return m === 'image/heif' && evidenceExtension(fileName) === 'heic' ? 'image/heic' : m;
+/** Lower-case and drop parameters (";..."). No other rewriting: image/heif is NOT turned into image/heic. */
+export function normaliseEvidenceMime(_fileName: string, mimeType: string): string {
+  return mimeType.split(';')[0].trim().toLowerCase();
 }
 /** Name rules (run after the mime and size checks, on the normalised mime). */
 export function checkEvidenceName(fileName: string, normalisedMime: string): EvidenceReject | null {

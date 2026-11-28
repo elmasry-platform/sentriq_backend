@@ -52,14 +52,15 @@ describe('evidence policy', () => {
     it('the five allowed extensions with their mime, any case, mime parameters ignored', () => {
       for (const [n, m] of [['a.jpg', 'image/jpeg'], ['a.JPEG', 'IMAGE/JPEG'], ['a.png', 'image/png'], ['A.HEIC', 'image/heic'], ['a.pdf', 'application/pdf; charset=binary'], ['x.y.pdf', 'application/pdf']]) expect(ok(n, m)).toBeNull();
     });
-    it('image/heif is accepted for a .heic name only and becomes image/heic; a .heif name is refused', () => {
-      expect(normaliseEvidenceMime('a.heic', 'image/heif')).toBe('image/heic');
-      expect(ok('a.heic', 'image/heif')).toBeNull();
+    it('image/heif is refused outright, for any name, including .heic (a name or a declared mime is not proof of content); image/heic only for .heic', () => {
+      expect(normaliseEvidenceMime('a.heic', 'image/heif')).toBe('image/heif');
+      expect(checkEvidenceUpload({ mimeType: 'image/heif', bytes: 1 }, [])).toBe('unsupported_type');
+      expect(ok('a.heic', 'image/heif')).toBe('evidence_mime_mismatch');
       expect(ok('a.heif', 'image/heif')).toBe('evidence_type_not_allowed');
       expect(ok('a.heif', 'image/heic')).toBe('evidence_type_not_allowed');
-      expect(normaliseEvidenceMime('a.jpg', 'image/heif')).toBe('image/heif');
       expect(ok('a.jpg', 'image/heif')).toBe('evidence_mime_mismatch');
-      expect(ok('a.png', 'image/heif')).toBe('evidence_mime_mismatch');
+      expect(ok('a.heic', 'image/heic')).toBeNull();
+      expect(ok('a.jpg', 'image/heic')).toBe('evidence_mime_mismatch');
     });
     it('extension and mime must agree; unknown or missing extensions and bare dots are refused', () => {
       expect(ok('a.pdf', 'image/jpeg')).toBe('evidence_mime_mismatch');
