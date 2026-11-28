@@ -21,6 +21,14 @@ describe('FormsService', () => {
   it('maps self approval to 403', async () => {
     await expect(mk(fail('form_approver_must_differ_from_author', '42501')).approve('t', 'i', { expectedRevision: 1 })).rejects.toBeInstanceOf(ForbiddenException);
   });
+  it('self approval: 403 with the stable code, and the DB 071 hint passed through as message (no hint, no message)', async () => {
+    const withHint = jest.fn().mockRejectedValue(new PostgrestError(403, '42501', 'form_approver_must_differ_from_author', 'A different person must approve this template.'));
+    const e = (await mk(withHint).approve('t', 'i', { expectedRevision: 1 }).catch((x) => x)) as ForbiddenException;
+    expect(e).toBeInstanceOf(ForbiddenException);
+    expect(e.getResponse()).toEqual({ code: 'form_approver_must_differ_from_author', message: 'A different person must approve this template.' });
+    const e2 = (await mk(fail('form_approver_must_differ_from_author', '42501')).approve('t', 'i', { expectedRevision: 1 }).catch((x) => x)) as ForbiddenException;
+    expect(e2.getResponse()).toEqual({ code: 'form_approver_must_differ_from_author' });
+  });
   it('maps validation failure to 422', async () => {
     await expect(mk(fail('form_validation_failed', '22023')).submit('t', 'i', { expectedRevision: 1, changeNote: 'n' })).rejects.toBeInstanceOf(UnprocessableEntityException);
   });

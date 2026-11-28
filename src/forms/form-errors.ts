@@ -15,7 +15,11 @@ export function mapFormError(error: unknown): Error {
   if (['form_status_transition_not_allowed', 'form_content_change_requires_draft', 'form_insert_must_be_draft', 'form_not_in_approval'].includes(m)) {
     return new ConflictException(body(m));
   }
-  if (m === 'form_approver_must_differ_from_author' || m === 'form_publish_requires_approval' || m === 'form_not_permitted') {
+  if (m === 'form_approver_must_differ_from_author') {
+    // DB 071 adds a HINT sentence: pass it through as a clear message (code stays stable for the UI).
+    return new ForbiddenException(error.hint ? body(m, { message: error.hint }) : body(m));
+  }
+  if (m === 'form_publish_requires_approval' || m === 'form_not_permitted') {
     return new ForbiddenException(body(m));
   }
   if (m === 'form_validation_failed') return new UnprocessableEntityException(body(m));
