@@ -15,7 +15,7 @@ All routes: `Authorization: Bearer <user JWT>`. The backend forwards the JWT; Po
 | POST /v1/forms/:id/submit | form_submit_for_approval | 204 |
 | POST /v1/forms/:id/return | form_return_to_draft (expectedRevision, reason) | 204 |
 | POST /v1/forms/:id/approve | form_approve_publish | 200 {version} |
-| POST /v1/forms/:id/status | form_set_status (expectedRevision, status, reason: mandatory for retired/archived, else 422 form_reason_required) | 204 |
+| POST /v1/forms/:id/status | form_set_status (expectedRevision, status, reason: mandatory for retired, else 422 form_reason_required) | 204 |
 | POST /v1/forms/:id/clone | form_clone | 201 {id} |
 | GET /v1/forms/:id/versions | api.v_form_versions (no snapshot body) | 200 list |
 | GET /v1/forms/:id/versions/:n | form_version_get | 200 snapshot |
@@ -332,5 +332,5 @@ Routes with a query DTO (the list routes) answer 400 for an unknown parameter. R
 
 ## Requirement changes that touch the API (context only; not an approval record)
 - New yearly schedules are refused: POST /v1/schedules with frequency yearly is 400 (daily, weekly, monthly only). Existing yearly rows are still returned by the read routes; nothing is deleted. Back in when he approves the requirement.
-- Retire replaces Archive: POST /v1/forms/:id/status accepts retired and draft only; archived is 400. A reason is mandatory for retired (DB). Un-retire = status draft, if the DB allows that transition from retired (not verified, no real-DB test).
+- Retire is the only way to take a template out (archived refused at the API; not end to end until a real-DB test, un-retire included): POST /v1/forms/:id/status accepts retired and draft only; archived is 400. A reason is mandatory for retired (DB). Un-retire = status draft, if the DB allows that transition from retired (not verified, no real-DB test).
 - DB side, not done in the Backend: critical flag with no review stage routes to the company's Default Reviewer Role or blocks the send (the DB today forces a final_reviewer stage and has no default-reviewer concept); schedule cancel keeps future empty drafts as Cancelled with reason and date (069 rework); 150-question counting (instructions not counted, repeat group once).
