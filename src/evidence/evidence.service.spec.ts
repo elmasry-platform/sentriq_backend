@@ -119,7 +119,7 @@ describe('EvidenceService', () => {
       it('flag on: 4 x 25 MB pass, the 5th is 422 evidence_inspection_bytes_exceeded before evidence_create_intent', async () => {
         evidenceFlags.usageRpc = true;
         const ok = rpcWith({ count: 3, bytes: 75 * MB }); await mk(ok as unknown as jest.Mock).createIntent('tok', pdf);
-        expect(ok.mock.calls[0]).toEqual(['evidence_usage', { p_tenant_id: U, p_linked_type: 'inspection', p_linked_id: U }, 'tok']);
+        expect(ok.mock.calls[0]).toEqual(['evidence_usage', { p_tenant_id: U, p_linked_type: 'inspection', p_linked_id: U, p_supersedes: null }, 'tok']);
         expect(ok.mock.calls.map((c) => c[0])).toEqual(['evidence_usage', 'evidence_create_intent']);
         const full = rpcWith({ count: 4, bytes: 100 * MB }); const e = await mk(full as unknown as jest.Mock).createIntent('t', pdf).catch((x) => x);
         expect(e).toBeInstanceOf(UnprocessableEntityException); expect((e as HttpException).getResponse()).toEqual({ code: 'evidence_inspection_bytes_exceeded' });
@@ -131,11 +131,18 @@ describe('EvidenceService', () => {
         const e = await mk(rpc as unknown as jest.Mock).createIntent('t', dto).catch((x) => x);
         expect((e as HttpException).getResponse()).toEqual({ code: 'evidence_inspection_full' });
       });
-      it('flag on: a replacement (supersedes) skips the early check, because the numbers cannot subtract the old row; the DB trigger decides', async () => {
+      it('flag on: the supersedes id is passed as the 4th argument so the DB can leave that row out', async () => {
         evidenceFlags.usageRpc = true;
-        const rpc = rpcWith({ inspectionId: V, count: 20, bytes: 100 * MB, maxFiles: 20, maxBytes: 100 * MB });
+        const rpc = rpcWith({ inspectionId: V, count: 1, bytes: 1, maxFiles: 20, maxBytes: 100 * MB });
         await mk(rpc as unknown as jest.Mock).createIntent('t', { ...dto, supersedes: V });
-        expect(rpc.mock.calls.map((c) => c[0])).toEqual(['evidence_create_intent']);
+        expect(rpc.mock.calls[0]).toEqual(['evidence_usage', { p_tenant_id: U, p_linked_type: 'inspection', p_linked_id: U, p_supersedes: V }, 't']);
+        expect(rpc.mock.calls.map((c) => c[0])).toEqual(['evidence_usage', 'evidence_create_intent']);
+      });
+      it('flag on: the exact DB answer for a target with no inspection (action, follow-up) is accepted: nulls mean no limit, the intent goes on to the DB', async () => {
+        evidenceFlags.usageRpc = true;
+        const rpc = rpcWith({ inspectionId: null, count: 0, bytes: 0, maxFiles: null, maxBytes: null });
+        await mk(rpc as unknown as jest.Mock).createIntent('t', { ...dto, linkedType: 'action' as const });
+        expect(rpc.mock.calls.map((c) => c[0])).toEqual(['evidence_usage', 'evidence_create_intent']);
       });
       it('flag on: a malformed or failing usage answer fails closed (502 database_error) and never reaches evidence_create_intent', async () => {
         evidenceFlags.usageRpc = true;
