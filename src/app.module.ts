@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { throttlerOptions } from './throttle';
 import { ConfigModule } from './config/config.module';
 import { IdentityService } from './identity/identity.service';
 import { SupabaseAuthGuard } from './identity/supabase-auth.guard';
@@ -22,7 +23,7 @@ import { ReviewsService } from './reviews/reviews.service';
 import { ReviewsController } from './reviews/reviews.controller';
 
 @Module({
-  imports: [ConfigModule, ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 100 }])],
+  imports: [ConfigModule, ThrottlerModule.forRoot(throttlerOptions())],
   controllers: [HealthController, CapabilitiesController, FormsController, InspectionsController, EvidenceController, SchedulesController, ReviewsController],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
