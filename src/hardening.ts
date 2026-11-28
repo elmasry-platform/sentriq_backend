@@ -1,15 +1,20 @@
 import type { INestApplication } from '@nestjs/common';
-import type { NestExpressApplication } from '@nestjs/platform-express';
+import { json } from 'express';
 import type { Express } from 'express';
 import helmet from 'helmet';
 import { BusyFilter } from './busy.filter';
 
-/** JSON body limit. Express defaults to 100 KB, which would refuse normal sync batches. 1 MB is the DB's own text limit for p_ops (1,048,576 bytes); the sync service refuses above SYNC_MAX_BYTES (900 KB) before any DB call. */
-export const JSON_BODY_LIMIT = '1mb';
+/** Body limits. Body parsing runs BEFORE auth, so only the sync route gets the big limit; every other route keeps the Express default of 100 KB.
+ *  1 MB is the DB's own text limit for p_ops (1,048,576 bytes); the sync service refuses above SYNC_MAX_BYTES (900 KB) before any DB call.
+ *  The app must be created with `bodyParser: false` (main.ts and api/index.ts do): these parsers replace Nest's default one. */
+export const SYNC_ROUTE = '/v1/inspections/sync';
+export const SYNC_BODY_LIMIT = '1mb';
+export const DEFAULT_BODY_LIMIT = '100kb';
 
 // Response hardening shared by the long-running server and the Vercel entry.
 export function applyHardening(app: INestApplication): void {
-  (app as NestExpressApplication).useBodyParser('json', { limit: JSON_BODY_LIMIT });
+  app.use(SYNC_ROUTE, json({ limit: SYNC_BODY_LIMIT }));
+  app.use(json({ limit: DEFAULT_BODY_LIMIT }));
   const express = app.getHttpAdapter().getInstance() as Express;
   express.disable('x-powered-by');
   // One proxy hop (Vercel) sits in front: use the client address for rate limits.

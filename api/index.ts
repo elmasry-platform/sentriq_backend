@@ -17,6 +17,7 @@ function bootstrap(): Promise<unknown> {
     ready = (async () => {
       const app = await NestFactory.create(AppModule, new ExpressAdapter(server), {
         logger: ['error', 'warn', 'log'],
+        bodyParser: false,
       });
       app.useGlobalPipes(
         new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
