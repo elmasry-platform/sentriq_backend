@@ -101,3 +101,5 @@ All through POST /v1/inspections/sync, HTTP 200 every time: read results[].statu
 
 ## 7. After the run
 Write down every status you saw against this table. Anything different goes to the parent with the route, status, code and (for 502) the DB name from the DB log, never the token. Close the local Backend. Nothing from this run is a deploy or a production claim.
+
+| (OPEN, possible DB 072) sync `submit` with payload.reply, and sync ops on a RETURNED inspection | do not rely on either; record the result and report | information, not a failure |
