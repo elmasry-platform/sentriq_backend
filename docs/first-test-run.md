@@ -4,8 +4,12 @@ Written from the Backend code and DE's files. NOTHING here has been run. It is a
 
 Reading an answer: a 502 `database_error` means the Backend called a DB function or view that is missing, has another signature, or raised a name nobody mapped. It is never a "pass". A 500 is a Backend bug. Any body that contains raw DB text, a stack, a token or hidden answers is a failure.
 
-## 0. Before the first call (read-only)
-1. Check the objects exist: functions inspection_sync, inspection_review_decide, inspection_resubmit, inspection_reassign, schedule_create/cancel/reassign/upgrade, evidence_create_intent/confirm/discard/get_download; views v_forms, v_inspections, v_review_queue, v_inspection_reviews, v_inspection_history, v_findings, v_schedules, v_occurrences. Read-only SQL on TEST. A missing one: stop, that route will be 502.
+## 0. Before the first call
+**Target check (before ANY real run).** Print only the HOST of the SUPABASE_URL the local Backend was started with, for example `node -e "console.log(new URL(process.env.SUPABASE_URL).host)"`, never the anon key or any token. Compare it by eye with `ekwimtbmfouiobjwpuev.supabase.co`. Anything else: stop. The live-check script's CONFIRM_TARGET is a second guard, not a replacement for this.
+
+**Approvals.** Sections 3, 5 and 6 CREATE rows on TEST (inspections, sync operations, schedules and occurrences, evidence rows and files). Each needs Mohamed's own approval for TEST data, relayed by the parent, limited to QA Co 1 (991c4017-5906-416c-9081-04d93923ca46) and QA Co 2 (8be466fa-897f-4c3a-a77b-b312926d5b8b) and their fixture users. Sections 1, 2 and the live-check script only read. The read-only SQL in step 1 below runs only through an already approved route; no service-role key appears in any message, file or command.
+
+1. (read-only SQL) Check the objects exist: functions inspection_sync, inspection_review_decide, inspection_resubmit, inspection_reassign, schedule_create/cancel/reassign/upgrade, evidence_create_intent/confirm/discard/get_download; views v_forms, v_inspections, v_review_queue, v_inspection_reviews, v_inspection_history, v_findings, v_schedules, v_occurrences. Read-only SQL on TEST. A missing one: stop, that route will be 502.
 2. Re-check the RPC signatures against test/fixtures-rpc-signatures-pending.json (schedule_* and inspection_reopen marked pending; evidence unverified). Update the fixture from the live catalog first; a mismatch is a Backend change, not a TEST problem.
 3. `DRY_RUN=1 node scripts/post-apply-live-check.mjs` lists the 47 read-only checks. Then run it for real (CONFIRM_TARGET=ekwimtbmfouiobjwpuev, BASE_URL=local Backend, TOKEN of one user, TENANT_ID, optional SITE_ID, FORM_ID, INSPECTION_ID). It sends no sync op and creates nothing.
 
@@ -58,7 +62,7 @@ All through POST /v1/inspections/sync, HTTP 200 every time: read results[].statu
 | reassign by a manager | 200 {inspectionId, inspectorMembershipId, revision} | 404 for a manager: view or role problem |
 | reassign by the employee | 404 inspection_not_found (not 403) | 200 = employee can reassign, stop |
 | reassign own inspection | 403 cannot_reassign_own_inspection | |
-| reassign an approved inspection | 409 inspection_approved_immutable | |
+| reassign an approved inspection (send the CURRENT expectedRevision, read it from GET /:id first) | 409 inspection_approved_immutable | 409 inspection_revision_conflict instead = the revision was stale, the check did not test immutability |
 | POST /:id/reopen | 501 reopen_not_available (no DB call) | any other = code changed |
 
 ## 5. Schedules (manager token; QA fixtures)
@@ -79,7 +83,9 @@ All through POST /v1/inspections/sync, HTTP 200 every time: read results[].statu
 | POST /v1/evidence/intents (jpeg, 1000 bytes, sha256) | 200 with an upload target | 502: signature or name unmapped, stop and send DE the name |
 | same clientEvidenceId, different file | 409 payload_mismatch (or evidence_request_id_reused) | |
 | intent for a missing inspection | 404 evidence_target_missing | |
-| intent over the size limits | 413 evidence_photo_too_large / evidence_file_too_large; backend pre-check 422 file_too_large | |
+| intent over the single-file limit (10 MB photo, 25 MB file) | 422 `file_too_large` from the Backend's own pre-check, before any DB call | pre-check bypassed |
+| intent the DB itself refuses as one file too large | 413 evidence_photo_too_large / evidence_file_too_large (from the DB, after the pre-check passed) | only reachable if the DB limit is lower than the pre-check |
+| intent that would exceed the per-inspection count or total (100 MB) | 422 evidence_inspection_full / evidence_inspection_bytes_exceeded (DB aggregate checks; 422, not 413) | 413 here = the mapping changed |
 | confirm before the file is uploaded | 409 evidence_object_missing | |
 | confirm with a wrong sha256 | 422 evidence_hash_mismatch | |
 | download while scan is pending | 409 evidence_scan_required | 200 before a clean scan = scan gate broken, stop |

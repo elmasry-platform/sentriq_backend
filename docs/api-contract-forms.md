@@ -282,6 +282,11 @@ The body is `{code}` (and `message` only where noted). Show the UI text for the 
 - Employees without findings read or manage see findings as [] and cannot read their own back. Keep findings from the sync result.
 - A manager cannot start an inspection for someone else through sync. Work reaches an inspector by schedule or reassign. Whether that changes is Mohamed's decision.
 
+## Limits: request body size and the Vercel limit
+- Vercel Functions accept request bodies up to 4.5 MB by default (413 FUNCTION_PAYLOAD_TOO_LARGE above that); 20 MiB is an opt-in Public Beta. Sources: https://vercel.com/docs/functions/limitations and https://vercel.com/docs/errors/function_payload_too_large (changelog: https://vercel.com/changelog/vercel-functions-now-support-request-bodies-up-to-20mib). Checked from public docs on 2026-11-28.
+- Our limits are all lower: Express body parser 1 MB on POST /v1/inspections/sync and 100 KB on every other route; the sync service refuses above 900,000 bytes (413 payload_too_large) before any DB call; the DB's own text limit for p_ops is 1,048,576 bytes. So the platform limit is never the first one hit and nothing needs changing.
+- No Backend route takes a file body: evidence goes by signed URL, and sync photoRefs are labels, not bytes. A route that took file bytes would hit 4.5 MB first.
+
 ## Rate limits and the token cache (local, mocked tests only)
 - Limits: 300 requests per minute per IP and 100 per minute per session (hash of the bearer token). Both must pass. Requests with no token count against the IP only. HTTP 429 when exceeded. Counters live in the memory of ONE server instance (on Vercel each warm function instance counts alone), so this limits bursts and is not a global quota. A real global limit needs shared storage (Mohamed/infra decision).
 - Auth cache: AUTH_CACHE_TTL_SECONDS (0 to 60, default 0 = OFF). When set, a token that Supabase Auth has verified is remembered in memory for that many seconds (never longer than the token's own exp, never a failure, hash key, max 1000 entries). Cost: a signed-out or revoked session still passes for up to that long. Turning it on is Mohamed's decision; no env change is made by the code.
