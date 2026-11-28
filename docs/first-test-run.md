@@ -102,4 +102,7 @@ All through POST /v1/inspections/sync, HTTP 200 every time: read results[].statu
 ## 7. After the run
 Write down every status you saw against this table. Anything different goes to the parent with the route, status, code and (for 502) the DB name from the DB log, never the token. Close the local Backend. Nothing from this run is a deploy or a production claim.
 
-| (OPEN, possible DB 072) sync `submit` with payload.reply, and sync ops on a RETURNED inspection | do not rely on either; record the result and report | information, not a failure |
+| (needs DB 072 on TEST, Reviewer-YES draft, NOT approved) sync `answers`/`submit` on a RETURNED inspection | applied (067 alone: refused inspection_returned; that result means 072 is missing) | |
+| (072) sync `submit` with payload.reply of 10 or more characters on a returned inspection with no changed answer | applied; the reply is stored with the resubmitted review row | rejected reply_required_when_unchanged = reply not read, stop and report |
+| (072) same with a reply shorter than 10 characters (or none) | rejected, validation_failed with reply_required_when_unchanged in errors (HTTP 200 per-op result) | applied = rule broken, stop |
+| sync `submit` with reply not text, or over 2000 characters | 400 reply_invalid before any DB call (Backend rule) | |

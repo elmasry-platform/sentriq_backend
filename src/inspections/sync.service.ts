@@ -30,6 +30,8 @@ const OP_KEYS: Record<string, readonly string[]> = {
   submit: ['expectedRevision', 'confirmHiddenQuestionIds', 'reply'],
   attach_evidence: [], // the DB refuses this op (op_not_supported); only the envelope is sent
 };
+/** Same cap as the resubmit route (ResubmitDto.reply). The DB minimum (10 characters, only when nothing changed) is the DB's rule and is not checked here. */
+export const MAX_REPLY_LENGTH = 2000;
 const ANSWER_KEYS = ['questionId', 'value'] as const;
 const FINDING_KEYS = ['id', 'title', 'questionId', 'description', 'priority', 'photoRefs'] as const;
 
@@ -49,6 +51,9 @@ export function toDbOp(batchTenantId: string, o: SyncOpDto): Record<string, unkn
   const top = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
   const flat: Record<string, unknown> = { ...(payload ?? {}), ...top };
   const kind = op ?? type ?? '';
+  if (kind === 'submit' && flat.reply !== undefined && (typeof flat.reply !== 'string' || flat.reply.length > MAX_REPLY_LENGTH)) {
+    throw new BadRequestException({ code: 'reply_invalid', clientOpId: o.clientOpId });
+  }
   const out: Record<string, unknown> = {};
   for (const k of OP_KEYS[kind] ?? []) {
     let v = flat[k];

@@ -228,6 +228,7 @@ The body is `{code}` (and `message` only where noted). Show the UI text for the 
 | flag_unknown_question | 422 | same | A flagged question is not in this inspection. | أحد الأسئلة المحددة غير موجود في هذا التفتيش. |
 | flags_only_on_return | 422 | same | Questions can only be flagged when returning an inspection. | لا يمكن تحديد أسئلة إلا عند إعادة التفتيش. |
 | reason_too_short | 422 | same | The reason is too short. Add more detail. | السبب قصير جدًا. أضف المزيد من التفاصيل. |
+| reply_invalid (Backend, sync submit: reply is not text or is over 2000 characters; the whole batch is refused, body has clientOpId) | 400 | same | The reply must be text of at most 2000 characters. | يجب أن يكون الرد نصًا لا يزيد عن 2000 حرف. |
 | reply_required_when_unchanged | 422 | same | Nothing changed. Write a reply explaining why before resubmitting. | لم يتغير شيء. اكتب ردًا يوضح السبب قبل إعادة الإرسال. |
 | reopen_not_available | 501 | same | Reopening is not available yet. | إعادة الفتح غير متاحة بعد. |
 
