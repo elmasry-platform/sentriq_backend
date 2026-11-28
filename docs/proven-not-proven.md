@@ -28,7 +28,7 @@ Head df34d0b (code as of b2900bb). Plain version: the Backend behaves as designe
 
 ## Open
 - The sync key list per op type is a second copy of the DB contract (start: siteId, templateId, title; answers: expectedRevision, answers items {questionId, value}; findings: expectedRevision, findings items, removeFindingIds, confirmHiddenQuestionIds; submit: expectedRevision, confirmHiddenQuestionIds, reply; attach_evidence: envelope only). Re-grep it whenever DE changes 061, 062, 064, 067, 072 or 073. If it is wrong the Backend silently drops a key the DB reads; the first TEST sync rows show it.
-- Sync on returned inspections and `reply` on submit need DB 072 (Reviewer-YES draft, not on TEST). Returned inspections are resubmitted through POST /v1/inspections/:id/resubmit.
+- Sync on returned inspections and `reply` on submit need DB 072 (draft, not on TEST). Returned inspections are resubmitted through POST /v1/inspections/:id/resubmit.
 
 ## What would change the picture
 The first TEST run (docs/first-test-run.md): each row turns an assumption above into an observed answer, or shows which one was wrong.
