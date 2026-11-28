@@ -128,8 +128,8 @@ describe('full pipeline (real AppModule, mocked network)', () => {
       expect(r.status).toBe(400); expect(r.body).toMatchObject({ code: 'duplicate_client_op_id', clientOpId: V }); expect(restCalls()).toHaveLength(0);
     });
     it('sync: spelling of the clientOpId: upper-case id over real HTTP gets the DB answer (lower-case) back as applied with the client spelling; braces and no-hyphen spellings are 400', async () => {
-      const up = V.toUpperCase();
-      rest = () => ({ status: 200, body: { results: [{ clientOpId: V.toLowerCase(), status: 'applied', revision: 1 }] } });
+      const low = 'abcdefab-abcd-4abc-8abc-abcdefabcdef'; const up = low.toUpperCase();
+      rest = () => ({ status: 200, body: { results: [{ clientOpId: low, status: 'applied', revision: 1 }] } });
       const ok = await post('/v1/inspections/sync', { tenantId: T, ops: [{ clientOpId: up, op: 'start', inspectionId: S, payload: {} }] });
       expect(ok.status).toBe(200); expect(ok.body.results[0]).toMatchObject({ clientOpId: up, status: 'applied' });
       for (const bad of [`{${V}}`, V.replace(/-/g, '')]) {
