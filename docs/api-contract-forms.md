@@ -350,5 +350,5 @@ Routes with a query DTO (the list routes) answer 400 for an unknown parameter. R
 
 ## Un-retire (DB 077, DRAFT by DE, not on TEST; Backend mocked only)
 - POST /v1/forms/:id/status accepts `retired` and `published`. `published` un-retires a retired template to Published on the SAME version row (no new version, nothing re-approved). The DB refuses it from any other state (409 form_status_transition_not_allowed), without the retire permission (403 form_unretire_not_permitted, hse.forms.retire), or when the template differs from its latest approved version (409 form_unretire_version_mismatch). A reason is not required to un-retire. `draft` and `archived` are 400 at the API.
-- Un-retire existing assignments: unaffected by this route (retire stops new assignments only; per the owner's rule, not tested on a real DB).
+- Un-retire existing assignments: unaffected by this route (retire stops new assignments only; per 077 test U14 (DE, local)).
 - History: the DB writes audit action hse.form_templates.status.published with summary.event = "unretired" (a plain publish has no event key). The History screen reads that key to show "Un-retired". The Backend has no route that returns template audit rows today: UI/DE-only until DE names the read.
