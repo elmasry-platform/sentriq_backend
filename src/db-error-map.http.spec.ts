@@ -46,6 +46,7 @@ const CASES: Array<[Route, string, string, number, number, string]> = [
   [REASSIGN, 'cannot_reassign_own_inspection', '42501', 403, 403, 'cannot_reassign_own_inspection'],
   [REASSIGN, 'inspector_unchanged', '23514', 409, 409, 'inspector_unchanged'],
   [REASSIGN, 'inspector_no_site_access', '22023', 400, 422, 'inspector_no_site_access'],
+  [RESUBMIT, 'no_independent_reviewer', '22023', 400, 409, 'no_independent_reviewer'],
   [RESUBMIT, 'reply_required_when_unchanged', '22023', 400, 422, 'reply_required_when_unchanged'],
   [APPROVE, 'form_approver_must_differ_from_author', '42501', 403, 403, 'form_approver_must_differ_from_author'],
   [APPROVE, 'form_revision_conflict', 'P0409', 409, 409, 'form_revision_conflict'],

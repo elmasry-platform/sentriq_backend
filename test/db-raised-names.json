@@ -67,6 +67,7 @@
   "payload_too_large",
   "question_type_not_supported",
   "reason_too_short",
+  "no_independent_reviewer",
   "reply_required_when_unchanged",
   "reviewer_not_in_tenant",
   "reviewer_same_as_inspector",

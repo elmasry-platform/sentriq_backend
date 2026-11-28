@@ -25,6 +25,8 @@ export class ReviewsService {
       if (['inspector_not_in_tenant', 'inspector_no_site_access'].includes(m)) return new UnprocessableEntityException({ code: m });
       if (['flag_unknown_question', 'flags_only_on_return', 'reason_too_short'].includes(m)) return new UnprocessableEntityException({ code: m });
       // inspection_resubmit / inspection_reopen: names not in the DB contract yet (reopen has no DB function), kept as spec only.
+      // DB 075 draft (DE stack25): send refused when no independent final_reviewer exists (SY001, the api layer gives 22023 with this name).
+      if (m === 'no_independent_reviewer') return new ConflictException({ code: m });
       if (m === 'reply_required_when_unchanged') return new UnprocessableEntityException({ code: m });
       if (e.code === '42501' || e.status === 401 || e.status === 403) return new ForbiddenException({ code: 'forbidden' });
     }
