@@ -5,7 +5,7 @@ export const EVIDENCE_POLICY = {
   maxPerSubmissionBytes: 100 * 1024 * 1024,
   maxFilesPerSubmission: undefined as number | undefined, // UNDECIDED
   signedLinkTtlSeconds: 10 * 60,
-  imageTypes: ['image/jpeg', 'image/png', 'image/webp'],
+  imageTypes: ['image/jpeg', 'image/png', 'image/heic'],
   fileTypes: ['application/pdf'],
   allowVideo: false,
   downloadRequiresScanStatus: 'clean',

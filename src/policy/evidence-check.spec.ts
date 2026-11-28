@@ -22,4 +22,8 @@ describe('evidence policy', () => {
     expect(canDownload('clean')).toBe(true);
     for (const s of ['pending', 'quarantined', 'failed', '']) expect(canDownload(s)).toBe(false);
   });
+  it('matches the DB 068 allowlist: photos jpeg, png, heic; files pdf only; webp and office types are refused', () => {
+    for (const t of ['image/jpeg', 'image/png', 'image/heic', 'application/pdf']) expect(checkEvidenceUpload({ mimeType: t, bytes: 1 }, [])).toBeNull();
+    for (const t of ['image/webp', 'image/svg+xml', 'text/csv', 'text/plain', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']) expect(checkEvidenceUpload({ mimeType: t, bytes: 1 }, [])).toBe('unsupported_type');
+  });
 });
