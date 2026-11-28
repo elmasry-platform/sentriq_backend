@@ -26,9 +26,10 @@ export class ReturnFormDto {
 }
 export class StatusFormDto {
   @AsciiInt() @IsInt() @Min(1) expectedRevision!: number;
-  /** Retire replaces Archive: `archived` is no longer accepted from the API. The DB function still knows it; existing archived templates are untouched. */
-  @IsIn(['retired', 'draft']) status!: 'retired' | 'draft';
-  /** Mandatory (DB 059 fixup 2) when retiring or archiving. */
+  /** `retired` retires a published template. `published` un-retires a retired one back to Published on the SAME version row (DB 077 draft, not on TEST; the DB refuses it from any other state).
+   *  `archived` is not accepted from the API (existing archived templates are untouched). `draft` is no longer accepted: it was the old un-retire target, and 077 removes retired to draft. */
+  @IsIn(['retired', 'published']) status!: 'retired' | 'published';
+  /** Mandatory (DB 059 fixup 2) when retiring; not needed to un-retire (077: the reason rule is for retired/archived). */
   @IsOptional() @IsString() @MaxLength(2000) reason?: string;
 }
 export class CloneFormDto {

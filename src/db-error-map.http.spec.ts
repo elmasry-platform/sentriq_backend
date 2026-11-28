@@ -89,6 +89,8 @@ const CASES: Array<[Route, string, string, number, number, string]> = [
   [REVIEW, 'invalid inspection workflow transition', '23514', 400, 502, ''],
   [SYNC, 'too_many_ops', '22023', 400, 502, ''],
   [APPROVE, 'form_status_unchanged', '23514', 400, 409, 'form_status_unchanged'],
+  [APPROVE, 'form_unretire_not_permitted', '42501', 403, 403, 'form_unretire_not_permitted'],
+  [APPROVE, 'form_unretire_version_mismatch', '23514', 400, 409, 'form_unretire_version_mismatch'],
   [APPROVE, 'form_locked_try_again', '55P03', 400, 503, 'busy_retry'],
   [REVIEW, 'inspection_not_permitted', '42501', 403, 403, 'forbidden'],
   [REVIEW, 'invalid_decision', '22023', 400, 502, ''],

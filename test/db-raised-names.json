@@ -46,6 +46,8 @@
   "form_publish_requires_approval",
   "form_reason_required",
   "form_retire_not_permitted",
+  "form_unretire_not_permitted",
+  "form_unretire_version_mismatch",
   "form_return_reason_required",
   "form_revision_conflict",
   "form_status_transition_not_allowed",

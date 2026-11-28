@@ -12,14 +12,14 @@ export function mapFormError(error: unknown): Error {
   const body = (code: string, extra: Record<string, unknown> = {}) => ({ code, ...extra });
   if (m === 'form_revision_conflict') return new ConflictException(body('form_revision_conflict'));
   if (m === 'form_locked_in_approval') return new HttpException(body('form_locked_in_approval'), 423);
-  if (['form_status_transition_not_allowed', 'form_status_unchanged', 'form_content_change_requires_draft', 'form_insert_must_be_draft', 'form_not_in_approval'].includes(m)) {
+  if (['form_status_transition_not_allowed', 'form_status_unchanged', 'form_content_change_requires_draft', 'form_insert_must_be_draft', 'form_not_in_approval', 'form_unretire_version_mismatch'].includes(m)) {
     return new ConflictException(body(m));
   }
   if (m === 'form_approver_must_differ_from_author') {
     // DB 071 adds a HINT sentence: pass it through as a clear message (code stays stable for the UI).
     return new ForbiddenException(error.hint ? body(m, { message: error.hint }) : body(m));
   }
-  if (['form_publish_requires_approval', 'form_not_permitted', 'form_approve_not_permitted', 'form_retire_not_permitted'].includes(m)) {
+  if (['form_publish_requires_approval', 'form_not_permitted', 'form_approve_not_permitted', 'form_retire_not_permitted', 'form_unretire_not_permitted'].includes(m)) {
     return new ForbiddenException(body(m));
   }
   if (m === 'form_validation_failed') return new UnprocessableEntityException(body(m));

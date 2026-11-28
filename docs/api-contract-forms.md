@@ -236,6 +236,8 @@ The body is `{code}` (and `message` only where noted). Show the UI text for the 
 | form_not_in_approval | 409 | same | This form is not waiting for approval. | هذا النموذج ليس بانتظار الموافقة. |
 | form_approver_must_differ_from_author | 403 | same, message = DB hint | You wrote this form, so someone else must approve it. (Show the server message if present.) | أنت كاتب هذا النموذج، لذلك يجب أن يوافق عليه شخص آخر. (اعرض رسالة الخادم إن وُجدت.) |
 | form_publish_requires_approval | 403 | same | Publishing needs an approval first. | النشر يتطلب موافقة أولًا. |
+| form_unretire_not_permitted | 403 | same | You are not allowed to un-retire forms. | غير مسموح لك بإعادة تفعيل النماذج. |
+| form_unretire_version_mismatch | 409 | same | This form changed after it was published, so it cannot be un-retired as it is. | تغيّر هذا النموذج بعد نشره، لذلك لا يمكن إعادة تفعيله كما هو. |
 | form_not_permitted / form_approve_not_permitted / form_retire_not_permitted | 403 | same | You are not allowed to do this with forms. | غير مسموح لك بهذا الإجراء على النماذج. |
 | form_validation_failed | 422 | same | The form has errors. Fix the marked questions. | يحتوي النموذج على أخطاء. صحّح الأسئلة المحددة. |
 | question_type_not_supported | 422 | same | One question type is not supported. | أحد أنواع الأسئلة غير مدعوم. |
@@ -345,3 +347,8 @@ Routes with a query DTO (the list routes) answer 400 for an unknown parameter. R
 - Tests: src/ascii-digits.http.spec.ts (mocked network; proves what is sent to the DB, not what the DB stores).
 - Exact behaviour (probed): whole numbers: "20", "٢٠", "۲۰" and " 5 " (spaces trimmed) are accepted; "٠٥" is 5; refused with 400: "1e3", "" (empty), "+5", "0x10", "1.5", "١.٥", the Arabic decimal separator "٣٫٥", more than 15 digits, any letters after digits ("١٢٣abc"), negative values where the field has a minimum. Dates: only YYYY-MM-DD with ASCII or Arabic-Indic/Persian digits and an ASCII hyphen; "2027/01/15", "٢٠٢٧/٠١/١٥" (slash) and a Unicode minus "−" are 400; impossible dates (2027-02-31) are 400. JSON numbers are unchanged.
 - Behaviour change: an empty string for a number field (for example `?limit=`) used to become 0 and pass; it is now 400. Same for "1e3" (was 1000). Clients must omit the field instead of sending it empty.
+
+## Un-retire (DB 077, DRAFT by DE, not on TEST; Backend mocked only)
+- POST /v1/forms/:id/status accepts `retired` and `published`. `published` un-retires a retired template to Published on the SAME version row (no new version, nothing re-approved). The DB refuses it from any other state (409 form_status_transition_not_allowed), without the retire permission (403 form_unretire_not_permitted, hse.forms.retire), or when the template differs from its latest approved version (409 form_unretire_version_mismatch). A reason is not required to un-retire. `draft` and `archived` are 400 at the API.
+- Un-retire existing assignments: unaffected by this route (retire stops new assignments only; per the owner's rule, not tested on a real DB).
+- History: the DB writes audit action hse.form_templates.status.published with summary.event = "unretired" (a plain publish has no event key). The History screen reads that key to show "Un-retired". The Backend has no route that returns template audit rows today: UI/DE-only until DE names the read.

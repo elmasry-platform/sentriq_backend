@@ -31,7 +31,7 @@ export interface SaveFormRequest extends FormBody { expectedRevision: number }  
 export interface SubmitFormRequest { expectedRevision: number; changeNote: string } // POST /v1/forms/:id/submit -> 204
 export interface ApproveFormRequest { expectedRevision: number }                    // POST /v1/forms/:id/approve -> { version }
 export interface ReturnFormRequest { expectedRevision: number; reason: string }     // POST /v1/forms/:id/return -> 204
-export interface FormStatusRequest { expectedRevision: number; status: 'retired' | 'draft' /* 'archived' is refused (400) by the API; the DB function still knows it. Un-retire (draft) is untested on a real DB */; reason?: string /* required to retire (DB rule) */ } // POST /v1/forms/:id/status -> 204
+export interface FormStatusRequest { expectedRevision: number; status: 'retired' | 'published' /* published = un-retire (DB 077 draft: same version row; History event summary.event = "unretired"); 'archived' and 'draft' are refused (400) by the API. Untested on a real DB */; reason?: string /* required to retire (DB rule) */ } // POST /v1/forms/:id/status -> 204
 export interface CloneFormRequest { title?: Record<string, string> }               // POST /v1/forms/:id/clone -> { id }
 export interface ValidateFormRequest { tenantId: Uuid; title: Record<string, string>; languages?: string[]; definition: Record<string, unknown> } // POST /v1/forms/validate
 

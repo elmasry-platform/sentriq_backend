@@ -192,11 +192,15 @@ describe('full pipeline (real AppModule, mocked network)', () => {
         expect((await post('/v1/schedules', { ...b, frequency: f })).status).not.toBe(400);
       }
     });
-    it('POST /v1/forms/:id/status with archived is 400 and no DB call; retired and draft are accepted', async () => {
-      const bad = await post(`/v1/forms/${T}/status`, { expectedRevision: 1, status: 'archived', reason: 'obsolete form' });
-      expect(bad.status).toBe(400); expect(restCalls()).toHaveLength(0);
+    it('POST /v1/forms/:id/status: archived and draft are 400 with no DB call; retired and published (un-retire, DB 077 draft) are accepted and sent to form_set_status', async () => {
+      for (const st of ['archived', 'draft']) { const bad = await post(`/v1/forms/${T}/status`, { expectedRevision: 1, status: st, reason: 'obsolete form' }); expect(bad.status).toBe(400); }
+      expect(restCalls()).toHaveLength(0);
       rest = () => ({ status: 204, body: null });
-      expect((await post(`/v1/forms/${T}/status`, { expectedRevision: 1, status: 'retired', reason: 'obsolete form' })).status).not.toBe(400);
+      expect((await post(`/v1/forms/${T}/status`, { expectedRevision: 1, status: 'retired', reason: 'obsolete form' })).status).toBe(204);
+      const un = await post(`/v1/forms/${T}/status`, { expectedRevision: 2, status: 'published' });
+      expect(un.status).toBe(204);
+      expect(JSON.parse(String(restCalls().at(-1)!.init!.body))).toEqual({ p_id: T, p_expected_revision: 2, p_status: 'published', p_reason: null });
+      expect(restCalls().at(-1)!.url).toContain('/rpc/form_set_status');
     });
   });
   describe('strict validation: unknown query params, unknown body fields, bad ids are 400 and never reach the DB', () => {
