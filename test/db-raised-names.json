@@ -72,6 +72,8 @@
   "schedule_due_days_invalid",
   "schedule_end_before_start",
   "schedule_frequency_invalid",
+  "schedule_frequency_not_allowed",
+  "inspection_cancelled",
   "schedule_interval_invalid",
   "schedule_not_found",
   "schedule_revision_conflict",

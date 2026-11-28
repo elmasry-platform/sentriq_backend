@@ -16,6 +16,8 @@ export const EVIDENCE_ERROR_STATUS: Record<string, number> = {
   evidence_inspection_full: 422, evidence_inspection_bytes_exceeded: 422,
   evidence_file_too_large: 413, evidence_photo_too_large: 413,
   evidence_scan_required: 409, evidence_scan_state_invalid: 409, evidence_pending_expired: 409, evidence_object_missing: 409, evidence_supersede_invalid: 409, evidence_request_id_reused: 409, evidence_not_available: 409,
+  // DB 074 (stack22, draft): a cancelled schedule draft cannot get evidence. Final for that inspection: 409, the client must not retry it.
+  inspection_cancelled: 409,
 };
 
 @Injectable()

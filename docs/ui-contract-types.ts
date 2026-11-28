@@ -127,7 +127,7 @@ export interface ScheduleCreateRequest {
 export interface ScheduleCreateResponse { scheduleId: Uuid; revision: number; version: number; generated: number /* occurrences now existing */ }
 /** POST /v1/schedules/:id/cancel (200). Removes untouched FUTURE drafts only; touched drafts stay. */
 export interface ScheduleCancelRequest { expectedRevision: number; reason: string /* min 5 non-space chars */ }
-export interface ScheduleCancelResponse { scheduleId: Uuid; revision: number; removedDrafts: number }
+export interface ScheduleCancelResponse { scheduleId: Uuid; revision: number; cancelledDrafts: number /* DB 074 draft; the old removedDrafts key is gone (stack22) */ }
 /** POST /v1/schedules/:id/reassign (200). Moves untouched future drafts to the new inspector. A manager who is the current inspector cannot reassign their own schedule. */
 export interface ScheduleReassignRequest { expectedRevision: number; membershipId: Uuid }
 export interface ScheduleReassignResponse { scheduleId: Uuid; revision: number; reassignedDrafts: number }

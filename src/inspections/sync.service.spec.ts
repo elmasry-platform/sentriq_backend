@@ -57,7 +57,7 @@ describe('InspectionSyncService', () => {
     const ops = [{ clientOpId: A, op: 'start', inspectionId: B, payload: {} }, { clientOpId: C, op: 'start', inspectionId: B, payload: {} }];
     const run = async (rows: unknown[]) => new InspectionSyncService({ rpc: jest.fn().mockResolvedValue({ results: rows }) } as unknown as PostgrestService).sync('tok', { tenantId: T, ops } as never);
     const same = await run([{ clientOpId: A, status: 'applied' }, { status: 'rejected', reason: 'validation_failed', errors: [{ code: 'op_malformed' }] }]);
-    expect(same.results).toEqual([{ clientOpId: A, status: 'applied' }, { clientOpId: C, status: 'rejected', reason: 'validation_failed', errors: [{ code: 'op_malformed' }] }]);
+    expect(same.results).toEqual([{ clientOpId: A, status: 'applied' }, { clientOpId: C, status: 'rejected', reason: 'validation_failed', errors: [{ code: 'op_malformed' }], blocking: true }]);
     const fewer = await run([{ status: 'applied' }]);
     expect(fewer.results).toEqual([{ clientOpId: A, status: 'rejected', reason: 'server_no_result' }, { clientOpId: C, status: 'rejected', reason: 'server_no_result' }]);
   });
@@ -132,6 +132,25 @@ describe('InspectionSyncService', () => {
     const o = toDbOp(T, { clientOpId: A, op: 'findings', inspectionId: B, expectedRevision: 4, findings: [{ id: F, title: 't', priority: 'high' }], removeFindingIds: [], confirmHiddenQuestionIds: ['q2'] } as never);
     expect(o).toEqual({ clientOpId: A, op: 'findings', tenantId: T, inspectionId: B, expectedRevision: 4, findings: [{ id: F, title: 't', priority: 'high' }], removeFindingIds: [], confirmHiddenQuestionIds: ['q2'] });
   });
+  // Decision: every rejected/validation_failed op is blocking (kept, shown, never retried in a loop). DB 074 draft: an op on a cancelled draft has errors[0] {op_failed, 23514}.
+  it('every rejected validation_failed result is marked blocking: true; other results are untouched', async () => {
+    const T = '33333333-3333-4333-8333-333333333333';
+    const C = '77777777-7777-4777-8777-777777777777';
+    const cancelled = { clientOpId: A, status: 'rejected', reason: 'validation_failed', errors: [{ code: 'op_failed', detail: '23514' }], inspectionId: 'e4000000-0000-0000-0000-000000000001' };
+    const normal = { clientOpId: B, status: 'rejected', reason: 'validation_failed', errors: [{ code: 'finding_on_hidden_question', question_id: 'q2' }] };
+    const other = { clientOpId: C, status: 'rejected', reason: 'revision_conflict' };
+    const ok = { clientOpId: '88888888-8888-4888-8888-888888888888', status: 'applied', revision: 2 };
+    const out = await svc(jest.fn().mockResolvedValue({ results: [cancelled, normal, other, ok] })).sync('t', { tenantId: T, ops: [{ ...op(A), type: 'findings' }, { ...op(B), type: 'findings' }, { ...op(C), type: 'findings' }, { ...op(ok.clientOpId), type: 'answers' }] } as never);
+    expect(out.results).toEqual([{ ...cancelled, blocking: true }, { ...normal, blocking: true }, other, ok]);
+  });
+  it('a queued save for a cancelled draft: the same op sent again gets the same blocking answer each time (no flip to applied or duplicate, no dropped result)', async () => {
+    const T = '33333333-3333-4333-8333-333333333333';
+    const cancelled = { clientOpId: A, status: 'rejected', reason: 'validation_failed', errors: [{ code: 'op_failed', detail: '23514' }] };
+    const rpc = jest.fn().mockResolvedValue({ results: [cancelled] });
+    const s = svc(rpc);
+    for (let i = 0; i < 3; i++) expect((await s.sync('t', { tenantId: T, ops: [{ ...op(A), type: 'answers' }] } as never)).results).toEqual([{ ...cancelled, blocking: true }]);
+    expect(rpc).toHaveBeenCalledTimes(3);   // the Backend does not retry by itself: one DB call per client call
+  });
   // Real samples from DE's local tests (API_CONTRACT_060_067: hse_sync_findings_067.test.sql FN21 and FN24; local PG16, not TEST).
   it('real DB samples: applied findings result and rejected finding_on_hidden_question pass through; every DB reject reason is kept', async () => {
     const TEN = '33333333-3333-4333-8333-333333333333';
@@ -140,7 +159,7 @@ describe('InspectionSyncService', () => {
     const mk2 = (r: unknown[]) => svc(jest.fn().mockResolvedValue({ results: r }));
     const out = await mk2([ok, bad]).sync('t', { tenantId: TEN, ops: [{ ...op(ok.clientOpId), type: 'findings' }, { ...op(bad.clientOpId), type: 'findings' }] } as never);
     expect(out.results[0]).toEqual(ok);
-    expect(out.results[1]).toEqual(bad);
+    expect(out.results[1]).toEqual({ ...bad, blocking: true });
     for (const r of ['site_access_lost', 'assignment_revoked', 'inspection_already_submitted', 'payload_mismatch', 'revision_conflict', 'inspection_returned', 'not_permitted', 'previous_op_rejected', 'op_not_supported', 'op_malformed']) {
       const o = await mk2([{ clientOpId: A, status: 'rejected', reason: r }]).sync('t', { tenantId: TEN, ops: [op(A)] } as never);
       expect(o.results[0].reason).toBe(r);

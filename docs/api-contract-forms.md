@@ -157,6 +157,7 @@ Rules behind the table: the DB stores the result of every op it ran (same client
 | rejected `inspection_already_exists` (start) | YES | the start already happened under another id: drop it, refresh | resends |
 | rejected `template_version_retired_or_missing` | YES | cannot start now: park, tell the user | resends |
 | rejected `validation_failed` from the apply path (+errors), `reply_required_when_unchanged` | YES | user must fix the data; resend as a NEW op with a NEW clientOpId | resends the same op |
+| rejected `validation_failed` (ANY: also an op on a cancelled schedule draft, DB 074 draft shape errors[0] {op_failed, "23514"}, text inspection_cancelled does not reach the result) | NO, resending the same op cannot succeed | BLOCKING. The Backend adds `blocking: true` to every rejected/validation_failed result and nothing else. Client rule: never retry it in a loop, never drop it, keep the op and the unsent answers on the device, show it in the blocked list with the text "This item was cancelled or no longer accepts changes. Ask your admin." / "تم إلغاء هذا العنصر أو لم يعد يقبل التعديلات. اسأل المسؤول." The user may fix the data and send a NEW op with a NEW clientOpId | never auto-resends |
 | rejected `validation_failed` with error `op_malformed` (unknown op type, missing ids) | NO (earlier branch, not stored) | a client bug; fix the op (the Backend normally refuses these first with 400); same advice: a new op | resends it unchanged |
 | rejected `op_not_supported` (attach_evidence) | NO | always refused, never works: drop the op. Evidence goes through the evidence routes, not sync | keeps `attach_evidence` ops in the queue |
 | rejected `payload_mismatch` | NO | the same id was sent with changed content: use a new id for the changed op, or resend exactly the stored content. Never regenerate content under an old id | rebuilds the op content but keeps its id |
@@ -287,6 +288,8 @@ The body is `{code}` (and `message` only where noted). Show the UI text for the 
 | reviewer_not_in_tenant | 422 | same | The reviewer is not a member of this company. | المراجع ليس عضوًا في هذه الشركة. |
 | reviewer_same_as_inspector | 422 | same | The reviewer and the inspector must be different people. | يجب أن يكون المراجع والمفتش شخصين مختلفين. |
 | schedule_timezone_invalid / schedule_frequency_invalid / schedule_interval_invalid / schedule_due_days_invalid / schedule_title_invalid | 422 | same | One of the schedule settings is not valid. Check the marked field. | أحد إعدادات الجدول غير صالح. تحقق من الحقل المحدد. |
+| schedule_frequency_not_allowed | 422 | same | This repeat type is not available. Choose daily, weekly or monthly. | نوع التكرار هذا غير متاح. اختر يوميًا أو أسبوعيًا أو شهريًا. |
+| inspection_cancelled | 409 | same | This inspection was cancelled with its schedule. It cannot be changed. Nothing will be retried. | تم إلغاء هذا التفتيش مع جدوله. لا يمكن تعديله ولن تتم إعادة المحاولة. |
 | schedule_start_in_past | 422 | same | The start date cannot be in the past. | لا يمكن أن يكون تاريخ البدء في الماضي. |
 | schedule_end_before_start | 422 | same | The end date must be after the start date. | يجب أن يكون تاريخ الانتهاء بعد تاريخ البدء. |
 

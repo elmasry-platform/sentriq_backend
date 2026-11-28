@@ -40,7 +40,7 @@ describe('SchedulesService (DB 069 names; mocked, nothing here touches a databas
     const rev = await status(s('schedule_revision_conflict', 'P0409').upgrade('t', U, { expectedRevision: 1 }));
     expect(rev).toBeInstanceOf(ConflictException); expect(rev.getResponse()).toEqual({ code: 'schedule_revision_conflict' });
     for (const m of ['schedule_already_cancelled', 'inspector_unchanged', 'schedule_version_unchanged']) expect(await status(s(m, '23514').upgrade('t', U, { expectedRevision: 1 }))).toBeInstanceOf(ConflictException);
-    for (const m of ['template_not_published', 'template_retired', 'reason_too_short', 'inspector_no_site_access', 'reviewer_not_in_tenant', 'reviewer_same_as_inspector', 'schedule_timezone_invalid', 'schedule_frequency_invalid', 'schedule_interval_invalid', 'schedule_due_days_invalid', 'schedule_title_invalid', 'schedule_start_in_past', 'schedule_end_before_start']) {
+    for (const m of ['template_not_published', 'template_retired', 'reason_too_short', 'inspector_no_site_access', 'reviewer_not_in_tenant', 'reviewer_same_as_inspector', 'schedule_timezone_invalid', 'schedule_frequency_invalid', 'schedule_interval_invalid', 'schedule_due_days_invalid', 'schedule_title_invalid', 'schedule_frequency_not_allowed', 'schedule_start_in_past', 'schedule_end_before_start']) {
       const e = await status(s(m).create('t', create)); expect({ m, c: e.getStatus() }).toEqual({ m, c: 422 }); expect(e.getResponse()).toEqual({ code: m });
     }
     const own = await status(s('cannot_reassign_own_schedule', '42501').reassign('t', U, { expectedRevision: 1, membershipId: V }));

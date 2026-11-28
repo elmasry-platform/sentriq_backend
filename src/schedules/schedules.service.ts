@@ -10,7 +10,7 @@ const CONFLICT = ['schedule_already_cancelled', 'inspector_unchanged', 'schedule
 const UNPROCESSABLE = [
   'template_not_published', 'template_retired', 'reason_too_short', 'inspector_no_site_access', 'reviewer_not_in_tenant', 'reviewer_same_as_inspector',
   'schedule_timezone_invalid', 'schedule_frequency_invalid', 'schedule_interval_invalid', 'schedule_due_days_invalid', 'schedule_title_invalid',
-  'schedule_start_in_past', 'schedule_end_before_start',
+  'schedule_start_in_past', 'schedule_end_before_start', 'schedule_frequency_not_allowed',
 ];
 
 @Injectable()

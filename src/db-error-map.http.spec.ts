@@ -33,6 +33,8 @@ const SYNC: Route = { name: 'sync', method: 'post', path: '/v1/inspections/sync'
 // [route, DB message, SQLSTATE, DB http status, expected HTTP status, expected body code]
 const CASES: Array<[Route, string, string, number, number, string]> = [
   [SCHED_CREATE, 'reviewer_same_as_inspector', '22023', 400, 422, 'reviewer_same_as_inspector'],
+  [SCHED_CREATE, 'schedule_frequency_not_allowed', '22023', 400, 422, 'schedule_frequency_not_allowed'],
+  [INTENT, 'inspection_cancelled', '23514', 400, 409, 'inspection_cancelled'],
   [INTENT, 'evidence_target_missing', 'P0002', 404, 404, 'evidence_target_missing'],
   [INTENT, 'insufficient_privilege', '42501', 403, 403, 'forbidden'],
   [SYNC, 'payload_too_large', '22023', 400, 413, 'payload_too_large'],
