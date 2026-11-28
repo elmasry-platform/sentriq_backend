@@ -182,10 +182,21 @@ describe('EvidenceService', () => {
       expect((e as HttpException).getStatus()).toBe(422); expect((e as HttpException).getResponse()).toEqual({ code: 'evidence_content_mismatch' });
       expect(rpc.mock.calls.map((c) => c[0])).toEqual(['evidence_get_pending', 'evidence_discard']);
     });
+    it('flag on, row already confirmed (retry): goes straight to the DB confirm, no storage read, no discard, no 409', async () => {
+      evidenceFlags.contentCheck = true; const rp = jest.fn();
+      const { rpc, e } = await run((n) => (n === 'evidence_get_pending' ? pend('a.jpg', 'confirmed') : { ok: 1 }), rp);
+      expect(e).toEqual({ ok: 1 }); expect(rp).not.toHaveBeenCalled(); expect(rpc.mock.calls.map((c) => c[0])).toEqual(['evidence_get_pending', 'evidence_confirm']);
+    });
+    it('flag on, empty object: 422 evidence_content_mismatch, discard called, confirm NOT called', async () => {
+      evidenceFlags.contentCheck = true;
+      const { rpc, e } = await run((n) => (n === 'evidence_get_pending' ? pend('a.jpg') : undefined), jest.fn().mockRejectedValue(new Error('storage_read_empty')));
+      expect((e as HttpException).getStatus()).toBe(422); expect((e as HttpException).getResponse()).toEqual({ code: 'evidence_content_mismatch' });
+      expect(rpc.mock.calls.map((c) => c[0])).toEqual(['evidence_get_pending', 'evidence_discard']);
+    });
     it('flag on, fail closed: bad pending answer 502, not pending 409, object 404 409, other storage error 502; confirm never reached', async () => {
       evidenceFlags.contentCheck = true;
-      for (const [pending, rp, status] of [[null, jest.fn(), 502], [{ fileName: 'a.jpg' }, jest.fn(), 502], [pend('a.jpg', 'confirmed'), jest.fn(), 409],
-        [pend('a.jpg'), jest.fn().mockRejectedValue(new Error('storage_read_404')), 409], [pend('a.jpg'), jest.fn().mockRejectedValue(new Error('storage_read_500')), 502], [pend('a.jpg'), jest.fn().mockRejectedValue(new Error('storage_read_empty')), 502]] as Array<[unknown, jest.Mock, number]>) {
+      for (const [pending, rp, status] of [[null, jest.fn(), 502], [{ fileName: 'a.jpg' }, jest.fn(), 502], [pend('a.jpg', 'rejected'), jest.fn(), 409],
+        [pend('a.jpg'), jest.fn().mockRejectedValue(new Error('storage_read_404')), 409], [pend('a.jpg'), jest.fn().mockRejectedValue(new Error('storage_read_500')), 502]] as Array<[unknown, jest.Mock, number]>) {
         const { rpc, e } = await run((n) => (n === 'evidence_get_pending' ? pending : { ok: 1 }), rp);
         expect({ s: (e as HttpException).getStatus, st: (e as HttpException).getStatus?.() }.st).toBe(status);
         expect(rpc.mock.calls.map((c) => c[0])).not.toContain('evidence_confirm');

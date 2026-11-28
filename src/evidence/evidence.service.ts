@@ -76,10 +76,16 @@ export class EvidenceService {
     let row: { storageKey?: unknown; fileName?: unknown; status?: unknown } | null;
     try { row = await this.pg.rpc('evidence_get_pending', { p_tenant_id: tenantId, p_evidence_id: id }, token); } catch (e) { throw this.fail(e); }
     if (!row || typeof row.storageKey !== 'string' || row.storageKey === '' || typeof row.fileName !== 'string') throw new BadGatewayException('database_error');
+    // Already confirmed (a retry): no read, no discard; the DB confirm decides (it is idempotent there, or answers by name).
+    if (row.status === 'confirmed') return;
     if (row.status !== 'pending') throw new ConflictException({ code: 'evidence_not_pending' });
-    let bytes: Uint8Array;
+    let bytes: Uint8Array | null = null;
     try { bytes = await this.storage.readPrefix(EVIDENCE_BUCKET, row.storageKey, PREFIX_BYTES, token); }
-    catch (e) { throw /storage_read_404/.test(String((e as Error)?.message)) ? new ConflictException({ code: 'evidence_object_missing' }) : new BadGatewayException('storage_read_failed'); }
+    catch (e) {
+      const m = String((e as Error)?.message);
+      if (m === 'storage_read_empty') bytes = new Uint8Array(0); // an empty object is a mismatch, not a gateway error
+      else throw /storage_read_404/.test(m) ? new ConflictException({ code: 'evidence_object_missing' }) : new BadGatewayException('storage_read_failed');
+    }
     if (!contentMatchesName(row.fileName, bytes)) {
       // The row can never be confirmed: reject it as the uploader (pending only). Best effort; the object itself stays in Storage (no cleanup owner exists).
       try { await this.pg.rpc('evidence_discard', { p_tenant_id: tenantId, p_evidence_id: id }, token); } catch { /* the 422 below is the answer either way */ }
