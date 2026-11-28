@@ -1,0 +1,93 @@
+{
+ "source": "TEST pg_proc 2026-11-28, api.form_* (057-059 applied)",
+ "functions": {
+  "form_approve_publish": {
+   "required": [
+    "p_id",
+    "p_expected_revision"
+   ],
+   "optional": []
+  },
+  "form_clone": {
+   "required": [
+    "p_id"
+   ],
+   "optional": [
+    "p_title"
+   ]
+  },
+  "form_compare_versions": {
+   "required": [
+    "p_id",
+    "p_from",
+    "p_to"
+   ],
+   "optional": []
+  },
+  "form_create_draft": {
+   "required": [
+    "p_tenant_id",
+    "p_title",
+    "p_category",
+    "p_definition"
+   ],
+   "optional": [
+    "p_languages"
+   ]
+  },
+  "form_return_to_draft": {
+   "required": [
+    "p_id",
+    "p_expected_revision",
+    "p_reason"
+   ],
+   "optional": []
+  },
+  "form_save_draft": {
+   "required": [
+    "p_id",
+    "p_expected_revision",
+    "p_title",
+    "p_category",
+    "p_definition"
+   ],
+   "optional": [
+    "p_languages"
+   ]
+  },
+  "form_set_status": {
+   "required": [
+    "p_id",
+    "p_expected_revision",
+    "p_status"
+   ],
+   "optional": [
+    "p_reason"
+   ]
+  },
+  "form_submit_for_approval": {
+   "required": [
+    "p_id",
+    "p_expected_revision",
+    "p_change_note"
+   ],
+   "optional": []
+  },
+  "form_validate": {
+   "required": [
+    "p_tenant_id",
+    "p_title",
+    "p_languages",
+    "p_definition"
+   ],
+   "optional": []
+  },
+  "form_version_get": {
+   "required": [
+    "p_template_id",
+    "p_version"
+   ],
+   "optional": []
+  }
+ }
+}

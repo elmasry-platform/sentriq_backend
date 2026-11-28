@@ -11,13 +11,30 @@ const check = (ops: unknown[]) => validate(plainToInstance(SyncBatchDto, { tenan
 
 describe('sync DTO (after 067)', () => {
   it('knows the findings op type', () => { expect(SYNC_OP_TYPES).toContain('findings'); });
-  it('accepts a findings op', async () => { expect(await check([op({ type: 'findings', payload: { findings: [{ questionId: 'q1' }] } })])).toHaveLength(0); });
-  it('accepts deviceNowAtSend (ISO 8601) on an op, and its absence', async () => {
+  const F = '55555555-5555-4555-8555-555555555555';
+  const fnd = { id: F, title: 't', priority: 'high' };
+  it('accepts a findings op in the DB 067 shape (op, expectedRevision, findings, removeFindingIds, confirmHiddenQuestionIds)', async () => {
+    expect(await check([{ clientOpId: U, op: 'findings', inspectionId: I, expectedRevision: 2, findings: [fnd], removeFindingIds: [F], confirmHiddenQuestionIds: ['q1'] }])).toHaveLength(0);
+  });
+  it('rejects bad findings: no id, empty or long title, bad priority, 11 photoRefs, long description, missing findings array', async () => {
+    const bad = (f: Record<string, unknown>) => check([{ clientOpId: U, op: 'findings', inspectionId: I, findings: [{ ...fnd, ...f }] }]);
+    expect(await bad({ id: 'x' })).not.toHaveLength(0);
+    expect(await bad({ title: '' })).not.toHaveLength(0);
+    expect(await bad({ title: 'a'.repeat(201) })).not.toHaveLength(0);
+    expect(await bad({ priority: 'urgent' })).not.toHaveLength(0);
+    expect(await bad({ photoRefs: Array.from({ length: 11 }, () => 'p') })).not.toHaveLength(0);
+    expect(await bad({ description: 'a'.repeat(4001) })).not.toHaveLength(0);
+    expect(await check([{ clientOpId: U, op: 'findings', inspectionId: I }])).not.toHaveLength(0);
+  });
+  it('accepts deviceNowAtSend (ISO 8601 with Z or offset) on an op, and its absence', async () => {
     expect(await check([op({ deviceNowAtSend: '2026-11-28T00:01:02.345Z' })])).toHaveLength(0);
     expect(await check([op()])).toHaveLength(0);
   });
   it('rejects a bad deviceNowAtSend and an unknown op type', async () => {
     expect(await check([op({ deviceNowAtSend: 'yesterday' })])).not.toHaveLength(0);
+    expect(await check([op({ deviceNowAtSend: '2026-11-28T00:01:02' })])).not.toHaveLength(0); // no zone
+    expect(await check([op({ deviceNowAtSend: 1796000000000 })])).not.toHaveLength(0); // epoch
+    expect(await check([op({ deviceNowAtSend: '2026-11-28T02:01:02+02:00' })])).toHaveLength(0);
     expect(await check([op({ type: 'nope' })])).not.toHaveLength(0);
   });
   it('still rejects unknown fields and more than the max ops', async () => {
@@ -26,8 +43,8 @@ describe('sync DTO (after 067)', () => {
   });
   it('forwards deviceNowAtSend untouched to inspection_sync (the DB strips it before the hash)', async () => {
     const rpc = jest.fn().mockResolvedValue([{ clientOpId: U, status: 'applied' }]);
-    const dto = plainToInstance(SyncBatchDto, { tenantId: T, ops: [op({ type: 'findings', deviceNowAtSend: '2026-11-28T00:01:02Z' })] });
+    const dto = plainToInstance(SyncBatchDto, { tenantId: T, ops: [op({ type: 'findings', findings: [], deviceNowAtSend: '2026-11-28T00:01:02Z' })] });
     await new InspectionSyncService({ rpc } as unknown as PostgrestService).sync('tok', dto);
-    expect(rpc.mock.calls[0][1].p_ops[0]).toMatchObject({ type: 'findings', deviceNowAtSend: '2026-11-28T00:01:02Z' });
+    expect(rpc.mock.calls[0][1].p_ops[0]).toMatchObject({ op: 'findings', deviceNowAtSend: '2026-11-28T00:01:02Z' });
   });
 });

@@ -50,4 +50,10 @@ describe('FormsService', () => {
     const e = await mk(fail('boom secret detail', 'XX000', 500)).clone('t', 'i', {}).catch((x) => x);
     expect(JSON.stringify(e.getResponse())).not.toContain('secret');
   });
+  it('set status sends the reason (DB 059: mandatory to retire or archive) and maps form_reason_required to 422', async () => {
+    const rpc = jest.fn().mockResolvedValue(null);
+    await mk(rpc).setStatus('t', 'i', { expectedRevision: 2, status: 'retired', reason: 'obsolete' });
+    expect(rpc).toHaveBeenCalledWith('form_set_status', { p_id: 'i', p_expected_revision: 2, p_status: 'retired', p_reason: 'obsolete' }, 't');
+    await expect(mk(fail('form_reason_required', '22023')).setStatus('t', 'i', { expectedRevision: 2, status: 'retired' })).rejects.toBeInstanceOf(UnprocessableEntityException);
+  });
 });

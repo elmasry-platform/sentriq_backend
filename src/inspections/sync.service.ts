@@ -1,14 +1,31 @@
 import { BadGatewayException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { PostgrestError, PostgrestService, BusyException, isLockTimeout } from '../supabase/postgrest.service';
-import { SyncBatchDto } from './dto';
+import { SyncBatchDto, SyncOpDto } from './dto';
 
 export type SyncStatus = 'applied' | 'duplicate' | 'rejected';
 export interface SyncResult { clientOpId: string; status: SyncStatus; reason?: string; details?: unknown }
 
+/** Reasons the DB (061/067) is known to return. Any other reason that is a plain snake_case code from the DB is passed through too; anything else becomes server_conflict. */
 const REASONS = new Set([
   'payload_mismatch', 'assignment_revoked', 'inspection_already_submitted', 'template_version_retired_or_missing',
   'site_access_lost', 'validation_failed', 'evidence_missing', 'server_conflict',
+  'revision_conflict', 'inspection_returned', 'not_permitted', 'previous_op_rejected', 'op_not_supported', 'op_malformed',
 ]);
+const SAFE_REASON = /^[a-z][a-z0-9_]{2,59}$/;
+
+/**
+ * The ONE place that turns a public op into the flat DB op: {clientOpId, op, tenantId, inspectionId, expectedRevision, ...content}.
+ * `type` becomes `op`; the batch tenantId goes into every op; payload fields move to the top level.
+ * The reserved keys always win over anything inside payload. clientMeta is not part of the DB op and is not sent
+ * (it would change the DB's payload hash). deviceNowAtSend is forwarded; the DB strips it before hashing.
+ */
+export function toDbOp(batchTenantId: string, o: SyncOpDto): Record<string, unknown> {
+  const { payload, type, op, clientMeta: _clientMeta, ...rest } = o as SyncOpDto & { payload?: Record<string, unknown> };
+  void _clientMeta;
+  const flat: Record<string, unknown> = { ...(payload ?? {}), ...rest };
+  for (const k of Object.keys(flat)) if (flat[k] === undefined) delete flat[k];
+  return { ...flat, clientOpId: o.clientOpId, op: op ?? type, tenantId: o.tenantId ?? batchTenantId, inspectionId: o.inspectionId };
+}
 
 /** Forwards the batch to api.inspection_sync (DB-owned, idempotent). The backend never decides outcomes itself. */
 @Injectable()
@@ -19,7 +36,7 @@ export class InspectionSyncService {
     const ids = new Set(dto.ops.map((o) => o.clientOpId));
     let raw: unknown;
     try {
-      raw = await this.pg.rpc('inspection_sync', { p_tenant_id: dto.tenantId, p_ops: dto.ops }, token);
+      raw = await this.pg.rpc('inspection_sync', { p_ops: dto.ops.map((o) => toDbOp(dto.tenantId, o)) }, token);
     } catch (e) {
       if (isLockTimeout(e)) throw new BusyException();
       if (e instanceof PostgrestError && (e.code === 'P0409' || e.message === 'inspection_review_stale')) {
@@ -30,14 +47,16 @@ export class InspectionSyncService {
       }
       throw new BadGatewayException('database_error');
     }
-    const rows = Array.isArray(raw) ? (raw as SyncResult[]) : [];
+    // The DB answers {results:[...]}; a bare array is accepted too.
+    const results = (raw as { results?: unknown } | null)?.results;
+    const rows = Array.isArray(results) ? (results as SyncResult[]) : Array.isArray(raw) ? (raw as SyncResult[]) : [];
     // Every submitted op must get exactly one answer, in request order; anything missing is reported rejected, never assumed applied.
     const byId = new Map(rows.filter((r) => ids.has(r.clientOpId)).map((r) => [r.clientOpId, r]));
     return {
       results: dto.ops.map((o) => {
         const r = byId.get(o.clientOpId);
         if (!r) return { clientOpId: o.clientOpId, status: 'rejected' as const, reason: 'server_no_result' };
-        if (r.status === 'rejected' && r.reason && !REASONS.has(r.reason)) return { ...r, reason: 'server_conflict' };
+        if (r.status === 'rejected' && r.reason && !REASONS.has(r.reason) && !SAFE_REASON.test(r.reason)) return { ...r, reason: 'server_conflict' };
         return r;
       }),
     };

@@ -22,7 +22,7 @@ export function mapFormError(error: unknown): Error {
   if (['question_type_not_supported', 'definition_too_large', 'too_many_questions'].includes(m)) {
     return new UnprocessableEntityException(body(m));
   }
-  if (m === 'form_change_note_required' || m === 'form_return_reason_required') {
+  if (m === 'form_change_note_required' || m === 'form_return_reason_required' || m === 'form_reason_required') {
     return new UnprocessableEntityException(body(m));
   }
   if (m === 'form_not_found' || m === 'form_version_not_found') return new NotFoundException(body(m));

@@ -27,6 +27,8 @@ export class ReturnFormDto {
 export class StatusFormDto {
   @Type(() => Number) @IsInt() @Min(1) expectedRevision!: number;
   @IsIn(['retired', 'archived', 'draft']) status!: 'retired' | 'archived' | 'draft';
+  /** Mandatory (DB 059 fixup 2) when retiring or archiving. */
+  @IsOptional() @IsString() @MaxLength(2000) reason?: string;
 }
 export class CloneFormDto {
   @IsOptional() @IsObject() title?: Record<string, string>;

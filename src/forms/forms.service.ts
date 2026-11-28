@@ -41,7 +41,7 @@ export class FormsService {
     return this.run(this.pg.rpc<number>('form_approve_publish', { p_id: id, p_expected_revision: d.expectedRevision }, token));
   }
   setStatus(token: string, id: string, d: StatusFormDto) {
-    return this.run(this.pg.rpc('form_set_status', { p_id: id, p_expected_revision: d.expectedRevision, p_status: d.status }, token));
+    return this.run(this.pg.rpc('form_set_status', { p_id: id, p_expected_revision: d.expectedRevision, p_status: d.status, p_reason: d.reason ?? null }, token));
   }
   clone(token: string, id: string, d: CloneFormDto) {
     return this.run(this.pg.rpc<string>('form_clone', { p_id: id, p_title: d.title ?? null }, token));

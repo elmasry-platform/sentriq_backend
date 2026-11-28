@@ -1,20 +1,48 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsISO8601, IsObject, IsOptional, IsUUID, ValidateNested } from 'class-validator';
+import {
+  ArrayMaxSize, ArrayMinSize, IsArray, IsDefined, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested,
+} from 'class-validator';
 
 export const SYNC_OP_TYPES = ['start', 'answers', 'attach_evidence', 'findings', 'submit'] as const;
 export const MAX_SYNC_OPS = 100;
+export const FINDING_PRIORITIES = ['low', 'medium', 'high', 'critical'] as const;
+export const MAX_FINDING_PHOTO_REFS = 10;
+
+/** ISO 8601 date-time WITH a zone (Z or +hh:mm / -hh:mm). Epoch numbers and zone-less strings are refused: the DB would silently ignore them (clock note lost). */
+export const ISO_WITH_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
+
+export class FindingDto {
+  @IsUUID() id!: string;
+  @IsOptional() @IsString() questionId?: string;
+  @IsString() @Length(1, 200) title!: string;
+  @IsOptional() @IsString() @MaxLength(4000) description?: string;
+  @IsIn(FINDING_PRIORITIES as unknown as string[]) priority!: (typeof FINDING_PRIORITIES)[number];
+  @IsOptional() @IsArray() @ArrayMaxSize(MAX_FINDING_PHOTO_REFS) @IsString({ each: true }) photoRefs?: string[];
+}
 
 export class SyncOpDto {
   /** Client-generated, stable across retries. Same id + same payload = same result, never a duplicate. */
   @IsUUID() clientOpId!: string;
-  @IsIn(SYNC_OP_TYPES as unknown as string[]) type!: (typeof SYNC_OP_TYPES)[number];
+  /** Op kind. DB 067 names it `op`; `type` is the older name. Send exactly one of them. */
+  @ValidateIf((o: SyncOpDto) => o.op === undefined) @IsIn(SYNC_OP_TYPES as unknown as string[]) type?: (typeof SYNC_OP_TYPES)[number];
+  @ValidateIf((o: SyncOpDto) => o.type === undefined) @IsIn(SYNC_OP_TYPES as unknown as string[]) op?: (typeof SYNC_OP_TYPES)[number];
   /** Client-generated inspection id. */
   @IsUUID() inspectionId!: string;
-  @IsObject() payload!: Record<string, unknown>;
+  /** Generic payload for start/answers/attach_evidence/submit. The findings op carries its fields on the op itself. */
+  @ValidateIf((o: SyncOpDto) => (o.op ?? o.type) !== 'findings') @IsObject() payload?: Record<string, unknown>;
   @IsOptional() @IsObject() clientMeta?: Record<string, unknown>;
-  /** Device clock (ISO 8601) when the op was sent. Forwarded as is; the DB strips it before computing the payload hash, so a retry with a new value is still the same op. */
-  @IsOptional() @IsISO8601({ strict: true }) deviceNowAtSend?: string;
+  /** Device clock (ISO 8601 WITH Z or offset) when the op was sent. Forwarded as is; the DB strips it before computing the payload hash. */
+  @IsOptional() @Matches(ISO_WITH_OFFSET, { message: 'deviceNowAtSend must be ISO 8601 with Z or an offset' }) deviceNowAtSend?: string;
+
+  // findings op (DB 067)
+  @IsOptional() @IsUUID() tenantId?: string;
+  @IsOptional() @IsInt() @Min(0) @Max(2147483647) expectedRevision?: number;
+  @ValidateIf((o: SyncOpDto) => (o.op ?? o.type) === 'findings' || o.findings !== undefined)
+  @IsDefined() @IsArray() @ArrayMaxSize(1000) @ValidateNested({ each: true }) @Type(() => FindingDto) findings?: FindingDto[];
+  @IsOptional() @IsArray() @IsUUID('all', { each: true }) removeFindingIds?: string[];
+  @IsOptional() @IsArray() @IsString({ each: true }) confirmHiddenQuestionIds?: string[];
 }
+
 export class SyncBatchDto {
   @IsUUID() tenantId!: string;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(MAX_SYNC_OPS) @ValidateNested({ each: true }) @Type(() => SyncOpDto)
