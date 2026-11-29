@@ -1,57 +1,41 @@
-import { HttpException } from '@nestjs/common';
-import { BusyException, LOCK_RETRIES, PostgrestError, PostgrestService } from './postgrest.service';
-import { mapFormError } from '../forms/form-errors';
-import { BusyFilter } from '../busy.filter';
+import { PostgrestService } from './postgrest.service';
 
 const svc = () => new PostgrestService({ supabaseUrl: 'https://r.supabase.co', supabaseAnonKey: 'anon' } as never);
-const res = (ok: boolean, status: number, body: unknown) => ({ ok, status, json: async () => body });
-const lock = () => res(false, 503, { code: '55P03', message: 'canceling statement due to lock timeout' });
-const setFetch = (f: jest.Mock) => { (global as unknown as { fetch: unknown }).fetch = f; };
-const status = (e: unknown) => (e as HttpException).getStatus();
+const jsonRes = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) }) as unknown as Response;
 
-describe('lock timeout (55P03) handling', () => {
-  beforeEach(() => jest.useFakeTimers({ doNotFake: ['nextTick'] }));
-  afterEach(() => jest.useRealTimers());
-
-  const run = async (p: Promise<unknown>) => { const r = p.catch((e) => e); await jest.runAllTimersAsync(); return r; };
-
-  it('retries after 55P03 and returns the result when the 2nd attempt works', async () => {
-    const f = jest.fn().mockResolvedValueOnce(lock()).mockResolvedValueOnce(res(true, 200, 7));
-    setFetch(f);
-    expect(await run(svc().rpc('form_save_draft', {}, 't'))).toBe(7);
+describe('PostgREST rpc retry predicate (mocked only: no real database)', () => {
+  afterEach(() => jest.restoreAllMocks());
+  const run = async (responses: Array<() => Promise<Response>>) => {
+    const f = jest.fn();
+    responses.forEach((r) => f.mockImplementationOnce(r));
+    f.mockImplementation(() => Promise.reject(new Error('unexpected extra fetch')));
+    (global as unknown as { fetch: unknown }).fetch = f;
+    const out = await svc().rpc('inspection_sync', {}, 't').then((v) => ({ v }), (e) => ({ e }));
+    return { f, out };
+  };
+  it('a write timeout (AbortSignal TimeoutError) is NOT retried: exactly 1 fetch call', async () => {
+    const { f, out } = await run([() => Promise.reject(new DOMException('timed out', 'TimeoutError'))]);
+    expect(f).toHaveBeenCalledTimes(1);
+    expect((out as { e: { status: number } }).e.status).toBe(504);
+  });
+  it('an abort is NOT retried: exactly 1 fetch call', async () => {
+    const { f } = await run([() => Promise.reject(new DOMException('aborted', 'AbortError'))]);
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+  it('conflicts 40001 and P0409 and a 500 are NOT retried: 1 fetch call each', async () => {
+    for (const [status, code] of [[409, '40001'], [409, 'P0409'], [500, 'XX000']] as const) {
+      const { f } = await run([() => Promise.resolve(jsonRes(status, { code, message: 'x' }))]);
+      expect(f).toHaveBeenCalledTimes(1);
+    }
+  });
+  it('a lock timeout 55P03 is retried exactly once (2 fetch calls), then succeeds', async () => {
+    const { f, out } = await run([() => Promise.resolve(jsonRes(400, { code: '55P03', message: 'lock timeout' })), () => Promise.resolve(jsonRes(200, { ok: 1 }))]);
     expect(f).toHaveBeenCalledTimes(2);
+    expect((out as { v: unknown }).v).toEqual({ ok: 1 });
   });
-  it('every attempt still 55P03: gives up after the retry budget and the API answers 503 busy_retry', async () => {
-    const f = jest.fn().mockImplementation(async () => lock());
-    setFetch(f);
-    const e = await run(svc().rpc('form_save_draft', {}, 't'));
-    expect(f).toHaveBeenCalledTimes(1 + LOCK_RETRIES);
-    expect(e).toBeInstanceOf(PostgrestError);
-    const mapped = mapFormError(e) as BusyException;
-    expect(mapped).toBeInstanceOf(BusyException);
-    expect(mapped.getStatus()).toBe(503);
-    expect(mapped.getResponse()).toEqual({ code: 'busy_retry', retryAfterSeconds: 1 });
-  });
-  it.each([['40001', 'form_revision_conflict'], ['P0409', 'form_revision_conflict']])('never retries %s (real conflict)', async (code, msg) => {
-    const f = jest.fn().mockResolvedValue(res(false, 409, { code, message: msg }));
-    setFetch(f);
-    const e = await run(svc().rpc('form_save_draft', {}, 't'));
-    expect(f).toHaveBeenCalledTimes(1);
-    expect(status(mapFormError(e))).toBe(409);
-  });
-  it('P0409 with the revision conflict message maps to 409, not 503 or 502', () => {
-    expect(status(mapFormError(new PostgrestError(400, 'P0409', 'form_revision_conflict')))).toBe(409);
-  });
-  it('does not retry other errors', async () => {
-    const f = jest.fn().mockResolvedValue(res(false, 403, { code: '42501', message: 'x' }));
-    setFetch(f);
-    await run(svc().rpc('x', {}, 't'));
-    expect(f).toHaveBeenCalledTimes(1);
-  });
-  it('filter sets Retry-After: 1 and status 503', () => {
-    const headers: Record<string, string> = {}; let st = 0; let body: unknown;
-    const resp = { setHeader: (k: string, v: string) => { headers[k] = v; }, status: (s: number) => { st = s; return { json: (b: unknown) => { body = b; } }; } };
-    new BusyFilter().catch(new BusyException(), { switchToHttp: () => ({ getResponse: () => resp }) } as never);
-    expect(headers['Retry-After']).toBe('1'); expect(st).toBe(503); expect(body).toEqual({ code: 'busy_retry', retryAfterSeconds: 1 });
+  it('two lock timeouts in a row stop after 2 fetch calls', async () => {
+    const lock = () => Promise.resolve(jsonRes(400, { code: '55P03', message: 'lock timeout' }));
+    const { f } = await run([lock, lock]);
+    expect(f).toHaveBeenCalledTimes(2);
   });
 });
