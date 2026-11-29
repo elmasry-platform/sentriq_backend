@@ -3,6 +3,7 @@ import { InspectionReadService } from '../inspections/read.service';
 import { SchedulesService } from '../schedules/schedules.service';
 import { ReviewsService } from '../reviews/reviews.service';
 import { EvidenceService } from '../evidence/evidence.service';
+import { CapabilitiesService } from '../capabilities/capabilities.service';
 import { InspectionSyncService } from '../inspections/sync.service';
 
 /** A DB call timeout (PostgrestError 504 'timeout') must answer 504 database_timeout on every route family, not 502 database_error. Mocked only: no real database. */
@@ -22,6 +23,10 @@ describe('database timeout mapping (mocked only)', () => {
     expect(await body(new ReviewsService(rejecting() as never).decide('t', 'i', { expectedRevision: 1, decision: 'approve' } as never))).toEqual(expected);
     expect(await body(new EvidenceService(rejecting() as never, {} as never).discard('t', 'e', { tenantId: 'x' } as never))).toEqual(expected);
     expect(await body(new InspectionSyncService(rejecting() as never).sync('t', { tenantId: 'x', ops: [] } as never))).toEqual(expected);
+  });
+  it('/v1/authorize and capabilities: 504 database_timeout (read, no outcomeUnknown)', async () => {
+    const c = new CapabilitiesService(rejecting() as never);
+    expect(await body(c.authorize('t', { tenantId: 'x', permissionKey: 'k', action: 'a' }))).toEqual([504, { code: 'database_timeout' }]);
   });
   it('an unknown DB error stays 502 database_error', async () => {
     const s = new InspectionReadService({ select: jest.fn().mockRejectedValue(new PostgrestError(500, 'XX000', 'boom')) } as never);
