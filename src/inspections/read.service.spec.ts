@@ -7,7 +7,7 @@ import { ListInspectionsQuery, ReviewQueueQuery } from './read.dto';
 import { PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 
 const T = '33333333-3333-4333-8333-333333333333', I = '44444444-4444-4444-8444-444444444444';
-const svc = (select: jest.Mock) => new InspectionReadService({ select } as unknown as PostgrestService);
+const svc = (select: jest.Mock, rpc: jest.Mock = jest.fn().mockResolvedValue(true)) => new InspectionReadService({ select, rpc } as unknown as PostgrestService);
 const q = (o: Record<string, unknown>) => plainToInstance(ListInspectionsQuery, { tenantId: T, ...o });
 const errs = async (o: Record<string, unknown>) => (await validate(q(o), { whitelist: true, forbidNonWhitelisted: true })).length;
 
@@ -25,7 +25,7 @@ describe('inspection read routes (thin views)', () => {
     const select = jest.fn().mockResolvedValue([]);
     await svc(select).list('tok', q({ mine: true }), 'user-1');
     expect(select.mock.calls[0][1]).toMatchObject({ inspectorId: 'eq.user-1' });
-    expect(() => svc(select).list('tok', q({ mine: true }))).toThrow(expect.objectContaining({ status: 401 }));
+    await expect(svc(select).list('tok', q({ mine: true }))).rejects.toMatchObject({ status: 401 });
     await svc(select).list('tok', q({ mine: false }), 'user-1');
     expect(select.mock.calls[1][1].inspectorId).toBeUndefined();
   });
@@ -90,5 +90,58 @@ describe('inspection read routes (thin views)', () => {
     expect(await svc(select).reviews('t', I)).toEqual([{ id: 'x', flaggedQuestionIds: ['q1'], photoRefs: ['a'] }]);
     await svc(select).findings('t', I);
     expect(select.mock.calls.every((c) => c[1].select === '*')).toBe(true);
+  });
+
+  describe('can_list_inspections check before the list and the queue (mocked only)', () => {
+    const rows = [{ id: 'x' }];
+    it('list: asks api.can_list_inspections with exactly (p_tenant_id, p_site_id) and the caller token, then runs the same list query', async () => {
+      const select = jest.fn().mockResolvedValue(rows); const rpc = jest.fn().mockResolvedValue(true);
+      expect(await svc(select, rpc).list('tok', q({ siteId: I }))).toEqual(rows);
+      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(rpc).toHaveBeenCalledWith('can_list_inspections', { p_tenant_id: T, p_site_id: I }, 'tok');
+      expect(select).toHaveBeenCalledTimes(1); expect(select.mock.calls[0][0]).toBe('v_inspections');
+    });
+    it('list without a site sends p_site_id null', async () => {
+      const rpc = jest.fn().mockResolvedValue(true);
+      await svc(jest.fn().mockResolvedValue([]), rpc).list('tok', q({}));
+      expect(rpc).toHaveBeenCalledWith('can_list_inspections', { p_tenant_id: T, p_site_id: null }, 'tok');
+    });
+    it('list: false is an empty list (not an error) and the list query is never sent', async () => {
+      const select = jest.fn(); const rpc = jest.fn().mockResolvedValue(false);
+      expect(await svc(select, rpc).list('tok', q({ mine: true }), 'u1')).toEqual([]);
+      expect(select).not.toHaveBeenCalled();
+    });
+    it('queue: same check with (tenant, site), false is [] with no queue query, true runs v_review_queue unchanged', async () => {
+      const select = jest.fn().mockResolvedValue(rows); const rpc = jest.fn().mockResolvedValue(true);
+      expect(await svc(select, rpc).reviewQueue('tok', { tenantId: T, siteId: I } as never)).toEqual(rows);
+      expect(rpc).toHaveBeenCalledWith('can_list_inspections', { p_tenant_id: T, p_site_id: I }, 'tok');
+      expect(select.mock.calls[0][0]).toBe('v_review_queue');
+      const s2 = jest.fn(); expect(await svc(s2, jest.fn().mockResolvedValue(false)).reviewQueue('tok', { tenantId: T } as never)).toEqual([]);
+      expect(s2).not.toHaveBeenCalled();
+    });
+    it('a non-boolean answer (null, "true", object) is 502 database_error, never an empty list and never the list query', async () => {
+      for (const bad of [null, 'true', 1, {}]) {
+        const select = jest.fn();
+        await expect(svc(select, jest.fn().mockResolvedValue(bad)).list('tok', q({}))).rejects.toMatchObject({ status: 502 });
+        await expect(svc(select, jest.fn().mockResolvedValue(bad)).reviewQueue('tok', { tenantId: T } as never)).rejects.toMatchObject({ status: 502 });
+        expect(select).not.toHaveBeenCalled();
+      }
+    });
+    it('the check timing out is 504 database_timeout, a permission refusal is 403, an unknown error is 502; no list query in any case', async () => {
+      const select = jest.fn();
+      await expect(svc(select, jest.fn().mockRejectedValue(new PostgrestError(504, 'timeout', 't'))).list('tok', q({}))).rejects.toMatchObject({ status: 504 });
+      await expect(svc(select, jest.fn().mockRejectedValue(new PostgrestError(403, '42501', 'x'))).list('tok', q({}))).rejects.toMatchObject({ status: 403 });
+      await expect(svc(select, jest.fn().mockRejectedValue(new PostgrestError(500, 'XX000', 'x'))).reviewQueue('tok', { tenantId: T } as never)).rejects.toMatchObject({ status: 502 });
+      expect(select).not.toHaveBeenCalled();
+    });
+    it('mine=true without a user id is still 401 before any DB call', async () => {
+      const rpc = jest.fn();
+      await expect(svc(jest.fn(), rpc).list('tok', q({ mine: true }))).rejects.toMatchObject({ status: 401 });
+      expect(rpc).not.toHaveBeenCalled();
+    });
+    it('the list answer keeps its shape: rows are passed through untouched (view columns are unchanged by the cancelled-draft filter)', async () => {
+      const row = { id: 'a', workspaceId: T, siteId: I, status: 'draft' };
+      expect(await svc(jest.fn().mockResolvedValue([row]), jest.fn().mockResolvedValue(true)).list('tok', q({}))).toEqual([row]);
+    });
   });
 });

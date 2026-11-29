@@ -86,8 +86,11 @@ describe('full pipeline (real AppModule, mocked network)', () => {
 
   describe('the caller token is the only credential forwarded', () => {
     it('PostgREST gets the caller bearer, the ANON key as apikey, the api profile, and never anything else', async () => {
+      rest = (u) => ({ status: 200, body: u.includes('/rpc/can_list_inspections') ? true : [] });
       await get(`/v1/inspections?tenantId=${T}&mine=true`, 'tok-forward');
-      const c = restCalls()[0]; const h = c.init?.headers as Record<string, string>;
+      expect(restCalls()[0].url).toBe('https://ref.supabase.co/rest/v1/rpc/can_list_inspections'); // the yes/no check goes first, same caller bearer
+      expect(((restCalls()[0].init?.headers) as Record<string, string>).authorization).toBe('Bearer tok-forward');
+      const c = restCalls()[1]; const h = c.init?.headers as Record<string, string>;
       expect(c.url.startsWith('https://ref.supabase.co/rest/v1/v_inspections?')).toBe(true);
       expect(h.authorization).toBe('Bearer tok-forward'); expect(h.apikey).toBe(ANON); expect(h['Accept-Profile']).toBe('api');
       expect(new URL(c.url).searchParams.get('inspectorId')).toBe(`eq.${USER}`); // user id from the verified token, not from the request

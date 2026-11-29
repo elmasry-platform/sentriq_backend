@@ -3,6 +3,7 @@ export const DB_CONTRACT: Record<string, { kind: 'rpc' | 'view'; migration: stri
   v_memberships: { kind: 'view', migration: 'earlier', status: 'on_test' },
   list_my_entitlements: { kind: 'rpc', migration: 'earlier', status: 'on_test' },
   authorize: { kind: 'rpc', migration: 'earlier', status: 'on_test' },
+  can_list_inspections: { kind: 'rpc', migration: '093', status: 'on_test' },
   form_validate: { kind: 'rpc', migration: '058', status: 'on_test' },
   form_create_draft: { kind: 'rpc', migration: '058', status: 'on_test' },
   form_save_draft: { kind: 'rpc', migration: '058', status: 'on_test' },

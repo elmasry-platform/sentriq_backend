@@ -24,8 +24,20 @@ export class InspectionReadService {
   }
   private async run<T>(p: Promise<T>): Promise<T> { try { return await p; } catch (e) { throw this.fail(e); } }
 
+  /**
+   * One cheap yes/no from the DB (api.can_list_inspections(p_tenant_id, p_site_id), caller token only): may this caller see at least one inspection row of this tenant (and site)?
+   * A caller with no grant would make the list scan every row before RLS hides them; false means the answer is an empty list, not an error.
+   * The function is a superset of the row policy (it never says false while rows are visible), so true still goes through the normal list query and RLS.
+   * Anything other than a boolean is a broken answer: 502 database_error, never an empty list.
+   */
+  private async canList(token: string, tenantId: string, siteId?: string): Promise<boolean> {
+    const answer = await this.run(this.pg.rpc<unknown>('can_list_inspections', { p_tenant_id: tenantId, p_site_id: siteId ?? null }, token));
+    if (typeof answer !== 'boolean') throw new BadGatewayException('database_error');
+    return answer;
+  }
+
   /** List WITHOUT answers (they can be large); the detail route returns them. */
-  list(token: string, q: ListInspectionsQuery, userId?: string) {
+  async list(token: string, q: ListInspectionsQuery, userId?: string): Promise<unknown[]> {
     const query: Record<string, string> = {
       select: LIST_COLUMNS, workspaceId: `eq.${q.tenantId}`, order: 'updatedAt.desc,id.desc', limit: String(q.limit ?? DEFAULT_LIST_LIMIT), offset: String(q.offset ?? 0),
     };
@@ -35,13 +47,15 @@ export class InspectionReadService {
       query.inspectorId = `eq.${userId}`;
     }
     if (q.status?.length) query.status = `in.(${q.status.join(',')})`;
+    if (!(await this.canList(token, q.tenantId, q.siteId))) return [];
     return this.run(this.pg.select<unknown[]>('v_inspections', query, token));
   }
   /** After DB 070 only. Oldest submission first. assignedToMe means "I hold the review key"; it can include the reader's own submissions (the DB refuses their decision). */
-  reviewQueue(token: string, q: ReviewQueueQuery) {
+  async reviewQueue(token: string, q: ReviewQueueQuery): Promise<unknown[]> {
     const query: Record<string, string> = { select: QUEUE_COLUMNS, workspaceId: `eq.${q.tenantId}`, order: 'submittedAt.asc,id.asc', limit: String(q.limit ?? DEFAULT_LIST_LIMIT), offset: String(q.offset ?? 0) };
     if (q.siteId) query.siteId = `eq.${q.siteId}`;
     if (q.assignedToMe !== undefined) query.assignedToMe = `eq.${q.assignedToMe}`;
+    if (!(await this.canList(token, q.tenantId, q.siteId))) return [];
     return this.run(this.pg.select<unknown[]>('v_review_queue', query, token));
   }
   /** Detail with the full answers. An invisible row and a missing row give the same 404. */

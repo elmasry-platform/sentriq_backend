@@ -47,7 +47,7 @@ describe('role audit over HTTP (real controllers, services and pipes; PostgREST 
 
   describe('three-key employee (hse.forms.read tenant; hse.inspections.read and create at the site): simulated DB answers', () => {
     it('reads that RLS allows: forms list, inspections list, detail, reviews, history, queue are 200', async () => {
-      select.mockResolvedValue([{ id: U }]);
+      select.mockResolvedValue([{ id: U }]); rpc.mockResolvedValue(true);
       for (const p of [`/v1/forms?tenantId=${U}`, `/v1/inspections?tenantId=${U}`, `/v1/inspections/review-queue?tenantId=${U}`, `/v1/inspections/${U}/reviews`, `/v1/inspections/${U}/history`]) {
         expect({ p, s: (await http().get(p)).status }).toEqual({ p, s: 200 });
       }
@@ -55,7 +55,7 @@ describe('role audit over HTTP (real controllers, services and pipes; PostgREST 
       for (const c of select.mock.calls) expect(c[2]).toBe('caller-token');
     });
     it('My Work: mine=true sends inspectorId = the token user, taken from the guard and never from the request', async () => {
-      select.mockResolvedValue([]);
+      select.mockResolvedValue([]); rpc.mockResolvedValue(true);
       expect((await http().get(`/v1/inspections?tenantId=${U}&mine=true`)).status).toBe(200);
       expect(select.mock.calls[0][1]).toMatchObject({ inspectorId: `eq.${U}` });
       expect((await http().get(`/v1/inspections?tenantId=${U}&inspectorId=${V}`)).status).toBe(400);
