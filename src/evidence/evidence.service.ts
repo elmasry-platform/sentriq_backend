@@ -1,5 +1,5 @@
 import { BadGatewayException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { PostgrestError, PostgrestService, BusyException, isLockTimeout } from '../supabase/postgrest.service';
+import { PostgrestError, PostgrestService, BusyException, DatabaseTimeoutException, isDbTimeout, isLockTimeout } from '../supabase/postgrest.service';
 import { StorageService } from '../supabase/storage.service';
 import { EVIDENCE_POLICY as P, evidenceFlags } from '../policy/policy';
 import { canDownload, checkEvidenceName, checkEvidenceTotals, checkEvidenceUpload, normaliseEvidenceMime, EvidenceUsage } from '../policy/evidence-check';
@@ -38,6 +38,7 @@ export class EvidenceService {
       if (status) return new HttpException({ code: e.message }, status);
       if (e.code === '42501' || e.status === 401 || e.status === 403) return new ForbiddenException({ code: 'forbidden' });
     }
+    if (isDbTimeout(e)) return new DatabaseTimeoutException(true);
     return new BadGatewayException('database_error');
   }
 

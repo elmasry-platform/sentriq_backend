@@ -1,7 +1,7 @@
 import {
   BadGatewayException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException,
 } from '@nestjs/common';
-import { PostgrestError, PostgrestService, BusyException, isLockTimeout } from '../supabase/postgrest.service';
+import { PostgrestError, PostgrestService, BusyException, DatabaseTimeoutException, isDbTimeout, isLockTimeout } from '../supabase/postgrest.service';
 import { CancelDto, CreateScheduleDto, ListOccurrencesQuery, ListSchedulesQuery, ReassignDto, UpgradeDto } from './dto';
 
 /** DB 069 (DE draft v3, local, NOT on TEST): tables, api.schedule_create/cancel/reassign/upgrade, api.v_schedules, api.v_occurrences.
@@ -28,6 +28,7 @@ export class SchedulesService {
       if (m === 'cannot_reassign_own_schedule') return new ForbiddenException({ code: m });
       if (e.code === '42501' || e.status === 401 || e.status === 403) return new ForbiddenException({ code: 'forbidden' });
     }
+    if (isDbTimeout(e)) return new DatabaseTimeoutException(true);
     return new BadGatewayException('database_error');
   }
   private async run<T>(p: Promise<T>): Promise<T> { try { return await p; } catch (e) { throw this.fail(e); } }

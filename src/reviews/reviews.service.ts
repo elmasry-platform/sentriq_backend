@@ -1,6 +1,6 @@
 import { parseEvidenceRefs, parseUnchangedQuestionIds } from '../common/db-detail';
 import { NotImplementedException, BadGatewayException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { PostgrestError, PostgrestService, BusyException, isLockTimeout } from '../supabase/postgrest.service';
+import { PostgrestError, PostgrestService, BusyException, DatabaseTimeoutException, isDbTimeout, isLockTimeout } from '../supabase/postgrest.service';
 import { ReassignDto, ReopenDto, ResubmitDto, ReviewDecisionDto } from './dto';
 
 /**
@@ -35,6 +35,7 @@ export class ReviewsService {
       if (m === 'reply_required_when_unchanged') return new UnprocessableEntityException({ code: m });
       if (e.code === '42501' || e.status === 401 || e.status === 403) return new ForbiddenException({ code: 'forbidden' });
     }
+    if (isDbTimeout(e)) return new DatabaseTimeoutException(true);
     return new BadGatewayException('database_error');
   }
   /** 422 {code, details: [{questionId, evidenceId?}]} (ids only, from the DB DETAIL; no details key when the DB sent none). */

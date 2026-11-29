@@ -1,6 +1,6 @@
 import { isUUID } from 'class-validator';
 import { BadGatewayException, PayloadTooLargeException, BadRequestException, ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
-import { PostgrestError, PostgrestService, BusyException, SyncCapException, isLockTimeout } from '../supabase/postgrest.service';
+import { PostgrestError, PostgrestService, BusyException, DatabaseTimeoutException, SyncCapException, isDbTimeout, isLockTimeout } from '../supabase/postgrest.service';
 import { SyncBatchDto, SyncOpDto } from './dto';
 
 /** The DB refuses p_ops text above 1,048,576 bytes (after the tenantId is added to each op). We stop at 900 KB, before any DB call: the client can fix it by sending fewer ops. */
@@ -118,6 +118,7 @@ export class InspectionSyncService {
       if (e instanceof PostgrestError && (e.code === '42501' || e.status === 401 || e.status === 403)) {
         throw new ForbiddenException({ code: 'forbidden' });
       }
+      if (isDbTimeout(e)) throw new DatabaseTimeoutException(true);
       throw new BadGatewayException('database_error');
     }
     // The DB answers {results:[...]}; a bare array is accepted too.

@@ -1,5 +1,5 @@
 import { BadGatewayException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
-import { PostgrestError, PostgrestService } from '../supabase/postgrest.service';
+import { DatabaseTimeoutException, isDbTimeout, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 import { DEFAULT_LIST_LIMIT, ListInspectionsQuery, ReviewQueueQuery } from './read.dto';
 
 /**
@@ -19,6 +19,7 @@ export class InspectionReadService {
 
   private fail(e: unknown): Error {
     if (e instanceof PostgrestError && (e.code === '42501' || e.status === 401 || e.status === 403)) return new ForbiddenException({ code: 'forbidden' });
+    if (isDbTimeout(e)) return new DatabaseTimeoutException(false);
     return new BadGatewayException('database_error');
   }
   private async run<T>(p: Promise<T>): Promise<T> { try { return await p; } catch (e) { throw this.fail(e); } }

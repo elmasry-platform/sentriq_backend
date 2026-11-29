@@ -21,6 +21,16 @@ export function isLockTimeout(e: unknown): boolean {
   return e instanceof PostgrestError && e.code === '55P03';
 }
 
+/** Our own call timeout (see timed()): the database did not answer in DB_CALL_TIMEOUT_MS. For a write the statement may still have been applied. */
+export function isDbTimeout(e: unknown): boolean {
+  return e instanceof PostgrestError && e.status === 504 && e.code === 'timeout';
+}
+
+/** 504 database_timeout. outcomeUnknown is true for a write: the caller must re-read before retrying. Same body as the forms routes. */
+export class DatabaseTimeoutException extends HttpException {
+  constructor(outcomeUnknown: boolean) { super(outcomeUnknown ? { code: 'database_timeout', outcomeUnknown: true } : { code: 'database_timeout' }, 504); }
+}
+
 /** 503 busy_retry. Retry-After: 1 is added by BusyFilter. Never used for 40001 or P0409 (real conflicts). */
 export class BusyException extends HttpException {
   constructor() { super({ code: 'busy_retry', retryAfterSeconds: 1 }, 503); }
