@@ -76,7 +76,10 @@ describe('security self-review', () => {
       process.env.CORS_ALLOWED_ORIGINS = '   ';
       process.env.NODE_ENV = 'production';
       expect((await pre('https://sentriq-landing.pages.dev')).headers['access-control-allow-origin']).toBe('https://sentriq-landing.pages.dev');
-    } finally { if (prevE === undefined) delete process.env.CORS_ALLOWED_ORIGINS; else process.env.CORS_ALLOWED_ORIGINS = prevE; process.env.NODE_ENV = prevN; }
+      process.env.APP_ENV = 'staging';
+      for (const list of ['', '   ', 'http://bad.example, *.x.dev']) { process.env.CORS_ALLOWED_ORIGINS = list; for (const o of ['https://sentriq-landing.pages.dev', 'http://localhost:3000', 'https://pr-12.sentriq-landing.pages.dev']) expect({ list, o, allow: (await pre(o)).headers['access-control-allow-origin'] }).toEqual({ list, o, allow: undefined }); }
+      delete process.env.CORS_ALLOWED_ORIGINS; expect((await pre('https://sentriq-landing.pages.dev')).headers['access-control-allow-origin']).toBeUndefined();
+    } finally { delete process.env.APP_ENV; if (prevE === undefined) delete process.env.CORS_ALLOWED_ORIGINS; else process.env.CORS_ALLOWED_ORIGINS = prevE; process.env.NODE_ENV = prevN; }
   });
   it('BoundedIntPipe: 1..1,000,000 whole numbers only', () => {
     const p = new BoundedIntPipe();
