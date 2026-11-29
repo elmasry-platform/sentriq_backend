@@ -8,7 +8,7 @@ import { InspectionSyncService } from '../inspections/sync.service';
 
 /** A DB call timeout (PostgrestError 504 'timeout') must answer 504 database_timeout on every route family, not 502 database_error. Mocked only: no real database. */
 const timeout = () => new PostgrestError(504, 'timeout', 'db_call_timeout');
-const rejecting = () => ({ select: jest.fn().mockRejectedValue(timeout()), rpc: jest.fn().mockRejectedValue(timeout()) });
+const rejecting = () => ({ select: jest.fn().mockRejectedValue(timeout()), rpc: jest.fn().mockRejectedValue(timeout()), rpcSingle: jest.fn().mockRejectedValue(timeout()) });
 const body = async (p: Promise<unknown>) => { const e = (await p.then(() => null, (x) => x)) as { getStatus(): number; getResponse(): unknown }; return [e.getStatus(), e.getResponse()]; };
 
 describe('database timeout mapping (mocked only)', () => {

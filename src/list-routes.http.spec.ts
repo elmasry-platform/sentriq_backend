@@ -19,7 +19,7 @@ describe('list routes: pagination and filters at HTTP level (mocked DB)', () => 
   beforeAll(async () => {
     const mod = await Test.createTestingModule({
       controllers: [FormsController, InspectionsController, SchedulesController],
-      providers: [FormsService, InspectionReadService, SchedulesService, { provide: InspectionSyncService, useValue: {} }, { provide: PostgrestService, useValue: { select, rpc: jest.fn().mockResolvedValue(true) } }],
+      providers: [FormsService, InspectionReadService, SchedulesService, { provide: InspectionSyncService, useValue: {} }, { provide: PostgrestService, useValue: { select, rpcSingle: jest.fn().mockResolvedValue(true) } }],
     }).overrideGuard(SupabaseAuthGuard).useValue({ canActivate: (c: { switchToHttp: () => { getRequest: () => { accessToken?: string; authUser?: { id: string } } } }) => { const r = c.switchToHttp().getRequest(); r.accessToken = 'tok'; r.authUser = { id: USER }; return true; } }).compile();
     app = mod.createNestApplication();
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));

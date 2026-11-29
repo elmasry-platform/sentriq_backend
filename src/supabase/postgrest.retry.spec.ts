@@ -38,4 +38,10 @@ describe('PostgREST rpc retry predicate (mocked only: no real database)', () => 
     const { f } = await run([lock, lock]);
     expect(f).toHaveBeenCalledTimes(2);
   });
+  it('rpcSingle: a lock timeout 55P03 is NOT retried: exactly 1 fetch call, and the error is passed on', async () => {
+    const f = jest.fn().mockImplementation(() => Promise.resolve(jsonRes(400, { code: '55P03', message: 'lock timeout' })));
+    (global as unknown as { fetch: unknown }).fetch = f;
+    await expect(svc().rpcSingle('can_list_inspections', {}, 't')).rejects.toBeDefined();
+    expect(f).toHaveBeenCalledTimes(1);
+  });
 });

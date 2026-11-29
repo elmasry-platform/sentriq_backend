@@ -90,6 +90,11 @@ export class PostgrestService {
     }
   }
 
+  /** One attempt, no lock-timeout retry: for read-only checks that sit in front of another call, so the request time stays bounded. */
+  async rpcSingle<T>(fn: string, args: Record<string, unknown>, accessToken: string): Promise<T> {
+    return this.rpcOnce<T>(fn, args, accessToken);
+  }
+
   private async rpcOnce<T>(fn: string, args: Record<string, unknown>, accessToken: string): Promise<T> {
     const res = await this.timed(() => fetch(`${this.config.supabaseUrl}/rest/v1/rpc/${fn}`, {
       method: 'POST',

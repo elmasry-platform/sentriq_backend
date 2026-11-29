@@ -28,10 +28,11 @@ export class InspectionReadService {
    * One cheap yes/no from the DB (api.can_list_inspections(p_tenant_id, p_site_id), caller token only): may this caller see at least one inspection row of this tenant (and site)?
    * A caller with no grant would make the list scan every row before RLS hides them; false means the answer is an empty list, not an error.
    * The function is a superset of the row policy (it never says false while rows are visible), so true still goes through the normal list query and RLS.
+   * Single attempt (no lock-timeout retry) so identity + check + list stays at 8.5 s worst case.
    * Anything other than a boolean is a broken answer: 502 database_error, never an empty list.
    */
   private async canList(token: string, tenantId: string, siteId?: string): Promise<boolean> {
-    const answer = await this.run(this.pg.rpc<unknown>('can_list_inspections', { p_tenant_id: tenantId, p_site_id: siteId ?? null }, token));
+    const answer = await this.run(this.pg.rpcSingle<unknown>('can_list_inspections', { p_tenant_id: tenantId, p_site_id: siteId ?? null }, token));
     if (typeof answer !== 'boolean') throw new BadGatewayException('database_error');
     return answer;
   }

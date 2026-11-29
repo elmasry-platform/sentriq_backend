@@ -7,7 +7,7 @@ import { ListInspectionsQuery, ReviewQueueQuery } from './read.dto';
 import { PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 
 const T = '33333333-3333-4333-8333-333333333333', I = '44444444-4444-4444-8444-444444444444';
-const svc = (select: jest.Mock, rpc: jest.Mock = jest.fn().mockResolvedValue(true)) => new InspectionReadService({ select, rpc } as unknown as PostgrestService);
+const svc = (select: jest.Mock, rpc: jest.Mock = jest.fn().mockResolvedValue(true)) => new InspectionReadService({ select, rpcSingle: rpc } as unknown as PostgrestService);
 const q = (o: Record<string, unknown>) => plainToInstance(ListInspectionsQuery, { tenantId: T, ...o });
 const errs = async (o: Record<string, unknown>) => (await validate(q(o), { whitelist: true, forbidNonWhitelisted: true })).length;
 
