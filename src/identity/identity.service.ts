@@ -58,6 +58,7 @@ export class IdentityService {
           apikey: this.config.supabaseAnonKey,
           authorization: `Bearer ${token}`,
         },
+        signal: AbortSignal.timeout(5000),
       });
     } catch {
       throw new ServiceUnavailableException('identity_provider_unreachable');

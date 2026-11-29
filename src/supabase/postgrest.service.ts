@@ -32,6 +32,8 @@ export class SyncCapException extends HttpException {
 }
 
 /** Retries after a lock timeout: at most 1 retry (2 attempts in total), 250 ms apart. Worst case about 2 x 3 s lock wait + 0.25 s = 6.3 s, inside the 10 s default function limit (vercel.json sets no maxDuration). */
+/** Every PostgREST call gives up after this long (the Vercel function limit is 10 s). A timeout surfaces as a plain error and maps to 502 database_error like any other DB failure. Without it a saturated PostgREST pool made a call hang for 60 s. */
+export const DB_CALL_TIMEOUT_MS = 8000;
 export const LOCK_RETRIES = 1;
 export const LOCK_RETRY_WAIT_MS = 250;
 
@@ -58,6 +60,7 @@ export class PostgrestService {
     const params = new URLSearchParams(query);
     const res = await fetch(`${this.config.supabaseUrl}/rest/v1/${resource}?${params.toString()}`, {
       headers: this.headers(accessToken),
+      signal: AbortSignal.timeout(DB_CALL_TIMEOUT_MS),
     });
     if (!res.ok) {
       throw await this.toError(res);
@@ -82,6 +85,7 @@ export class PostgrestService {
       method: 'POST',
       headers: { ...this.headers(accessToken), 'content-type': 'application/json' },
       body: JSON.stringify(args),
+      signal: AbortSignal.timeout(DB_CALL_TIMEOUT_MS),
     });
     if (!res.ok) {
       throw await this.toError(res);
