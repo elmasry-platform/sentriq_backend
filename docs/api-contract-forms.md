@@ -9,7 +9,7 @@ All routes: `Authorization: Bearer <user JWT>`. The backend forwards the JWT; Po
 |---|---|---|
 | GET /v1/forms?tenantId | api.v_forms | 200 list |
 | GET /v1/forms/:id | api.v_forms | 200 |
-| POST /v1/forms/validate {tenantId,...} (needs hse.forms.read) | form_validate | 200 error list (empty = valid) |
+| POST /v1/forms/validate {tenantId,...} (needs hse.forms.read) | form_validate | 200 `{valid, errors}`: `errors` is the DB list untouched, `valid` = the list is empty (an empty form gives `[{"code":"no_answerable_question"}]`, so `valid:false`) |
 | POST /v1/forms | form_create_draft | 201 {id} |
 | PUT /v1/forms/:id | form_save_draft (expectedRevision) | 200 |
 | POST /v1/forms/:id/submit | form_submit_for_approval | 204 |

@@ -22,8 +22,11 @@ export class FormsService {
     if (!rows.length) throw mapFormError(new (await import('../supabase/postgrest.service')).PostgrestError(404, undefined, 'form_not_found'));
     return rows[0];
   }
-  validate(token: string, d: ValidateFormDto) {
-    return this.run(this.pg.rpc('form_validate', { p_tenant_id: d.tenantId, p_title: d.title, p_languages: d.languages ?? DEFAULT_LANGS, p_definition: d.definition }, token));
+  /** 200 { valid, errors }. errors is the DB list untouched; valid is true only when that list is empty (an empty form returns [{"code":"no_answerable_question"}], so valid:false). */
+  async validate(token: string, d: ValidateFormDto): Promise<{ valid: boolean; errors: unknown[] }> {
+    const r = await this.run(this.pg.rpc<unknown>('form_validate', { p_tenant_id: d.tenantId, p_title: d.title, p_languages: d.languages ?? DEFAULT_LANGS, p_definition: d.definition }, token));
+    const errors = Array.isArray(r) ? r : [];
+    return { valid: errors.length === 0, errors };
   }
   create(token: string, d: CreateFormDto) {
     return this.run(this.pg.rpc<string>('form_create_draft', { p_tenant_id: d.tenantId, p_title: d.title, p_category: d.category, p_definition: d.definition, p_languages: d.languages ?? DEFAULT_LANGS }, token));
