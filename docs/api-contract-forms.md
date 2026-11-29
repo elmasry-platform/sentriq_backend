@@ -218,7 +218,7 @@ The body is `{code}` (and `message` only where noted). Show the UI text for the 
 | bearer_token_required / invalid_or_expired_token / invalid_token_payload | 401 | none: body is {statusCode, message, error}; key the UI on HTTP 401 (the same words come back in `message`; `unauthorized` with a code appears only on mine=true without a user, unreachable behind the guard) | Please sign in again. | يرجى تسجيل الدخول مرة أخرى. |
 | identity_provider_unreachable / identity_provider_error | 503 | none: body message is the name (no code, no Retry-After); a transient fault of the sign-in service, safe to try again | The sign-in service is unreachable. Try again in a moment. | خدمة تسجيل الدخول غير متاحة. حاول مرة أخرى بعد قليل. |
 | (rate limit) | 429 | Retry-After header | Too many requests. Wait a moment and try again. | طلبات كثيرة جدًا. انتظر قليلًا ثم حاول مرة أخرى. |
-| (lock timeout 55P03) | 503 | busy_retry | The system is busy. Try again in a moment. | النظام مشغول. حاول مرة أخرى بعد قليل. |
+| (lock timeout 55P03) / form_locked_try_again (DB 064) | 503 | busy_retry | The system is busy. Try again in a moment. | النظام مشغول. حاول مرة أخرى بعد قليل. |
 | (unmapped DB error) | 502 | database_error (text only) | Something went wrong on our side. Try again, and contact support if it continues. | حدث خطأ من جانبنا. حاول مرة أخرى، وتواصل مع الدعم إذا استمر الخطأ. |
 | payload_too_large | 413 | same | Too many changes at once. Sync again in smaller parts. | عدد التغييرات كبير دفعة واحدة. زامن مرة أخرى على دفعات أصغر. |
 | tenant_mismatch | 400 | same | This change belongs to a different company. | هذا التغيير يخص شركة أخرى. |

@@ -11,6 +11,8 @@ export function mapFormError(error: unknown): Error {
   // Our own call timeout. For a write the change may still have been applied: the caller must re-read before retrying.
   if (error.status === 504 && error.code === 'timeout') return new GatewayTimeoutException({ code: 'database_timeout', outcomeUnknown: true });
   const m = error.message;
+  // DB 064: a lock wait gave up (the statement did not run). Same answer as a lock timeout, mapped by name as well as by SQLSTATE.
+  if (m === 'form_locked_try_again') return new BusyException();
   const body = (code: string, extra: Record<string, unknown> = {}) => ({ code, ...extra });
   if (m === 'form_revision_conflict') return new ConflictException(body('form_revision_conflict'));
   if (m === 'form_locked_in_approval') return new HttpException(body('form_locked_in_approval'), 423);

@@ -47,6 +47,7 @@
   "form_not_permitted",
   "form_publish_requires_approval",
   "form_reason_required",
+  "form_locked_try_again",
   "form_retire_not_permitted",
   "form_unretire_not_permitted",
   "form_unretire_version_mismatch",
@@ -134,8 +135,7 @@
  ],
  "mapped_by_sqlstate": [
   "inspection review is stale",
-  "approved inspection is immutable",
-  "form_locked_try_again"
+  "approved inspection is immutable"
  ],
  "_note_trigger_names": "Names with spaces are table-trigger guards (direct writes). The Backend never writes tables, so 23514 ones are Backend/DB bugs and stay 502 on purpose. 40001 is a conflict: 409.",
  "_note_unreachable": "invalid_decision: the DTO only allows approve/return, so the DB name is unreachable from a route. evidence_confirm_moved_to_evidence_confirm is an old stub (22023) no route calls. evidence_is_final and evidence_report_fields_are_set_by_the_service are 068 trigger guards on direct table updates (42501): a Backend route never updates the table, and if one did it would be the generic 403 forbidden. inspection_returned is a computed name (raise exception '%' with a case) in the sync function: an op reason inside results[]."

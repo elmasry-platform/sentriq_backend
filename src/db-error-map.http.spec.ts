@@ -59,6 +59,8 @@ const CASES: Array<[Route, string, string, number, number, string]> = [
   [APPROVE, 'form_approver_must_differ_from_author', '42501', 403, 403, 'form_approver_must_differ_from_author'],
   [APPROVE, 'form_revision_conflict', 'P0409', 409, 409, 'form_revision_conflict'],
   [APPROVE, 'form_locked_in_approval', '23514', 423, 423, 'form_locked_in_approval'],
+  [APPROVE, 'form_locked_try_again', '55P03', 503, 503, 'busy_retry'],
+  [APPROVE, 'form_locked_try_again', '23514', 503, 503, 'busy_retry'],
   [CONFIRM, 'evidence_not_pending', '23514', 409, 409, 'evidence_not_pending'],
   [CONFIRM, 'evidence_not_found', 'P0002', 404, 404, 'evidence_not_found'],
   [SCHED_CANCEL, 'schedule_revision_conflict', 'P0409', 409, 409, 'schedule_revision_conflict'],
