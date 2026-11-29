@@ -395,4 +395,6 @@ Read from DE's local v3 texts of 084 and 085 (signatures from the migration text
 
 ## Timeouts (all routes)
 
-Every database call gives up after 3.5 s, the identity check after 2.5 s and a Storage call after 3 s, so one request stays inside the 10 s function limit. A database timeout answers 504 `database_timeout` with `outcomeUnknown: true`. For a read this is safe to repeat. For a WRITE the change may still have been applied: re-read the record (its revision) before sending the write again; do not treat it as a plain failure. `GET /v1/me/capabilities` without a valid `tenantId` answers 400 `invalid_tenant_id`.
+Every database call attempt gives up after 3 s, the identity check after 2.5 s and a Storage call after 3 s, so one request stays inside the 10 s function limit. A database timeout answers 504 `database_timeout` with `outcomeUnknown: true`. For a read this is safe to repeat. For a WRITE the change may still have been applied: re-read the record (its revision) before sending the write again; do not treat it as a plain failure. `GET /v1/me/capabilities` without a valid `tenantId` answers 400 `invalid_tenant_id`.
+
+Sync (`POST /v1/inspections/sync`) has no cap on the NUMBER of operations in a call; the only cap is the body size (900,000 bytes, 413 `payload_too_large`). A large batch can run longer than 3 s and answer 504 `database_timeout`. Send small batches. After a 504 resend the SAME batch unchanged: the DB replays operations it already applied by `clientOpId`, so the repeat is safe. Do not change the payload of a reused `clientOpId`.

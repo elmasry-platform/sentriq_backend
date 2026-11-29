@@ -32,8 +32,8 @@ export class SyncCapException extends HttpException {
 }
 
 /** Retries after a lock timeout: at most 1 retry (2 attempts in total), 250 ms apart. Worst case about 2 x 3 s lock wait + 0.25 s = 6.3 s, inside the 10 s default function limit (vercel.json sets no maxDuration). */
-/** Each PostgREST attempt gives up after this long. Budget inside the 10 s Vercel limit: identity check 2.5 s + 2 attempts x 3.5 s + 0.25 s retry wait = 9.75 s. A timeout is a PostgrestError (504, code 'timeout'). For a write the outcome is UNKNOWN: the statement may still have been applied. */
-export const DB_CALL_TIMEOUT_MS = 3500;
+/** Each PostgREST attempt gives up after this long. Budget inside the 10 s Vercel limit: identity check 2.5 s + 2 attempts x 3 s + 0.25 s retry wait = 8.75 s. A timeout is a PostgrestError (504, code 'timeout'). For a write the outcome is UNKNOWN: the statement may still have been applied. */
+export const DB_CALL_TIMEOUT_MS = 3000;
 export const LOCK_RETRIES = 1;
 export const LOCK_RETRY_WAIT_MS = 250;
 
