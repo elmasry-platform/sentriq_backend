@@ -7,7 +7,7 @@ import { decideMode, loadConfig } from './config';
 import { scrub } from './log';
 import { ALLOWED_RPCS, callRpc, DbClient, safeDbName } from './rpc';
 import { ALERT_PENDING_MINUTES, runOnce, RunOptions } from './run';
-import { EVIDENCE_BUCKET, HttpStorage, QUARANTINE_BUCKET, StorageClient } from './storage';
+import { EVIDENCE_BUCKET, HttpStorage, normEtag, QUARANTINE_BUCKET, StorageClient } from './storage';
 
 const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const asc = (s: string) => Array.from(s).map((c) => c.charCodeAt(0));
@@ -34,10 +34,10 @@ function mkDb(w: World) {
   };
   return { db, calls, names: () => calls.map((c) => /api\.(\w+)\(/.exec(c.text)?.[1]) };
 }
-function mkStorage(objects: Record<string, Uint8Array>, failMove = false) {
+function mkStorage(objects: Record<string, Uint8Array>, failMove = false, etags: Record<string, string | null> = {}) {
   const log: string[] = [];
   const st: StorageClient = {
-    async read(bucket, key) { log.push(`read:${bucket}:${key}`); const b = objects[key]; if (!b) throw new Error('storage_read_404'); return (async function* () { yield b.subarray(0, 5); yield b.subarray(5); })(); },
+    async read(bucket, key) { log.push(`read:${bucket}:${key}`); const b = objects[key]; if (!b) throw new Error('storage_read_404'); return { etag: etags[key] !== undefined ? etags[key] : `etag${key.split('/')[1]}`, chunks: (async function* () { yield b.subarray(0, 5); yield b.subarray(5); })() }; },
     async move(f, t, key) { log.push(`move:${f}:${t}:${key}`); if (failMove) throw new Error('storage_move_500'); },
     async remove(bucket, key) { log.push(`remove:${bucket}:${key}`); },
   };
@@ -160,14 +160,45 @@ describe('Worker draft (mocked only: no database, no Storage, no TEST)', () => {
   });
 
   it('HttpStorage: the token only goes in the authorization header; only the two buckets; bad keys refused; 404 on delete is fine', async () => {
-    const f = jest.fn().mockResolvedValue({ ok: true, status: 200, body: { getReader: () => ({ read: async () => ({ done: true }), cancel: async () => undefined }) } });
+    const f = jest.fn().mockResolvedValue({ ok: true, status: 200, headers: new Headers(), body: { getReader: () => ({ read: async () => ({ done: true }), cancel: async () => undefined }) } });
     const st = new HttpStorage('https://abcd.supabase.co', 'TOK', f as never); const sig = new AbortController().signal;
-    for await (const _ of await st.read(EVIDENCE_BUCKET, 'a b/c.jpg', sig)) { void _; }
+    for await (const _ of (await st.read(EVIDENCE_BUCKET, 'a b/c.jpg', sig)).chunks) { void _; }
     expect(f.mock.calls[0][0]).toBe('https://abcd.supabase.co/storage/v1/object/authenticated/sentriq-hse-evidence/a%20b/c.jpg'); expect(f.mock.calls[0][1].headers.authorization).toBe('Bearer TOK');
     await st.move(EVIDENCE_BUCKET, QUARANTINE_BUCKET, 'k/1', sig);
     expect(JSON.parse(f.mock.calls[1][1].body)).toEqual({ bucketId: EVIDENCE_BUCKET, sourceKey: 'k/1', destinationBucket: QUARANTINE_BUCKET, destinationKey: 'k/1' }); expect(String(f.mock.calls[1][0])).not.toContain('TOK');
     await expect(st.read('public-bucket', 'k', sig)).rejects.toThrow('storage_target_refused'); await expect(st.remove(EVIDENCE_BUCKET, '../x', sig)).rejects.toThrow('storage_target_refused');
     const g = jest.fn().mockResolvedValue({ ok: false, status: 404 }); await expect(new HttpStorage('https://abcd.supabase.co', 'TOK', g as never).remove(EVIDENCE_BUCKET, 'k', sig)).resolves.toBeUndefined();
     expect(f).toHaveBeenCalledTimes(2);
+  });
+
+  it('revision 461: an unexpected refusal alerts; the same file refused 3 runs in a row alerts; a mismatch of ETag is refused; sslmode in the URL is refused; a token refusal has its own name', async () => {
+    // (1) unexpected refusal name is an error and an alert
+    const w1 = mkDb({ pending: [row(1, JPEG, 'image/jpeg')], failReport: { [U(1)]: 'evidence_hash_mismatch' } });
+    const a = await runOnce(w1.db, mkStorage({ 't/1/file': JPEG }).st, sink().log, opts({ apply: true }));
+    expect(a.errors).toBe(1); expect(a.alerts).toContain('errors');
+    // benign refusal alone: no alert on the first run, alert on the third run in a row, reset when the file stops being refused
+    let saved: Record<string, number> = {}; const store = { load: () => ({ ...saved }), save: (r: Record<string, number>) => { saved = { ...r }; } };
+    const results: string[][] = [];
+    for (let i = 0; i < 3; i++) { const w = mkDb({ pending: [row(2, JPEG, 'image/jpeg')], failReport: { [U(2)]: 'evidence_not_pending' } }); results.push((await runOnce(w.db, mkStorage({ 't/2/file': JPEG }).st, sink().log, opts({ apply: true, refusals: store }))).alerts); }
+    expect(results).toEqual([[], [], ['same_file_refused_3_runs']]); expect(saved).toEqual({ [U(2)]: 3 });
+    await runOnce(mkDb({ pending: [] }).db, mkStorage({}).st, sink().log, opts({ apply: true, refusals: store })); expect(saved).toEqual({});
+    // dry-run does not touch the store
+    saved = { [U(2)]: 2 }; await runOnce(mkDb({ pending: [row(2, JPEG, 'image/jpeg')] }).db, mkStorage({ 't/2/file': JPEG }).st, sink().log, opts({ refusals: store })); expect(saved).toEqual({ [U(2)]: 2 });
+    // (3) ETag race: other etag, or none, is refused and nothing is reported
+    for (const et of ['etagOTHER', null]) {
+      const w = mkDb({ pending: [row(3, JPEG, 'image/jpeg')] }); const l = sink();
+      const sum = await runOnce(w.db, mkStorage({ 't/3/file': JPEG }, false, { 't/3/file': et }).st, l.log, opts({ apply: true }));
+      expect(sum.errors).toBe(1); expect(sum.typeVerified).toBe(0); expect(w.names()).not.toContain('evidence_worker_report_scan');
+    }
+    // ETag header form: weak marker and quotes are ignored
+    expect(normEtag('W/"abc"')).toBe('abc'); expect(normEtag('"abc"')).toBe('abc'); expect(normEtag(null)).toBeNull(); expect(normEtag('')).toBeNull();
+    const f = jest.fn().mockResolvedValue({ ok: true, status: 200, headers: new Headers({ etag: '"e1"' }), body: new Response('abc').body });
+    const r = await new HttpStorage('https://abcd.supabase.co', 'TOK', f as never).read(EVIDENCE_BUCKET, 'k', AbortSignal.timeout(1000)); expect(r.etag).toBe('e1');
+    const g = jest.fn().mockResolvedValue({ ok: false, status: 401, headers: new Headers() });
+    await expect(new HttpStorage('https://abcd.supabase.co', 'TOK', g as never).read(EVIDENCE_BUCKET, 'k', AbortSignal.timeout(1000))).rejects.toThrow('storage_token_refused');
+    // (5) TLS settings inside the URL are refused (node-pg would let them override the code's ssl option)
+    const env = { WORKER_DATABASE_URL: 'postgresql://sentriq_evidence_worker:PW@h/db', WORKER_SUPABASE_URL: 'https://abcd.supabase.co', WORKER_STORAGE_TOKEN: 'T' };
+    expect(() => loadConfig(env)).not.toThrow();
+    for (const q of ['sslmode=require', 'sslmode=no-verify', 'ssl=false', 'sslrootcert=x']) expect(() => loadConfig({ ...env, WORKER_DATABASE_URL: `${env.WORKER_DATABASE_URL}?${q}` })).toThrow('config_refused:tls_set_in_url');
   });
 });

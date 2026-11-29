@@ -1,3 +1,4 @@
+import { fileRefusalStore } from './refusals';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { decideMode, loadConfig } from './config';
@@ -28,7 +29,7 @@ async function main(): Promise<number> {
     const { Client } = require('pg') as { Client: new (c: { connectionString: string; ssl: boolean | { rejectUnauthorized: boolean }; connectionTimeoutMillis: number }) => DbClient & { connect(): Promise<void> } };
     const c = new Client({ connectionString: cfg.databaseUrl, ssl: { rejectUnauthorized: true }, connectionTimeoutMillis: 10000 });
     await c.connect(); db = c;
-    const s = await runOnce(db, new HttpStorage(cfg.supabaseUrl, cfg.storageToken), stdoutLogger, { apply, limit: 20, objectTimeoutMs: 60000, deadlineMs: 5 * 60 * 1000 });
+    const s = await runOnce(db, new HttpStorage(cfg.supabaseUrl, cfg.storageToken), stdoutLogger, { apply, refusals: fileRefusalStore(process.env.WORKER_STATE_PATH || join(tmpdir(), 'sentriq-evidence-worker-refusals.json')), limit: 20, objectTimeoutMs: 60000, deadlineMs: 5 * 60 * 1000 });
     return s.errors > 0 ? 1 : s.alerts.length > 0 ? 2 : 0;
   } catch { stdoutLogger('run_failed', { reason: 'connect_or_run_failure' }); return 1; }
   finally { await db?.end().catch(() => undefined); release(); }

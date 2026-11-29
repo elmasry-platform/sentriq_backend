@@ -14,7 +14,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): WorkerConfig {
   // The login must be the limited role (the pooler form is "<role>.<project-ref>"). Any other login (postgres, service_role, an owner) is refused before connecting.
   const user = decodeURIComponent(u.username);
   if (user !== WORKER_ROLE && !user.startsWith(`${WORKER_ROLE}.`)) throw new Error('config_refused:database_login_is_not_the_worker_role');
-  if (u.searchParams.get('sslmode') === 'disable') throw new Error('config_refused:tls_required');
+  // node-pg lets a sslmode parameter in the URL override the ssl option set in code. Refuse any such parameter; the code sets TLS with certificate checks itself.
+  for (const k of ['sslmode', 'ssl', 'sslcert', 'sslkey', 'sslrootcert']) if (u.searchParams.has(k)) throw new Error('config_refused:tls_set_in_url');
   return { databaseUrl, supabaseUrl, storageToken };
 }
 

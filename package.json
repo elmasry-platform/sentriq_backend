@@ -11,7 +11,8 @@
     "test": "jest",
     "test:e2e": "jest --config test/jest-e2e.json",
     "worker:build": "tsc -p worker/tsconfig.json",
-    "worker:once": "node dist-worker/worker/src/main.js"
+    "worker:install": "npm ci --ignore-scripts --prefix worker",
+    "worker:once": "NODE_PATH=worker/node_modules node dist-worker/worker/src/main.js"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.0",

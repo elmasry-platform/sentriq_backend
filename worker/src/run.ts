@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { detectKind, PREFIX_BYTES } from '../../src/evidence/content-signature';
 import { callRpc, DbClient, RpcError } from './rpc';
 import { Logger } from './log';
-import { EVIDENCE_BUCKET, QUARANTINE_BUCKET, StorageClient, validKey } from './storage';
+import { EVIDENCE_BUCKET, normEtag, QUARANTINE_BUCKET, StorageClient, validKey } from './storage';
 
 /**
  * One run: type check of pending files, move of rejected-as-infected files to quarantine, cleanup of expired objects. Then it returns and the process exits.
@@ -16,16 +16,23 @@ export const ALERT_QUARANTINE_MINUTES = 15;
 const KIND_MIME = { jpeg: 'image/jpeg', png: 'image/png', pdf: 'application/pdf' } as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export interface RunOptions { apply: boolean; limit: number; objectTimeoutMs: number; deadlineMs: number; now?: () => number }
+export interface RunOptions { apply: boolean; limit: number; objectTimeoutMs: number; deadlineMs: number; now?: () => number; refusals?: RefusalStore }
+/** Counts, per evidence id, in how many runs in a row the database refused the report. Ids only. Same host only. */
+export interface RefusalStore { load(): Record<string, number>; save(r: Record<string, number>): void }
+/** Refusals that happen in normal races (the row changed while the Worker read it). Every other refusal name raises an alert. */
+export const BENIGN_REFUSALS = new Set(['evidence_not_pending', 'evidence_object_changed']);
+export const REPEAT_REFUSAL_RUNS = 3;
 export interface Summary {
   mode: 'dry-run' | 'apply'; pendingSeen: number; typeVerified: number; typeRejected: number; reportRefused: number; errors: number;
   quarantineSeen: number; quarantined: number; cleanupExpired: number; deletable: number; deleted: number; deadlineHit: boolean; backlogMayRemain: boolean; backlogAgeUnknown: boolean; alerts: string[];
 }
 const ageMinutes = (iso: unknown, now: number): number | null => { if (typeof iso !== 'string') return null; const t = Date.parse(iso); return Number.isFinite(t) ? Math.max(0, (now - t) / 60000) : null; };
 
-async function inspect(storage: StorageClient, key: string, wantAll: boolean, expectedSize: number, timeoutMs: number): Promise<{ prefix: Uint8Array; sha256?: string; size: number }> {
+async function inspect(storage: StorageClient, key: string, wantAll: boolean, expectedSize: number, timeoutMs: number, listedEtag: string): Promise<{ prefix: Uint8Array; sha256?: string; size: number }> {
   const signal = AbortSignal.timeout(timeoutMs);
-  const chunks = await storage.read(EVIDENCE_BUCKET, key, signal);
+  const { etag, chunks } = await storage.read(EVIDENCE_BUCKET, key, signal);
+  // The object may have been replaced between the list and the read. The read response must carry the same ETag as the listed one (refuse on mismatch or when missing).
+  if (etag === null || etag !== normEtag(listedEtag)) throw new Error('object_etag_differs');
   const prefix = new Uint8Array(PREFIX_BYTES); let have = 0, size = 0; const h = wantAll ? createHash('sha256') : null;
   for await (const c of chunks) {
     size += c.length;
@@ -49,7 +56,7 @@ export async function runOnce(db: DbClient, storage: StorageClient, log: Logger,
   let pending: unknown[] = [];
   try { const r = await callRpc(db, 'evidence_worker_pending_scans', [o.limit]); pending = Array.isArray(r) ? r : []; if (!Array.isArray(r)) fail('pending_bad_shape', new Error('shape')); } catch (e) { fail('pending_failed', e); }
   s.pendingSeen = pending.length; s.backlogMayRemain = pending.length >= o.limit;
-  let oldestPending: number | null = null;
+  let oldestPending: number | null = null; const refusedNow: Record<string, number> = {}; const prevRefusals = o.refusals?.load() ?? {};
   for (const raw of pending) {
     if (expired()) break;
     const r = raw as Record<string, unknown>;
@@ -57,7 +64,7 @@ export async function runOnce(db: DbClient, storage: StorageClient, log: Logger,
     const a = ageMinutes(r?.createdAt, now()); if (a === null) s.backlogAgeUnknown = true; else oldestPending = Math.max(oldestPending ?? 0, a);
     if (!UUID.test(id) || !UUID.test(String(r.tenantId)) || !validKey(r.storageKey) || typeof r.mimeType !== 'string' || typeof r.fileName !== 'string' || !Number.isSafeInteger(r.sizeBytes) || (r.sizeBytes as number) <= 0 || (r.sizeBytes as number) > MAX_OBJECT_BYTES || !UUID.test(String(r.objectId)) || typeof r.objectEtag !== 'string') { fail('pending_row_refused', new Error('row'), { evidenceId: UUID.test(id) ? id : 'unknown' }); continue; }
     try {
-      const got = await inspect(storage, r.storageKey as string, o.apply, r.sizeBytes as number, o.objectTimeoutMs);
+      const got = await inspect(storage, r.storageKey as string, o.apply, r.sizeBytes as number, o.objectTimeoutMs, r.objectEtag as string);
       const kind = detectKind(got.prefix);
       const typeOk = kind !== null && KIND_MIME[kind] === (r.mimeType as string).toLowerCase();
       if (!o.apply) { typeOk ? s.typeVerified++ : s.typeRejected++; log('would_report', { evidenceId: id, typeVerified: typeOk }); continue; }
@@ -66,7 +73,7 @@ export async function runOnce(db: DbClient, storage: StorageClient, log: Logger,
         : [r.tenantId, id, 'type_rejected', null, null, null, null, null]);
       typeOk ? s.typeVerified++ : s.typeRejected++; log('reported', { evidenceId: id, typeVerified: typeOk });
     } catch (e) {
-      if (e instanceof RpcError) { s.reportRefused++; log('report_refused', { evidenceId: id, reason: e.name2 }); } else fail('scan_failed', e, { evidenceId: id });
+      if (e instanceof RpcError) { s.reportRefused++; refusedNow[id] = (prevRefusals[id] ?? 0) + 1; if (BENIGN_REFUSALS.has(e.name2)) log('report_refused', { evidenceId: id, reason: e.name2 }); else fail('report_refused_unexpected', e, { evidenceId: id }); } else fail('scan_failed', e, { evidenceId: id });
     }
   }
 
@@ -105,6 +112,8 @@ export async function runOnce(db: DbClient, storage: StorageClient, log: Logger,
     }
   } catch (e) { fail('cleanup_failed', e); }
 
+  if (o.apply && o.refusals) { try { o.refusals.save(refusedNow); } catch { fail('refusal_store_failed', new Error('store')); } }
+  if (Object.values(refusedNow).some((n) => n >= REPEAT_REFUSAL_RUNS)) s.alerts.push('same_file_refused_3_runs');
   // alerts (the Worker only raises them in its log and exit code; who receives them is the runner's job)
   if (s.errors > 0) s.alerts.push('errors');
   if (s.deadlineHit) s.alerts.push('deadline_hit');
