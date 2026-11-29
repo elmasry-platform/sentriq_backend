@@ -1,4 +1,4 @@
-/** Product defaults awaiting Mohamed's confirmation. One constant each; change here only. */
+/** Product defaults pending product confirmation. One constant each; change here only. */
 export const EVIDENCE_POLICY = {
   maxImageBytes: 10 * 1024 * 1024,
   maxFileBytes: 25 * 1024 * 1024,
@@ -13,7 +13,7 @@ export const EVIDENCE_POLICY = {
 /** Flip to true only when DE's api.evidence_usage exists on the target DB. While false the Backend does not call it and the DB trigger alone enforces totals. */
 export const evidenceFlags = { usageRpc: false, contentCheck: false };
 /** contentCheck: when true, confirm first reads the first bytes of the stored object (draft api.evidence_get_pending) and refuses a mismatch. OFF: not enforceable by the Backend alone, see content-signature.ts. */
-/** Mohamed (27729263, confirmed 27764778): hybrid. Resume at the returning stage only if every changed answer was flagged; otherwise restart at stage 1. */
+/** Hybrid policy, see docs. Resume at the returning stage only if every changed answer was flagged; otherwise restart at stage 1. */
 export const RETURN_ROUTING = 'hybrid_flagged_only_resumes' as const;
 export const UNCHANGED_REPLY_MIN_CHARS = 10;
 /** SPEC ONLY. The database computes the route (inspection_review_decide / inspection_resubmit) from stored answers; the backend never decides it. A parity test against the DB function is added once DE publishes it. */

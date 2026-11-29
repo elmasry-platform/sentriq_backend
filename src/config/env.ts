@@ -3,7 +3,7 @@ export interface AppConfig {
   nodeEnv: string;
   supabaseUrl: string;
   supabaseAnonKey: string;
-  /** Seconds a VERIFIED token is remembered in memory (0 = off, max 60). Off by default: a signed-out or revoked session would still pass for up to this long. Mohamed decides. */
+  /** Seconds a VERIFIED token is remembered in memory (0 = off, max 60). Off by default: a signed-out or revoked session would still pass for up to this long. Product default, see docs. */
   authCacheSeconds?: number;
 }
 
