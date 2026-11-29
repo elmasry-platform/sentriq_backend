@@ -13,7 +13,10 @@ describe('forms validate result (mocked only)', () => {
   it('empty list: valid is true', async () => {
     expect(await svcWith([]).validate('t', emptyForm)).toEqual({ valid: true, errors: [] });
   });
-  it('a null DB answer is treated as an empty list (valid:true)', async () => {
-    expect(await svcWith(null).validate('t', emptyForm)).toEqual({ valid: true, errors: [] });
+  it('a non-array DB answer (null, object, string) is a 502 database_error, never valid:true', async () => {
+    for (const bad of [null, {}, 'ok', { errors: [] }]) {
+      const e = (await svcWith(bad).validate('t', emptyForm).then(() => null, (x) => x)) as { getStatus(): number; getResponse(): unknown };
+      expect([e.getStatus(), e.getResponse()]).toEqual([502, expect.objectContaining({ message: 'database_error' })]);
+    }
   });
 });

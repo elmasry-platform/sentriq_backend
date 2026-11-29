@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadGatewayException, Injectable } from '@nestjs/common';
 import { PostgrestService } from '../supabase/postgrest.service';
 import { mapFormError } from './form-errors';
 import { ApproveFormDto, CloneFormDto, CreateFormDto, ReturnFormDto, SaveFormDto, StatusFormDto, SubmitFormDto, ValidateFormDto, ListFormsQuery } from './dto';
@@ -25,7 +25,8 @@ export class FormsService {
   /** 200 { valid, errors }. errors is the DB list untouched; valid is true only when that list is empty (an empty form returns [{"code":"no_answerable_question"}], so valid:false). */
   async validate(token: string, d: ValidateFormDto): Promise<{ valid: boolean; errors: unknown[] }> {
     const r = await this.run(this.pg.rpc<unknown>('form_validate', { p_tenant_id: d.tenantId, p_title: d.title, p_languages: d.languages ?? DEFAULT_LANGS, p_definition: d.definition }, token));
-    const errors = Array.isArray(r) ? r : [];
+    if (!Array.isArray(r)) throw new BadGatewayException('database_error'); // never answer valid:true on an unexpected shape
+    const errors = r;
     return { valid: errors.length === 0, errors };
   }
   create(token: string, d: CreateFormDto) {

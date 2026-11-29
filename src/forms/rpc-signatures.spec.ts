@@ -9,7 +9,7 @@ const U = '11111111-1111-4111-8111-111111111111';
 
 describe('forms RPC argument names match the DB signatures', () => {
   const calls: Array<[string, Record<string, unknown>]> = [];
-  const rpc = jest.fn(async (fn: string, args: Record<string, unknown>) => { calls.push([fn, args]); return null; });
+  const rpc = jest.fn(async (fn: string, args: Record<string, unknown>) => { calls.push([fn, args]); return fn === 'form_validate' ? [] : null; });
   const svc = new FormsService({ rpc, select: jest.fn() } as unknown as PostgrestService);
   const base = { expectedRevision: 1 };
   beforeAll(async () => {
