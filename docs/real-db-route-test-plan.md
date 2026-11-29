@@ -12,7 +12,7 @@ Run only after: the DB steps below are applied on TEST by the agreed apply proce
 - Stop on the first unexpected 5xx. No retries of conflicts (P0409/40001 are 409).
 - Report: per route, request, status, code, pass/fail, plus the head and tree hash of the Backend. Say "real DB" only for what actually ran.
 
-## Step order (follows the DB order in the owner's relayed decisions, Telegram 30191513/14, 30679820)
+## Step order (follows the DB order agreed for the apply process)
 Needs 058/059 (already on TEST): forms.
 Needs 060, 061, 062, 064 (each applied separately): inspection start/answers/findings/submit paths, review, history, reasons.
 Needs 067 then 072 as a pair: evidence and sync.
