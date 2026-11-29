@@ -1,5 +1,5 @@
 import {
-  BadGatewayException, ConflictException, ForbiddenException, HttpException, NotFoundException,
+  BadGatewayException, ConflictException, GatewayTimeoutException, ForbiddenException, HttpException, NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { BusyException, isLockTimeout, PostgrestError } from '../supabase/postgrest.service';
@@ -8,6 +8,8 @@ import { BusyException, isLockTimeout, PostgrestError } from '../supabase/postgr
 export function mapFormError(error: unknown): Error {
   if (!(error instanceof PostgrestError)) return error as Error;
   if (isLockTimeout(error)) return new BusyException();
+  // Our own call timeout. For a write the change may still have been applied: the caller must re-read before retrying.
+  if (error.status === 504 && error.code === 'timeout') return new GatewayTimeoutException({ code: 'database_timeout', outcomeUnknown: true });
   const m = error.message;
   const body = (code: string, extra: Record<string, unknown> = {}) => ({ code, ...extra });
   if (m === 'form_revision_conflict') return new ConflictException(body('form_revision_conflict'));

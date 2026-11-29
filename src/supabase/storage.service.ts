@@ -11,7 +11,7 @@ export class StorageService {
       method: 'POST',
       headers: { apikey: this.config.supabaseAnonKey, authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify({ expiresIn }),
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(3000),
     });
     if (!res.ok) throw new Error(`storage_sign_${res.status}`);
     const body = (await res.json()) as { signedURL?: string };
@@ -23,7 +23,7 @@ export class StorageService {
    *  Not verified: whether Storage honours a Range header, so this reads the stream and cancels it. */
   async readPrefix(bucket: string, path: string, maxBytes: number, token: string): Promise<Uint8Array> {
     const res = await fetch(`${this.config.supabaseUrl}/storage/v1/object/authenticated/${encodeURIComponent(bucket)}/${path.split('/').map(encodeURIComponent).join('/')}`, {
-      method: 'GET', headers: { apikey: this.config.supabaseAnonKey, authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000),
+      method: 'GET', headers: { apikey: this.config.supabaseAnonKey, authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(3000),
     });
     if (!res.ok || !res.body) throw new Error(`storage_read_${res.status}`);
     const reader = res.body.getReader(); const out = new Uint8Array(maxBytes); let n = 0;

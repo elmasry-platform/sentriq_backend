@@ -32,8 +32,8 @@ export class SyncCapException extends HttpException {
 }
 
 /** Retries after a lock timeout: at most 1 retry (2 attempts in total), 250 ms apart. Worst case about 2 x 3 s lock wait + 0.25 s = 6.3 s, inside the 10 s default function limit (vercel.json sets no maxDuration). */
-/** Every PostgREST call gives up after this long (the Vercel function limit is 10 s). A timeout surfaces as a plain error and maps to 502 database_error like any other DB failure. Without it a saturated PostgREST pool made a call hang for 60 s. */
-export const DB_CALL_TIMEOUT_MS = 8000;
+/** Each PostgREST attempt gives up after this long. Budget inside the 10 s Vercel limit: identity check 2.5 s + 2 attempts x 3.5 s + 0.25 s retry wait = 9.75 s. A timeout is a PostgrestError (504, code 'timeout'). For a write the outcome is UNKNOWN: the statement may still have been applied. */
+export const DB_CALL_TIMEOUT_MS = 3500;
 export const LOCK_RETRIES = 1;
 export const LOCK_RETRY_WAIT_MS = 250;
 
@@ -58,10 +58,10 @@ export class PostgrestService {
 
   async select<T>(resource: string, query: Record<string, string>, accessToken: string): Promise<T> {
     const params = new URLSearchParams(query);
-    const res = await fetch(`${this.config.supabaseUrl}/rest/v1/${resource}?${params.toString()}`, {
+    const res = await this.timed(() => fetch(`${this.config.supabaseUrl}/rest/v1/${resource}?${params.toString()}`, {
       headers: this.headers(accessToken),
       signal: AbortSignal.timeout(DB_CALL_TIMEOUT_MS),
-    });
+    }));
     if (!res.ok) {
       throw await this.toError(res);
     }
@@ -81,16 +81,27 @@ export class PostgrestService {
   }
 
   private async rpcOnce<T>(fn: string, args: Record<string, unknown>, accessToken: string): Promise<T> {
-    const res = await fetch(`${this.config.supabaseUrl}/rest/v1/rpc/${fn}`, {
+    const res = await this.timed(() => fetch(`${this.config.supabaseUrl}/rest/v1/rpc/${fn}`, {
       method: 'POST',
       headers: { ...this.headers(accessToken), 'content-type': 'application/json' },
       body: JSON.stringify(args),
       signal: AbortSignal.timeout(DB_CALL_TIMEOUT_MS),
-    });
+    }));
     if (!res.ok) {
       throw await this.toError(res);
     }
     return (await res.json()) as T;
+  }
+
+  /** Turns an abort/timeout of the fetch into a PostgrestError(504, 'timeout'). Other fetch errors are left as they are. */
+  private async timed(call: () => Promise<Response>): Promise<Response> {
+    try {
+      return await call();
+    } catch (e) {
+      const name = (e as { name?: string })?.name;
+      if (name === 'TimeoutError' || name === 'AbortError') throw new PostgrestError(504, 'timeout', 'db_call_timeout');
+      throw e;
+    }
   }
 
   private async toError(res: Response): Promise<PostgrestError> {

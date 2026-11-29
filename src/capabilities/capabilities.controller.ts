@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, ParseUUIDPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpCode, ParseUUIDPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { AuthenticatedRequest, SupabaseAuthGuard } from '../identity/supabase-auth.guard';
 import { AuthUser } from '../identity/identity.service';
 import { CapabilitiesService } from './capabilities.service';
@@ -10,7 +10,7 @@ export class CapabilitiesController {
   constructor(private readonly capabilities: CapabilitiesService) {}
 
   @Get('me/capabilities')
-  getCapabilities(@Req() req: AuthenticatedRequest, @Query('tenantId', ParseUUIDPipe) tenantId: string) {
+  getCapabilities(@Req() req: AuthenticatedRequest, @Query('tenantId', new ParseUUIDPipe({ exceptionFactory: () => new BadRequestException({ code: 'invalid_tenant_id' }) })) tenantId: string) {
     return this.capabilities.getCapabilities(
       req.authUser as AuthUser,
       req.accessToken as string,

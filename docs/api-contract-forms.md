@@ -392,3 +392,7 @@ Read from DE's local v3 texts of 084 and 085 (signatures from the migration text
 - **Unique storage key.** 084 adds a global unique constraint on `storage_key`. A duplicate is not yet mapped by the Backend; DE has to name the error.
 - **Retention (draft 085).** Pending 24 hours, Temporary, Orphaned and Rejected 7 days, Infected 30 days inside Quarantine. `evidence_worker_cleanup` with the dry-run flag lists what would be removed; a real call also rejects expired pending rows.
 - **Nothing here is run.** No route on this page has been run against a real database or Storage.
+
+## Timeouts (all routes)
+
+Every database call gives up after 3.5 s, the identity check after 2.5 s and a Storage call after 3 s, so one request stays inside the 10 s function limit. A database timeout answers 504 `database_timeout` with `outcomeUnknown: true`. For a read this is safe to repeat. For a WRITE the change may still have been applied: re-read the record (its revision) before sending the write again; do not treat it as a plain failure. `GET /v1/me/capabilities` without a valid `tenantId` answers 400 `invalid_tenant_id`.
