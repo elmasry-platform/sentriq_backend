@@ -2,7 +2,7 @@
 
 > See also: [test-apply-060-067.md](test-apply-060-067.md) (must be applied first), [../api-contract-forms.md](../api-contract-forms.md) (Evidence section), [../README.md](../README.md).
 Project: SENTRIQ TEST, ref `ekwimtbmfouiobjwpuev`, only. No production, no service-role key. 068 comes AFTER 060, 061, 062, 064, 067 (plan file 1). Nothing here is applied or approved; the owner's go is a separate approval line.
-068 review status is and is not evidence here. File hash prefixes from that relay: migration cbf70154da, rollback 5b1dede228. Facts below marked (DE) come from DE's real files ; I have not read the SQL files myself (not in my sandbox).
+068 review status is not evidence here. File hash prefixes: migration cbf70154da, rollback 5b1dede228. Facts below marked (DE) come from DE's real files; I have not read the SQL files myself (not in my sandbox).
 
 ## Approvals needed (separate, from Mohamed through the parent; none exists)
 A. Apply of 068 on TEST (after 060 to 067), including the live bucket change below and the BACKFILL UPDATE of hse.evidence_files.inspection_id, which is the FIRST DATA WRITE in the whole 060 to 068 set (per the design review; I did not re-check 060 to 067 for data writes, and every step also inserts its schema_migrations row).
@@ -49,6 +49,6 @@ Version 202611250068. Files (DE): supabase/migrations/202611250068_hse_evidence_
 - A rollback after approval B leaves the test row and its storage object in place with their data columns dropped.
 
 ## Open items
-- Head received (6b6b56f). Expected check values were given (DE; I have not run any of them.
+- Head received (6b6b56f). Expected check values were given (DE); I have not run any of them.
 - DE plans a DB 070 (v_review_queue, flagged_question_ids on v_inspection_reviews, photo_refs on v_findings, review-key read on findings). It is NOT part of this plan; if it is applied later it gets its own plan.
 - The scanner and cleanup owner is UNDECIDED (Mohamed, 10 AM). After 068, confirm and download are refused for every file until it exists.

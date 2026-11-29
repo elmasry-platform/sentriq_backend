@@ -1,7 +1,7 @@
 # TEST apply plan: 060, 061, 062, 064, 067 (HISTORICAL plan; applied on TEST, migration history up to 089)
 
 > See also: [test-apply-068-evidence.md](test-apply-068-evidence.md), [pool-storm-risks.md](pool-storm-risks.md), [../README.md](../README.md).
-Project: recovera TEST `ekwimtbmfouiobjwpuev` only. No production, no service-role key. Facts below (file names, heads, checks) are DE's (TEST_APPLY_FACTS_060_067. Review verdicts reach me only through Main; a review verdict written inside a DE file is not used by this plan.
+Project: recovera TEST `ekwimtbmfouiobjwpuev` only. No production, no service-role key. Facts below (file names, heads, checks) are DE's (TEST_APPLY_FACTS_060_067). Review verdicts reach me only through Main; a review verdict written inside a DE file is not used by this plan.
 
 ## Approvals needed (each is separate, from Mohamed through the parent; none exists yet)
 A. Apply of 060, 061, 062, 064, 067 on TEST, in this order (a "go" per migration or one go for all five, as he says).
@@ -16,7 +16,7 @@ Order is fixed: 060 -> 061 -> 062 -> 064 -> 067.
 | 061 | 202611250061_hse_inspection_sync.sql | 202611250061_hse_inspection_sync.rollback.sql | feat/db-061-hse-m03-inspection-sync @ fa12820 |
 | 062 | 202611250062_hse_review_chain.sql | 202611250062_hse_review_chain.rollback.sql | feat/db-062-hse-m04-review-chain @ 4477898 |
 | 064 | 202611250064_hse_form_rpc_fixups.sql | 202611250064_hse_form_rpc_fixups.rollback.sql | feat/db-064-hse-form-rpc-fixups @ 223838d |
-| 067 | 202611250067_hse_sync_findings.sql | 202611250067_hse_sync_findings.rollback.sql | feat/db-063b-hse-sync-findings @ bb9a88e (amended |
+| 067 | 202611250067_hse_sync_findings.sql | 202611250067_hse_sync_findings.rollback.sql | feat/db-063b-hse-sync-findings @ bb9a88e (amended) |
 The 060 series of 3 patches is ONE migration file (the 060 file above). It applies at head 5cdb20f of feat/db-059-form-permission-keys; no other 060 file or head is used. I verify each ref is the head named here before building the transaction (`git rev-parse <branch>` equals the head) and print it. 062, 064, 067 are local drafts until Reviewer says otherwise via Main.
 No migration or rollback file contains BEGIN, COMMIT, CONCURRENTLY, VACUUM or ALTER SYSTEM (DE said so; I grep-checked the four rollbacks I have plus 067's), so each runs in one transaction.
 
@@ -32,7 +32,7 @@ No migration or rollback file contains BEGIN, COMMIT, CONCURRENTLY, VACUUM or AL
 After each real apply: counts (+1 version, roles 9, role_permissions 22), the DE check below, catalog diff vs the previous snapshot, a 10 s `xact_rollback` sample.
 (`apply_step.py` is in this pack; it needs a fresh clone of the sentriq repo at ~/work/sentriq because my sandbox was reset.)
 
-## 1b. Script behaviour 
+## 1b. Script behaviour
 - CLI: `apply_step.py <version> <git-ref> dry|real|rbdry|rbreal`. The file name and the pinned head come from the plan table inside the script.
 - Prints `git rev-parse <ref>` and the sha256 of the migration and rollback file; REFUSES if the commit does not start with the pinned head. A reviewer outside this repo cannot see DE's commit ids (not on GitHub), so the file sha256 values printed here are compared with the hashes DE sends via Main.
 - Always `dry` first (transaction, then ROLLBACK), read the counts. Then `real`; right after it re-reads the counts and prints them next to the expected ones (schema_migrations n+1, roles 9, role_permissions 22). If they are wrong: run `rbreal` for that step at once.
