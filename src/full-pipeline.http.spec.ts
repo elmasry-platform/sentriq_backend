@@ -413,8 +413,8 @@ describe('full pipeline (real AppModule, mocked network)', () => {
       expect(rs.map((r) => r.status)).toEqual([502, 400, 401, 200]);
     });
     it('preflight: the portal origin may use PUT with authorization; an unknown origin gets no allow-origin header', async () => {
-      const ok = await request(app.getHttpServer()).options('/v1/forms').set('Origin', 'https://app.sentriq-landing.pages.dev').set('Access-Control-Request-Method', 'PUT').set('Access-Control-Request-Headers', 'authorization,content-type');
-      expect(ok.headers['access-control-allow-origin']).toBe('https://app.sentriq-landing.pages.dev'); expect(ok.headers['access-control-allow-methods']).toContain('PUT');
+      const ok = await request(app.getHttpServer()).options('/v1/forms').set('Origin', 'https://sentriq-landing.pages.dev').set('Access-Control-Request-Method', 'PUT').set('Access-Control-Request-Headers', 'authorization,content-type');
+      expect(ok.headers['access-control-allow-origin']).toBe('https://sentriq-landing.pages.dev'); expect(ok.headers['access-control-allow-methods']).toContain('PUT');
       const bad = await request(app.getHttpServer()).options('/v1/forms').set('Origin', 'https://evil.example').set('Access-Control-Request-Method', 'GET');
       expect(bad.headers['access-control-allow-origin']).toBeUndefined();
       const sub = await request(app.getHttpServer()).options('/v1/forms').set('Origin', 'https://sentriq-landing.pages.dev.evil.example').set('Access-Control-Request-Method', 'GET');

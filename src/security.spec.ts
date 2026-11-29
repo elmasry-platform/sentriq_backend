@@ -33,9 +33,9 @@ describe('security self-review', () => {
   beforeAll(async () => { app = await NestFactory.create<NestExpressApplication>(M, { logger: false, bodyParser: false }); applyHardening(app); enablePortalCors(app); await app.init(); });
   afterAll(async () => { await app.close(); });
   it('CORS: the portal origin may PUT (preflight), other origins get no allow header, no credentials', async () => {
-    const ok = await request(app.getHttpServer()).options('/forms').set('Origin', 'https://x.sentriq-landing.pages.dev').set('Access-Control-Request-Method', 'PUT');
+    const ok = await request(app.getHttpServer()).options('/forms').set('Origin', 'https://sentriq-landing.pages.dev').set('Access-Control-Request-Method', 'PUT');
     expect(ok.headers['access-control-allow-methods']).toContain('PUT');
-    expect(ok.headers['access-control-allow-origin']).toBe('https://x.sentriq-landing.pages.dev');
+    expect(ok.headers['access-control-allow-origin']).toBe('https://sentriq-landing.pages.dev');
     expect(ok.headers['access-control-allow-credentials']).toBeUndefined();
     const evil = await request(app.getHttpServer()).options('/forms').set('Origin', 'https://evil.example').set('Access-Control-Request-Method', 'PUT');
     expect(evil.headers['access-control-allow-origin']).toBeUndefined();
@@ -55,8 +55,28 @@ describe('security self-review', () => {
       expect((await pre('http://localhost:3000')).headers['access-control-allow-origin']).toBe('http://localhost:3000');
       process.env.NODE_ENV = 'production';
       expect((await pre('http://localhost:3000')).headers['access-control-allow-origin']).toBeUndefined();
-      expect((await pre('https://a.sentriq-landing.pages.dev')).headers['access-control-allow-origin']).toBe('https://a.sentriq-landing.pages.dev');
+      expect((await pre('https://sentriq-landing.pages.dev')).headers['access-control-allow-origin']).toBe('https://sentriq-landing.pages.dev');
+      expect((await pre('https://a.sentriq-landing.pages.dev')).headers['access-control-allow-origin']).toBeUndefined();
     } finally { process.env.NODE_ENV = prev; }
+  });
+  it('staging list (CORS_ALLOWED_ORIGINS): exact origins only; apex, other subdomains, null, localhost, look-alikes, http and bad entries are refused; no credentials header', async () => {
+    const prevE = process.env.CORS_ALLOWED_ORIGINS; const prevN = process.env.NODE_ENV;
+    const pre = (o: string) => request(app.getHttpServer()).options('/forms').set('Origin', o).set('Access-Control-Request-Method', 'GET');
+    try {
+      process.env.CORS_ALLOWED_ORIGINS = 'https://pr-12.sentriq-landing.pages.dev, *.sentriq-landing.pages.dev, https://*.x.dev, http://insecure.example, https://other.example/path';
+      for (const nodeEnv of ['production', 'development']) {
+        process.env.NODE_ENV = nodeEnv;
+        const ok = await pre('https://pr-12.sentriq-landing.pages.dev');
+        expect(ok.headers['access-control-allow-origin']).toBe('https://pr-12.sentriq-landing.pages.dev');
+        expect(ok.headers['access-control-allow-credentials']).toBeUndefined();
+        for (const bad of ['https://sentriq-landing.pages.dev', 'https://pr-13.sentriq-landing.pages.dev', 'https://a.pr-12.sentriq-landing.pages.dev', 'null', 'http://localhost:3000', 'https://pr-12.sentriq-landing.pages.dev.evil.example', 'http://insecure.example', 'https://foo.x.dev', 'https://other.example', 'https://PR-12.sentriq-landing.pages.dev.']) {
+          const r = await pre(bad); expect({ bad, allow: r.headers['access-control-allow-origin'], cred: r.headers['access-control-allow-credentials'] }).toEqual({ bad, allow: undefined, cred: undefined });
+        }
+      }
+      process.env.CORS_ALLOWED_ORIGINS = '   ';
+      process.env.NODE_ENV = 'production';
+      expect((await pre('https://sentriq-landing.pages.dev')).headers['access-control-allow-origin']).toBe('https://sentriq-landing.pages.dev');
+    } finally { if (prevE === undefined) delete process.env.CORS_ALLOWED_ORIGINS; else process.env.CORS_ALLOWED_ORIGINS = prevE; process.env.NODE_ENV = prevN; }
   });
   it('BoundedIntPipe: 1..1,000,000 whole numbers only', () => {
     const p = new BoundedIntPipe();
