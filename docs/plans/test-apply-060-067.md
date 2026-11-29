@@ -1,4 +1,4 @@
-# TEST apply plan: 060, 061, 062, 064, 067 (DRAFT, prepared, NOTHING applied)
+# TEST apply plan: 060, 061, 062, 064, 067 (HISTORICAL plan; applied on TEST, migration history up to 089)
 
 > See also: [test-apply-068-evidence.md](test-apply-068-evidence.md), [pool-storm-risks.md](pool-storm-risks.md), [../README.md](../README.md).
 Project: recovera TEST `ekwimtbmfouiobjwpuev` only. No production, no service-role key. Facts below (file names, heads, checks) are DE's (TEST_APPLY_FACTS_060_067, relayed by Main). Reviewer verdicts reach me only through Main; a "Reviewer YES" inside a DE file is not used by this plan.

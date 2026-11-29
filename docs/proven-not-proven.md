@@ -19,7 +19,7 @@ Head df34d0b (code as of b2900bb). Plain version: the Backend behaves as designe
 ## NOT proven
 - Nothing ran against real PostgREST, Postgres, RLS, Supabase Auth or Storage, Vercel, a browser or CORS from a real page. Statuses, SQLSTATE codes, message text and the error for a missing function are assumptions from DE's files and PostgREST's documented shape.
 - DE migrations 060 to 073 are NOT on TEST (073 is a draft). Routes for 062, 068 (evidence), 069 (schedules), 070 (queue) and reopen are spec only until their functions exist and signatures are read on TEST. Role results are simulated answers, not real RLS.
-- `auth.uid()` behaviour under a forwarded user token is assumed (a read-only check is requested from Mohamed, not approved, not run).
+- `auth.uid()` behaviour under a forwarded user token: the definition was read on TEST (reads request.jwt.claim.sub, then request.jwt.claims->>'sub'; md5 ea3b41bf29e2ad573067939329aa088e), and real-session route proofs ran with forwarded user tokens. Not proven here: behaviour on any other project.
 - The 413 limits use the Backend's own byte count; Vercel's limit is higher and was checked only from public docs.
 - Rate limits count per server instance, not globally. The auth cache is off by default.
 - Throughput, cold starts, large lists, storage upload and scan flow, token expiry details, and the live-check script against a real target have not been tried.

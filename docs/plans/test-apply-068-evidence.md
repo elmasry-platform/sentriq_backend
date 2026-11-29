@@ -1,4 +1,4 @@
-# TEST apply plan v3: 068 evidence ONLY (DRAFT, not approved, NOTHING applied)
+# TEST apply plan v3: 068 evidence ONLY (HISTORICAL plan; 068 is applied on TEST, migration history up to 089)
 
 > See also: [test-apply-060-067.md](test-apply-060-067.md) (must be applied first), [../api-contract-forms.md](../api-contract-forms.md) (Evidence section), [../README.md](../README.md).
 Project: SENTRIQ TEST, ref `ekwimtbmfouiobjwpuev`, only. No production, no service-role key. 068 comes AFTER 060, 061, 062, 064, 067 (plan file 1). Nothing here is applied or approved; the owner's go (relayed by the parent) is a separate approval line.
