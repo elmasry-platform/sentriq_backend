@@ -2,7 +2,7 @@
 
 Status: plan only, NOT approved to run. Revision 2 (Reviewer notes a to i applied).
 Status (original): plan only. Every row below is "not proven" until it is run against TEST and the result is attached. Jest and the mocked HTTP tests do not prove any of this (they never touch a database).
-Run only after: the DB steps below are applied on TEST by the process in the owner's relayed decisions (Telegram 30191513/14, 30679820); the Reviewer says YES to this plan and to the exact runner; the parent relays the go; and the owner approves the test accounts, the JWT hand-over and the FORM_CO1 row (NOT approved yet). This document grants nothing.
+Run only after: the DB steps below are applied on TEST by the agreed apply process; the plan and the exact runner are accepted by independent review; the go is relayed through the main channel; and the test accounts, the JWT hand-over and the FORM_CO1 row are approved through that channel. This document grants nothing.
 
 ## Rules for the run
 - Base: the Backend built from a named commit, running locally (not deployed), pointed at TEST with the anon key. No service-role key. User JWTs come from test users signed in through the normal auth flow; the runner never creates users or writes auth tables.
