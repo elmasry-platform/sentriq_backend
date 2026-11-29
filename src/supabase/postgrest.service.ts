@@ -90,7 +90,16 @@ export class PostgrestService {
     if (!res.ok) {
       throw await this.toError(res);
     }
-    return (await res.json()) as T;
+    return this.parseRpcBody<T>(await res.text());
+  }
+
+  /**
+   * A void function answers 204 (or 200) with an empty body: that is null, not an error. Any other body must be JSON;
+   * a body that is not JSON is a PostgrestError(502, 'invalid_response'), which every service maps to 502 database_error.
+   */
+  private parseRpcBody<T>(text: string): T {
+    if (text.trim() === '') return null as T;
+    try { return JSON.parse(text) as T; } catch { throw new PostgrestError(502, undefined, 'invalid_response'); }
   }
 
   /** Turns an abort/timeout of the fetch into a PostgrestError(504, 'timeout'). Other fetch errors are left as they are. */

@@ -16,7 +16,7 @@ import { asciiDigits, toAsciiInt } from './common/ascii-digits';
 const T = '11111111-1111-4111-8111-111111111111', S = '22222222-2222-4222-8222-222222222222', V = '33333333-3333-4333-8333-333333333333', USER = '44444444-4444-4444-8444-444444444444';
 let rest: (url: string, init?: RequestInit) => { status: number; body: unknown } = () => ({ status: 200, body: [] });
 const calls: Array<{ url: string; init?: RequestInit }> = [];
-const res = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) }) as unknown as Response;
+const res = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body), text: () => Promise.resolve(body === undefined || body === null ? "" : JSON.stringify(body)) }) as unknown as Response;
 const restCalls = () => calls.filter((c) => c.url.includes('/rest/v1/'));
 const lastBody = () => JSON.parse(String(restCalls().at(-1)?.init?.body ?? '{}'));
 

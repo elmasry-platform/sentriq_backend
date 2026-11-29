@@ -19,7 +19,7 @@ type Rest = (url: string, init?: RequestInit) => { status: number; body: unknown
 let rest: Rest = () => ({ status: 200, body: [] });
 let auth: (token: string) => { status: number; body?: unknown } | 'throw' = () => ({ status: 200, body: { id: USER, email: 'u@example.com' } });
 const calls: Array<{ url: string; init?: RequestInit }> = [];
-const res = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) }) as unknown as Response;
+const res = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body), text: () => Promise.resolve(body === undefined || body === null ? "" : JSON.stringify(body)) }) as unknown as Response;
 
 async function build(): Promise<INestApplication> {
   process.env.SUPABASE_URL = 'https://ref.supabase.co'; process.env.SUPABASE_ANON_KEY = ANON; process.env.AUTH_CACHE_TTL_SECONDS = '0';
