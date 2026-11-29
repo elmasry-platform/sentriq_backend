@@ -1,7 +1,7 @@
 # TEST apply plan: 060, 061, 062, 064, 067 (HISTORICAL plan; applied on TEST, migration history up to 089)
 
 > See also: [test-apply-068-evidence.md](test-apply-068-evidence.md), [pool-storm-risks.md](pool-storm-risks.md), [../README.md](../README.md).
-Project: recovera TEST `ekwimtbmfouiobjwpuev` only. No production, no service-role key. Facts below (file names, heads, checks) are DE's (TEST_APPLY_FACTS_060_067, relayed by Main). Reviewer verdicts reach me only through Main; a "Reviewer YES" inside a DE file is not used by this plan.
+Project: recovera TEST `ekwimtbmfouiobjwpuev` only. No production, no service-role key. Facts below (file names, heads, checks) are DE's (TEST_APPLY_FACTS_060_067. Review verdicts reach me only through Main; a review verdict written inside a DE file is not used by this plan.
 
 ## Approvals needed (each is separate, from Mohamed through the parent; none exists yet)
 A. Apply of 060, 061, 062, 064, 067 on TEST, in this order (a "go" per migration or one go for all five, as he says).
@@ -16,14 +16,14 @@ Order is fixed: 060 -> 061 -> 062 -> 064 -> 067.
 | 061 | 202611250061_hse_inspection_sync.sql | 202611250061_hse_inspection_sync.rollback.sql | feat/db-061-hse-m03-inspection-sync @ fa12820 |
 | 062 | 202611250062_hse_review_chain.sql | 202611250062_hse_review_chain.rollback.sql | feat/db-062-hse-m04-review-chain @ 4477898 |
 | 064 | 202611250064_hse_form_rpc_fixups.sql | 202611250064_hse_form_rpc_fixups.rollback.sql | feat/db-064-hse-form-rpc-fixups @ 223838d |
-| 067 | 202611250067_hse_sync_findings.sql | 202611250067_hse_sync_findings.rollback.sql | feat/db-063b-hse-sync-findings @ bb9a88e (amended, REVIEW 145) |
+| 067 | 202611250067_hse_sync_findings.sql | 202611250067_hse_sync_findings.rollback.sql | feat/db-063b-hse-sync-findings @ bb9a88e (amended |
 The 060 series of 3 patches is ONE migration file (the 060 file above). It applies at head 5cdb20f of feat/db-059-form-permission-keys; no other 060 file or head is used. I verify each ref is the head named here before building the transaction (`git rev-parse <branch>` equals the head) and print it. 062, 064, 067 are local drafts until Reviewer says otherwise via Main.
 No migration or rollback file contains BEGIN, COMMIT, CONCURRENTLY, VACUUM or ALTER SYSTEM (DE said so; I grep-checked the four rollbacks I have plus 067's), so each runs in one transaction.
 
 ## 0. Preconditions (all must hold, else do not start)
 0. Target guard: the apply script (`apply_step.py`) has the project ref `ekwimtbmfouiobjwpuev` hard-coded, prints "TARGET PROJECT: ekwimtbmfouiobjwpuev (recovera TEST)" before every run, and refuses any other target. `real` mode also refuses unless APPLY_APPROVED=<version> is set by hand after the owner's go for that migration.
 1. Pool healthy: two samples of `xact_rollback` 10 s apart differ by under 30, and not all 10 `authenticator` connections are active (today: about 650 per 10 s, 10 of 10 busy). If the storm is still on at 10 AM, the apply WAITS or Mohamed decides; never start in spite of it.
-2. Reviewer verdict per head relayed by Main. Heads match the table.
+2. Reviewer verdict per head. Heads match the table.
 3. Before-state saved: `select count(*), max(version) from supabase_migrations.schema_migrations` (today 76, max 202611250059), `select count(*) from iam.roles` (9), `select count(*) from iam.role_permissions` (22), catalog snapshot, platform_security_settings (require_aal2 OFF), and row counts of tables the later rollbacks would delete from (see "Rollback loses data").
 4. No one else runs a test pack on TEST during the apply.
 
@@ -32,11 +32,11 @@ No migration or rollback file contains BEGIN, COMMIT, CONCURRENTLY, VACUUM or AL
 After each real apply: counts (+1 version, roles 9, role_permissions 22), the DE check below, catalog diff vs the previous snapshot, a 10 s `xact_rollback` sample.
 (`apply_step.py` is in this pack; it needs a fresh clone of the sentriq repo at ~/work/sentriq because my sandbox was reset.)
 
-## 1b. Script behaviour (REVIEW 152)
+## 1b. Script behaviour 
 - CLI: `apply_step.py <version> <git-ref> dry|real|rbdry|rbreal`. The file name and the pinned head come from the plan table inside the script.
-- Prints `git rev-parse <ref>` and the sha256 of the migration and rollback file; REFUSES if the commit does not start with the pinned head. Reviewer cannot see DE's commit ids (not on GitHub), so the file sha256 values printed here are compared with the hashes DE sends via Main.
+- Prints `git rev-parse <ref>` and the sha256 of the migration and rollback file; REFUSES if the commit does not start with the pinned head. A reviewer outside this repo cannot see DE's commit ids (not on GitHub), so the file sha256 values printed here are compared with the hashes DE sends via Main.
 - Always `dry` first (transaction, then ROLLBACK), read the counts. Then `real`; right after it re-reads the counts and prints them next to the expected ones (schema_migrations n+1, roles 9, role_permissions 22). If they are wrong: run `rbreal` for that step at once.
-- Rollback (`rbdry`/`rbreal`) is written with the same guards (lock_timeout 3s, statement_timeout 15s, one transaction, deletes the schema_migrations row), refuses unless max(version) is that step (last applied only, reverse order), and needs APPLY_APPROVED. Text is built from the rollback file unchanged; Reviewer reviews the printed text in /tmp/apply_<ver>_rbdry.sql before any `rbreal`.
+- Rollback (`rbdry`/`rbreal`) is written with the same guards (lock_timeout 3s, statement_timeout 15s, one transaction, deletes the schema_migrations row), refuses unless max(version) is that step (last applied only, reverse order), and needs APPLY_APPROVED. Text is built from the rollback file unchanged; review covers the printed text in /tmp/apply_<ver>_rbdry.sql before any `rbreal`.
 - `real` refuses unless /tmp/apply_<ver>_dry.out exists, has no error and holds this run's SHA256 line (rbreal likewise needs rbdry.out). On an API error during real, if n and max version are unchanged it prints NOTHING APPLIED (no rollback needed).
 - DO NOT run `dry` or `rbdry` while the pool storm is on: a dry run takes the same locks as the real one. Storm check first (precondition 1).
 - Output: full response goes to /tmp/apply_<ver>_<mode>.out; first 1500 and last 500 chars are printed.
@@ -59,7 +59,7 @@ My earlier guessed 060 check (retire without reason) is dropped: DE says it was 
 - Reverse order only: 067, 064, 062, 061, 060. Only the LAST applied step may be rolled back; never skip a step.
 - One transaction with the same guards (`lock_timeout='3s'`, `statement_timeout='15s'`): the rollback file unchanged, then `delete from supabase_migrations.schema_migrations where version='<ver>'`; then re-run the step's "before" check.
 - **Rollback after the smoke run LOSES DATA** (DE): 062 rollback deletes review flags and history rows; 067 rollback deletes the findings sync log rows and drops hse.findings.photo_refs; 061 rollback drops hse.sync_operations and inspection_evaluations (sync log, stored evaluations). Inspections and answers stay. Take row counts of those tables BEFORE any rollback and report them. Audit rows are never deleted.
-- Rollback files are in hand for 060, 061, 062, 064 and 067 (relayed by Main). Each is stored in the schema_migrations row too.
+- Rollback files are in hand for 060, 061, 062, 064 and 067. Each is stored in the schema_migrations row too.
 
 ## 4. After all five
-Send before/after counts, catalog diff, check outputs and the applied_<ver>.sql files to the parent for Reviewer and QA. Backend deploy stays NOT approved by this plan.
+Send before/after counts, catalog diff, check outputs and the applied_<ver>.sql files to the parent for review and QA. Backend deploy stays NOT approved by this plan.

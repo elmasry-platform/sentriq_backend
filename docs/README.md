@@ -9,7 +9,7 @@
 | [plans/test-apply-068-evidence.md](plans/test-apply-068-evidence.md) | DRAFT apply plan for 068 (evidence). Applies only after 060 to 067 are applied and checked. |
 | [plans/pool-storm-risks.md](plans/pool-storm-risks.md) | What the connection-pool storm can do to an apply run and the stop condition. |
 
-How they link: the sync doc says photoRefs are labels and points to the Evidence section of the contract doc for what proves a photo; the contract doc's route-status table lists which routes need which migration, and those migrations are the ones the plans apply. Plans are drafts: an apply needs the owner's approval relayed by the parent and is never done from this repository's CI.
+How they link: the sync doc says photoRefs are labels and points to the Evidence section of the contract doc for what proves a photo; the contract doc's route-status table lists which routes need which migration, and those migrations are the ones the plans apply. Plans are drafts: an apply needs the owner's approval and is never done from this repository's CI.
 Plan files here are copies of the attached drafts; if a plan changes, update both.
 | [role-audit.md](role-audit.md) | Route by route behaviour for the three-key employee and a manager acting for an inspector (mocked), with gaps. |
 | [first-test-run.md](first-test-run.md) | Ordered checklist for the first run against TEST after 068 to 071 land (plan only, nothing run). |

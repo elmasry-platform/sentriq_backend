@@ -11,7 +11,7 @@ Not affected: my management-API connections (they bypass PostgREST), so a migrat
 4. QA smoke (file 2): calls need a free PostgREST connection. With all 10 busy they wait and fail at 15 s (reported as STORM/TIMEOUT). A timeout is NOT a product failure and not proof the function works or fails. Worse: a smoke run adds load; a timed-out call may still run later on the server (the client aborted, the statement did not), which can leave a half-done flow (e.g. start applied, answers not) and change revisions. Re-running creates a new inspection id, so it is safe to repeat, but do not count a partial run.
 5. Concurrency: the 064 lock test (second session holding a row lock) is meaningless under the storm: waits can come from the pool, not the lock.
 
-## Added after REVIEW 151
+## Added after
 - Every apply and rollback transaction starts with `set local lock_timeout='3s'` and `statement_timeout='15s'` so a queued ALTER under the storm fails fast instead of blocking everything.
 - The 064 lock test (55P03) is marked NOT RUN, not PASS, while the storm is on.
 - If the storm is still on at 10 AM, the apply waits or Mohamed decides; it never starts in spite of it.

@@ -1,6 +1,6 @@
 # Role audit: three-key employee and manager acting for an inspector
 
-Mocked. Nothing here ran against a database. The Backend has no role logic: the database (RLS and api.* functions) decides under the caller's own token. `src/role-audit.http.spec.ts` simulates the DB answers written in DE's files (read contracts REVIEW 176, API contract 060-067, 069 and 070 patches, DE roles test REVIEW 145 item 4) and checks that the Backend (1) forwards only the caller's token and lets the caller name no other actor, and (2) turns each answer into the HTTP result below. Whether the DB really answers this way on TEST is NOT verified.
+Mocked. Nothing here ran against a database. The Backend has no role logic: the database (RLS and api.* functions) decides under the caller's own token. `src/role-audit.http.spec.ts` simulates the DB answers written in DE's files (read contracts, API contract 060-067, 069 and 070 patches, DE roles test and checks that the Backend (1) forwards only the caller's token and lets the caller name no other actor, and (2) turns each answer into the HTTP result below. Whether the DB really answers this way on TEST is NOT verified.
 
 Three-key employee = hse.forms.read (tenant) + hse.inspections.read + hse.inspections.create (site). Manager = tenant manager (private.can_manage_tenant).
 
