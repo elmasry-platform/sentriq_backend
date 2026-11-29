@@ -108,3 +108,47 @@ Where it should come from: the DB, not the Backend (the Backend holds no service
 - The runner cannot tell that the local Backend points at TEST. The check is the before/after migration files: for step 058 they must show 057-059 and nothing else of ours (no 060+), and the Backend is started with the TEST project ref and keys read from a vault file, never typed or pasted. A mismatch means the run is void.
 - Outsider list: expected "200 + empty array" is a guess about the shape. Backend code returns the v_forms rows array unchanged (list() returns the select result, no wrapper or interceptor found in src), so an empty list should be []; this is still marked CONFIRM and is not counted as a pass until the real shape is seen.
 - Reviewer-count design conditions (for DE, not Backend): count only; callable only by a member who may see the template; one shared private helper with form_approve_publish; tests for 0, 1, 2, inactive member, other tenant, and the caller; new migration 075 after 074 with its own rollback, hashes, golden, review and approval step; not before the queued TEST steps.
+
+## Revision 5: expected response and evidence needed, per route (PLAN ONLY, NOTHING RUN, no route has a real run)
+Purpose: for each of the 36 data routes (plus /health), the success answer the code gives, the failure cases to try, and the three kinds of evidence a real run must attach: API (status, body code, a copy of the response), DB (a read-back through the approved read-only path, not through the route under test) and Storage (only where files are involved). A mocked or jest result never fills a cell. "Blocked by" names what must exist on TEST first. Success statuses are read from the controllers: POST without an explicit code answers 201 (forms create, clone, schedules create); the rest as listed.
+| # | Route | Expected success | Failure cases to try (status, code) | API evidence | DB evidence | Storage | Blocked by |
+|---|---|---|---|---|---|---|---|
+| 1 | GET /health | 200, no token | none | status + body | none | none | a running instance |
+| 2 | GET /v1/me/capabilities | 200 profile | 401 no token; other company | one response per role | v_memberships row matches | none | test users |
+| 3 | POST /v1/authorize | 200 {allowed} | 400 bad body; 401 | allowed true and false cases | none beyond role rows | none | test users |
+| 4 | GET /v1/forms | 200 array | 400 unknown query; Co 2 user sees none of Co 1 | list per role | v_forms count by company | none | test users |
+| 5 | POST /v1/forms/validate | 200 | 422 form_validation_failed, too_many_questions, definition_too_large | valid + invalid | none (no write) | none | test users |
+| 6 | POST /v1/forms | 201 {id} | 403 form_not_permitted; 400 | response id | row exists, status draft, revision 1 | none | test users + approved test data |
+| 7 | GET /v1/forms/:id | 200 | 404 form_not_found (other company) | both | none | none | row from 6 |
+| 8 | PUT /v1/forms/:id | 200 | 409 form_revision_conflict; 409 form_content_change_requires_draft; 423 form_locked_in_approval | revision +1 | revision read back | none | row from 6 |
+| 9 | POST /v1/forms/:id/submit | 204 | 422 form_change_note_required; 409 | status | status in_approval | none | row from 6 |
+| 10 | POST /v1/forms/:id/return | 204 | 422 form_return_reason_required; 409 form_not_in_approval | status | status draft, reason stored | none | row in approval |
+| 11 | POST /v1/forms/:id/approve | 200 {version} | 403 form_approver_must_differ_from_author; 403 form_publish_requires_approval | version | version row, publisher differs | none | row in approval + 2nd user |
+| 12 | POST /v1/forms/:id/status | 204 | 422 form_reason_required; 409 form_status_transition_not_allowed; 403 form_retire_not_permitted; un-retire only after 077 | status | status + history event | none | published row |
+| 13 | POST /v1/forms/:id/clone | 201 {id} | 404 | new id differs | independent draft row | none | published row |
+| 14 | GET /v1/forms/:id/versions | 200 array | 404 | list order | v_form_versions match | none | published row |
+| 15 | GET /v1/forms/:id/versions/:v | 200 | 404 form_version_not_found | content | equals stored version | none | published row |
+| 16 | GET /v1/forms/:id/compare | 200 | 404; 400 | diff | none | none | two versions |
+| 17 | POST /v1/inspections/sync | 200 {results[]} | whole batch 400 (duplicate_client_op_id, invalid_uuid, reply_invalid); 413 payload_too_large; 429 sync_log_cap_reached; per-op rejected reasons; replay gives duplicate | every result | inspection, answers, findings, sync log rows | photo refs only with real evidence | 060-062, 067, 072, 073 applied; evidence for photo case |
+| 18 | GET /v1/inspections | 200 array | 400 unknown query | per role | v_inspections count | none | 061 data |
+| 19 | GET /v1/inspections/review-queue | 200 array | other company empty | reviewer vs inspector | view result | none | 070 |
+| 20 | GET /v1/inspections/:id | 200 | 404 inspection_not_found | both | row | none | 061 data |
+| 21 | GET /v1/inspections/:id/reviews | 200 array | 404 | order | v_inspection_reviews | none | 062 |
+| 22 | GET /v1/inspections/:id/history | 200 array | 404 | order, resubmit kept | v_inspection_history | none | 062 |
+| 23 | GET /v1/inspections/:id/findings | 200 array | inspector without the permission gets [] | per role | v_findings | none | findings data |
+| 24 | POST /v1/inspections/:id/review | 200 | 403 self_review_not_allowed, review_not_independent; 409 inspection_revision_conflict, inspection_not_reviewable; 422 reason_too_short | decision per stage | review row + stage | none | 062, submitted inspection, reviewers |
+| 25 | POST /v1/inspections/:id/reassign | 200 | 403 cannot_reassign_own_inspection; 409 inspector_unchanged, inspection_not_reassignable; 422 inspector_no_site_access | new revision | inspector changed | none | 062 |
+| 26 | POST /v1/inspections/:id/resubmit | 200 | 422 resubmit_no_real_change (+ `details` unproven); 409 inspection_not_returned, no_independent_reviewer | resume stage | history flags | none | 062, 075, 076, returned inspection |
+| 27 | POST /v1/inspections/:id/reopen | 501 reopen_not_available | none | status + body | confirm no DB call and no change | none | no DB function: cannot be proven working |
+| 28 | POST /v1/evidence/intents | 200 intent | 422 unsupported_type (heic, heif, empty), evidence_type_not_allowed, evidence_mime_mismatch, file_too_large, video_not_allowed; DB limits 21st file and 101st MB | each refusal, no DB row for Backend refusals | pending row; no row for refusals | no object created by refusals | 068 v5 |
+| 29 | POST /v1/evidence/:id/confirm | 200 | 409 evidence_scan_required / evidence_pending_expired; 422 evidence_object_mismatch, evidence_hash_mismatch, evidence_content_mismatch | answer | row state | stored object size and mimetype | 068 v5 + Storage upload |
+| 30 | POST /v1/evidence/:id/discard | 204 | 409 evidence_not_pending; 403 forbidden | status | row discarded | object still present (no cleanup by the Backend) | 068 v5 |
+| 31 | GET /v1/evidence/:id/download | 200 signed link | 409 evidence_not_available (unscanned, infected, quarantined); 423 locked | answer; link opens once; link expires | clean state | real file downloaded, hash equal | Worker (084/085) and R19 |
+| 32 | GET /v1/schedules | 200 array | 400 unknown query | per role | v_schedules | none | 069 |
+| 33 | POST /v1/schedules | 201 | 400 yearly; 422 schedule_*; 403 | response | schedule + generated drafts | none | 069/074 |
+| 34 | POST /v1/schedules/:id/cancel | 200 | 409 schedule_revision_conflict, schedule_already_cancelled; 422 reason_too_short | counts | drafts Cancelled, not deleted | none | 074 |
+| 35 | POST /v1/schedules/:id/reassign | 200 | 403 cannot_reassign_own_schedule; 409 inspector_unchanged | counts | inspector on future occurrences | none | 069 |
+| 36 | POST /v1/schedules/:id/upgrade | 200 | 409 schedule_version_unchanged; 422 template_not_published | version | pinned version | none | 069 |
+| 37 | GET /v1/occurrences | 200 array | 400 unknown query | range | v_occurrences | none | 069 |
+Evidence-file cases that need real files (rows 28 to 31), all TEST, after Worker: clean JPEG, PNG, PDF (accepted, downloadable, hash equal); a text file renamed .jpg (Worker rejects: detected type mismatch, no link ever); an infected-test string file (quarantined, not reachable by any role, 30-day retention is the Worker's job); an empty file; a .heic file and a declared image/heif (refused at intent, no row); a wrong Content-Type at upload; the 21st file; the 101st MB; confirm twice; discard a pending file; an expired pending file (24 h) and Temporary/Orphaned/Rejected (7 d) cleanup, evidence from the Worker side.
+Every cell above is "not run". The 36 count: rows 2-37 = 36 data routes plus row 1 /health; rows 38-42 above are extra 076 cases, not routes.
