@@ -4,7 +4,7 @@ import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLe
 export class ReviewDecisionDto {
   @AsciiInt() @IsInt() @Min(1) expectedRevision!: number;
   @IsIn(['approve', 'return']) decision!: 'approve' | 'return';
-  /** Mandatory (min 5 chars) for return; optional for approve (Mohamed: reason mandatory on return only). */
+  /** Mandatory (min 5 chars) for return; optional for approve. */
   @ValidateIf((o: ReviewDecisionDto) => o.decision === 'return' || o.reason !== undefined)
   @IsString() @MinLength(5) @MaxLength(2000) reason?: string;
   /** Optional flagged question ids, only valid with decision=return. */
