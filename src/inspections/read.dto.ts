@@ -13,7 +13,7 @@ export class ListInspectionsQuery {
   /** Comma separated, e.g. status=submitted,in_review. */
   @IsOptional() @Transform(({ value }) => (typeof value === 'string' ? value.split(',').filter(Boolean) : value))
   @IsArray() @ArrayMaxSize(INSPECTION_STATUSES.length) @ArrayUnique() @IsIn(INSPECTION_STATUSES as unknown as string[], { each: true }) status?: string[];
-  /** mine=true keeps only inspections assigned to the caller (inspectorId = the verified user id from the token, never from the request). */
+  /** mine=true keeps only inspections assigned to the caller: inspectorMembershipId = the caller's own membership id, read from api.v_memberships with the verified user id from the token (never from the request). */
   @IsOptional() @Transform(({ value }) => (value === 'true' ? true : value === 'false' ? false : value)) @IsBoolean() mine?: boolean;
   /** Keyset paging: the X-Next-Cursor value of the previous page. Not combined with offset. */
   @IsOptional() @IsString() @MaxLength(400) @Matches(/^[A-Za-z0-9_-]+$/) cursor?: string;

@@ -92,13 +92,15 @@ describe('keyset cursor on the inspection list and review queue, over HTTP (mock
     expect(seen).toEqual(all.map((r) => r.id));
   });
   it('list: status, mine and siteId filters stay on every page together with the cursor (same keys as page 1, plus or)', async () => {
-    select.mockResolvedValue([row(1), row(2)]);
+    const MEM = '55555555-5555-4555-8555-555555555555';
+    const answer = (rows: unknown[]) => select.mockImplementation(async (v: string) => (v === 'v_memberships' ? [{ membershipId: MEM }] : rows));
+    answer([row(1), row(2)]);
     const q = `tenantId=${T}&siteId=${S}&mine=true&status=submitted&status=approved&limit=2`;
     const p1 = await get(`/v1/inspections?${q}`);
     const first = { ...sent() };
-    expect(first).toMatchObject({ inspectorId: `eq.${USER}` });
+    expect(first).toMatchObject({ inspectorMembershipId: `eq.${MEM}` });
     expect(first.status).toMatch(/^in\.\(/); expect(first.or).toBeUndefined();
-    select.mockClear(); select.mockResolvedValue([]);
+    select.mockClear(); answer([]);
     await get(`/v1/inspections?${q}&cursor=${p1.headers['x-next-cursor']}`);
     const second = sent(); const { or, ...rest } = second;
     expect(or).toBe(`(updatedAt.lt.${row(2).updatedAt},and(updatedAt.eq.${row(2).updatedAt},id.lt.${row(2).id}))`);

@@ -26,16 +26,17 @@ describe('list routes: pagination and filters at HTTP level (mocked DB)', () => 
     await app.init();
   });
   afterAll(async () => { await app.close(); });
-  beforeEach(() => { select.mockReset().mockResolvedValue([]); });
+  const MEM = '55555555-5555-4555-8555-555555555555'; // the caller's own membership id (api.v_memberships row for the token user)
+  beforeEach(() => { select.mockReset().mockImplementation(async (v: string) => (v === 'v_memberships' ? [{ membershipId: MEM }] : [])); });
   const get = (p: string) => request(app.getHttpServer()).get(p);
-  const sent = () => select.mock.calls[0][1] as Record<string, string>;
+  const sent = () => select.mock.calls[select.mock.calls.length - 1][1] as Record<string, string>; // the list read is always the last select (mine adds one v_memberships read first)
 
   type L = { name: string; path: string; table: string; defLimit: string; maxLimit: number; filters: Array<[string, string, string, string]> };
   // filters: [query param, value, DB column, expected DB filter]
   const LISTS: L[] = [
     { name: 'GET /v1/forms', path: '/v1/forms', table: 'v_forms', defLimit: '200', maxLimit: 200, filters: [] },
     { name: 'GET /v1/inspections', path: '/v1/inspections', table: 'v_inspections', defLimit: '50', maxLimit: 200,
-      filters: [['siteId', S, 'siteId', `eq.${S}`], ['status', 'submitted,in_review', 'status', 'in.(submitted,in_review)'], ['mine', 'true', 'inspectorId', `eq.${USER}`]] },
+      filters: [['siteId', S, 'siteId', `eq.${S}`], ['status', 'submitted,in_review', 'status', 'in.(submitted,in_review)'], ['mine', 'true', 'inspectorMembershipId', `eq.${MEM}`]] },
     { name: 'GET /v1/inspections/review-queue', path: '/v1/inspections/review-queue', table: 'v_review_queue', defLimit: '50', maxLimit: 200,
       filters: [['siteId', S, 'siteId', `eq.${S}`], ['assignedToMe', 'true', 'assignedToMe', 'eq.true'], ['assignedToMe', 'false', 'assignedToMe', 'eq.false']] },
     { name: 'GET /v1/schedules', path: '/v1/schedules', table: 'v_schedules', defLimit: '50', maxLimit: 200,
@@ -79,12 +80,12 @@ describe('list routes: pagination and filters at HTTP level (mocked DB)', () => 
 
   it('inspections: mine=false adds nothing; mine=yes and an id in mine are 400; mine cannot be combined with another user id', async () => {
     expect((await get(`/v1/inspections?tenantId=${T}&mine=false`)).status).toBe(200);
-    expect(sent().inspectorId).toBeUndefined();
+    expect(sent().inspectorId).toBeUndefined(); expect(sent().inspectorMembershipId).toBeUndefined(); expect(select.mock.calls.every((c) => c[0] !== 'v_memberships')).toBe(true);
     for (const q of ['mine=yes', 'mine=1', `mine=${S}`, `inspectorId=${S}`]) expect((await get(`/v1/inspections?tenantId=${T}&${q}`)).status).toBe(400);
   });
   it('inspections: mine=true with a status and site filter sends all three, ordered newest first with a stable tiebreak', async () => {
     await get(`/v1/inspections?tenantId=${T}&mine=true&status=draft&siteId=${S}&limit=10&offset=20`);
-    expect(sent()).toMatchObject({ inspectorId: `eq.${USER}`, status: 'in.(draft)', siteId: `eq.${S}`, limit: '10', offset: '20', order: 'updatedAt.desc,id.desc' });
+    expect(sent()).toMatchObject({ inspectorMembershipId: `eq.${MEM}`, status: 'in.(draft)', siteId: `eq.${S}`, limit: '10', offset: '20', order: 'updatedAt.desc,id.desc' });
   });
   it('inspections: a status outside the allowlist, a duplicate status, or a comma-only value is 400', async () => {
     for (const q of ['status=bogus', 'status=draft,draft', 'status=draft,bogus']) expect((await get(`/v1/inspections?tenantId=${T}&${q}`)).status).toBe(400);

@@ -54,10 +54,11 @@ describe('role audit over HTTP (real controllers, services and pipes; PostgREST 
       expect((await http().get(`/v1/inspections/${U}`)).status).toBe(200);
       for (const c of select.mock.calls) expect(c[2]).toBe('caller-token');
     });
-    it('My Work: mine=true sends inspectorId = the token user, taken from the guard and never from the request', async () => {
-      select.mockResolvedValue([]); rpc.mockResolvedValue(true);
+    it('My Work: mine=true sends inspectorMembershipId = the token user own membership, taken from the guard and never from the request', async () => {
+      select.mockImplementation(async (v: string) => (v === 'v_memberships' ? [{ membershipId: V }] : [])); rpc.mockResolvedValue(true);
       expect((await http().get(`/v1/inspections?tenantId=${U}&mine=true`)).status).toBe(200);
-      expect(select.mock.calls[0][1]).toMatchObject({ inspectorId: `eq.${U}` });
+      expect(select.mock.calls[0][0]).toBe('v_memberships'); expect(select.mock.calls[0][1]).toMatchObject({ id: `eq.${U}` }); // the caller's own membership, user id from the guard
+      expect(select.mock.calls[1][1]).toMatchObject({ inspectorMembershipId: `eq.${V}` });
       expect((await http().get(`/v1/inspections?tenantId=${U}&inspectorId=${V}`)).status).toBe(400);
     });
     it('findings: RLS gives this role zero rows, the Backend returns 200 [] (never an error, never a promise of a list)', async () => {

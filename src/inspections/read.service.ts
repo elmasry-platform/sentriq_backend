@@ -38,6 +38,18 @@ export class InspectionReadService {
     return answer;
   }
 
+  /**
+   * mine=true filters on the column inspector_membership_id (indexed) instead of the view's joined inspectorId (iam.memberships.user_id).
+   * One (tenant, user) pair has exactly one membership (unique (tenant_id, user_id)), so the rows are the same as with inspectorId = user: DB-side, inspectorId is memberships.user_id of inspector_membership_id.
+   * The caller reads only their own row of api.v_memberships (policy membership_read: user_id = auth.uid()), forwarded JWT, no service key. Never taken from the request.
+   * No row or an answer without a string id: null, the caller then gets an empty list (never someone else's rows).
+   */
+  private async ownMembershipId(token: string, tenantId: string, userId: string): Promise<string | null> {
+    const rows = await this.run(this.pg.select<Array<{ membershipId?: unknown }>>('v_memberships', { select: 'membershipId', id: `eq.${userId}`, workspaceId: `eq.${tenantId}`, limit: '1' }, token));
+    const id = rows[0]?.membershipId;
+    return typeof id === 'string' && id.length > 0 ? id : null;
+  }
+
   /** Rows only (kept for callers that do not page by cursor). */
   async list(token: string, q: ListInspectionsQuery, userId?: string): Promise<unknown[]> { return (await this.listPage(token, q, userId)).rows; }
   async reviewQueue(token: string, q: ReviewQueueQuery): Promise<unknown[]> { return (await this.queuePage(token, q)).rows; }
@@ -49,14 +61,11 @@ export class InspectionReadService {
    */
   async listPage(token: string, q: ListInspectionsQuery, userId?: string): Promise<{ rows: unknown[]; nextCursor: string | null }> {
     const limit = q.limit ?? DEFAULT_LIST_LIMIT;
+    if (q.mine && !userId) throw new UnauthorizedException({ code: 'unauthorized' }); // before any DB call
     const query: Record<string, string> = {
       select: LIST_COLUMNS, workspaceId: `eq.${q.tenantId}`, order: 'updatedAt.desc,id.desc', limit: String(limit), offset: String(q.offset ?? 0),
     };
     if (q.siteId) query.siteId = `eq.${q.siteId}`;
-    if (q.mine) {
-      if (!userId) throw new UnauthorizedException({ code: 'unauthorized' });
-      query.inspectorId = `eq.${userId}`;
-    }
     if (q.status?.length) query.status = `in.(${q.status.join(',')})`;
     if (q.cursor !== undefined) {
       if (q.offset !== undefined) throw new BadRequestException({ code: 'cursor_with_offset' });
@@ -64,6 +73,12 @@ export class InspectionReadService {
       query.or = `(updatedAt.lt.${c.t},and(updatedAt.eq.${c.t},id.lt.${c.i}))`;
     }
     if (!(await this.canList(token, q.tenantId, q.siteId))) return { rows: [], nextCursor: null };
+    if (q.mine) {
+      if (!userId) throw new UnauthorizedException({ code: 'unauthorized' });
+      const mid = await this.ownMembershipId(token, q.tenantId, userId);
+      if (!mid) return { rows: [], nextCursor: null }; // no readable own membership in this tenant: nothing is "mine" (the old inspectorId filter matched nothing either)
+      query.inspectorMembershipId = `eq.${mid}`;
+    }
     const rows = await this.run(this.pg.select<Array<{ id?: string; updatedAt?: string }>>('v_inspections', query, token));
     const last = rows[rows.length - 1];
     const nextCursor = rows.length === limit && last?.id && last.updatedAt ? encodeCursor('list', { t: last.updatedAt, i: last.id }) : null;

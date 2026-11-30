@@ -21,13 +21,15 @@ describe('inspection read routes (thin views)', () => {
     expect(query.select.split(',')).not.toContain('answers');
     expect(query.select).toContain('revision');
   });
-  it('list: mine filters by the verified user id (inspectorId), refuses without one, mine=false adds nothing', async () => {
-    const select = jest.fn().mockResolvedValue([]);
+  it('list: mine filters by the caller own membership id (read from v_memberships with the verified user id), refuses without a user, mine=false adds nothing', async () => {
+    const select = jest.fn().mockImplementation(async (v: string) => (v === 'v_memberships' ? [{ membershipId: 'mem-1' }] : []));
     await svc(select).list('tok', q({ mine: true }), 'user-1');
-    expect(select.mock.calls[0][1]).toMatchObject({ inspectorId: 'eq.user-1' });
+    expect(select.mock.calls[0][0]).toBe('v_memberships'); expect(select.mock.calls[0][1]).toMatchObject({ id: 'eq.user-1', workspaceId: `eq.${T}`, limit: '1' });
+    expect(select.mock.calls[1][1]).toMatchObject({ inspectorMembershipId: 'eq.mem-1' }); expect(select.mock.calls[1][1].inspectorId).toBeUndefined();
     await expect(svc(select).list('tok', q({ mine: true }))).rejects.toMatchObject({ status: 401 });
+    select.mockClear();
     await svc(select).list('tok', q({ mine: false }), 'user-1');
-    expect(select.mock.calls[1][1].inspectorId).toBeUndefined();
+    expect(select.mock.calls).toHaveLength(1); expect(select.mock.calls[0][1].inspectorMembershipId).toBeUndefined();
   });
   it('list: status and site filters; a reviewer queue is status=submitted,in_review', async () => {
     const select = jest.fn().mockResolvedValue([]);

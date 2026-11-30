@@ -42,6 +42,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => jest.restoreAllMocks());
+const MID = '66666666-6666-4666-8666-666666666666';
 const restCalls = () => calls.filter((c) => c.url.includes('/rest/v1/'));
 const pgErr = (code: string, message: string, status = 400, hint: string | null = null) => ({ status, body: { code, message, details: null, hint } });
 
@@ -86,14 +87,16 @@ describe('full pipeline (real AppModule, mocked network)', () => {
 
   describe('the caller token is the only credential forwarded', () => {
     it('PostgREST gets the caller bearer, the ANON key as apikey, the api profile, and never anything else', async () => {
-      rest = (u) => ({ status: 200, body: u.includes('/rpc/can_list_inspections') ? true : [] });
+      rest = (u) => ({ status: 200, body: u.includes('/rpc/can_list_inspections') ? true : u.includes('/v_memberships?') ? [{ membershipId: MID }] : [] });
       await get(`/v1/inspections?tenantId=${T}&mine=true`, 'tok-forward');
       expect(restCalls()[0].url).toBe('https://ref.supabase.co/rest/v1/rpc/can_list_inspections'); // the yes/no check goes first, same caller bearer
       expect(((restCalls()[0].init?.headers) as Record<string, string>).authorization).toBe('Bearer tok-forward');
-      const c = restCalls()[1]; const h = c.init?.headers as Record<string, string>;
+      const m = restCalls()[1]; expect(m.url.startsWith('https://ref.supabase.co/rest/v1/v_memberships?')).toBe(true); expect(new URL(m.url).searchParams.get('id')).toBe(`eq.${USER}`);
+      expect(((m.init?.headers) as Record<string, string>).authorization).toBe('Bearer tok-forward');
+      const c = restCalls()[2]; const h = c.init?.headers as Record<string, string>;
       expect(c.url.startsWith('https://ref.supabase.co/rest/v1/v_inspections?')).toBe(true);
       expect(h.authorization).toBe('Bearer tok-forward'); expect(h.apikey).toBe(ANON); expect(h['Accept-Profile']).toBe('api');
-      expect(new URL(c.url).searchParams.get('inspectorId')).toBe(`eq.${USER}`); // user id from the verified token, not from the request
+      expect(new URL(c.url).searchParams.get('inspectorMembershipId')).toBe(`eq.${MID}`); expect(new URL(c.url).searchParams.get('inspectorId')).toBeNull(); // membership of the verified token user, not from the request
     });
     it('an RPC goes to /rest/v1/rpc/<fn> with the caller bearer and the Content-Profile api', async () => {
       rest = () => ({ status: 200, body: { results: [{ clientOpId: V, status: 'applied' }] } });
