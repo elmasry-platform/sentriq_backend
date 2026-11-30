@@ -91,4 +91,42 @@ describe('keyset cursor on the inspection list and review queue, over HTTP (mock
     }
     expect(seen).toEqual(all.map((r) => r.id));
   });
+  it('list: status, mine and siteId filters stay on every page together with the cursor (same keys as page 1, plus or)', async () => {
+    select.mockResolvedValue([row(1), row(2)]);
+    const q = `tenantId=${T}&siteId=${S}&mine=true&status=submitted&status=approved&limit=2`;
+    const p1 = await get(`/v1/inspections?${q}`);
+    const first = { ...sent() };
+    expect(first).toMatchObject({ inspectorId: `eq.${USER}` });
+    expect(first.status).toMatch(/^in\.\(/); expect(first.or).toBeUndefined();
+    select.mockClear(); select.mockResolvedValue([]);
+    await get(`/v1/inspections?${q}&cursor=${p1.headers['x-next-cursor']}`);
+    const second = sent(); const { or, ...rest } = second;
+    expect(or).toBe(`(updatedAt.lt.${row(2).updatedAt},and(updatedAt.eq.${row(2).updatedAt},id.lt.${row(2).id}))`);
+    expect(rest).toEqual({ ...first, offset: '0' });
+  });
+  it('status+cursor: status is its own key (in.(...)), the cursor uses only or, so the two never share a key', async () => {
+    select.mockResolvedValue([row(1), row(2)]);
+    const p1 = await get(`/v1/inspections?tenantId=${T}&status=submitted&limit=2`);
+    select.mockClear(); select.mockResolvedValue([]);
+    await get(`/v1/inspections?tenantId=${T}&status=submitted&limit=2&cursor=${p1.headers['x-next-cursor']}`);
+    expect(sent().status).toBe('in.(submitted)'); expect(Object.keys(sent()).sort()).toEqual(['limit', 'offset', 'or', 'order', 'select', 'status', 'workspaceId']);
+  });
+  it('queue: assignedToMe and siteId stay on every page together with the cursor', async () => {
+    select.mockResolvedValue([row(1), row(2)]);
+    const q = `tenantId=${T}&siteId=${S}&assignedToMe=true&limit=2`;
+    const p1 = await get(`/v1/inspections/review-queue?${q}`);
+    const first = { ...sent() }; expect(first.assignedToMe).toBe('eq.true');
+    select.mockClear(); select.mockResolvedValue([]);
+    await get(`/v1/inspections/review-queue?${q}&cursor=${p1.headers['x-next-cursor']}`);
+    const { or, ...rest } = sent(); expect(or).toContain('submittedAt.gt.'); expect(rest).toEqual({ ...first, offset: '0' });
+  });
+  it('a cursor from the queue is refused on the list and the other way round', async () => {
+    select.mockResolvedValue([row(1), row(2)]);
+    const qc = (await get(`/v1/inspections/review-queue?tenantId=${T}&limit=2`)).headers['x-next-cursor'];
+    const lc = (await get(`/v1/inspections?tenantId=${T}&limit=2`)).headers['x-next-cursor'];
+    select.mockClear();
+    expect((await get(`/v1/inspections?tenantId=${T}&cursor=${qc}`)).status).toBe(400);
+    expect((await get(`/v1/inspections/review-queue?tenantId=${T}&cursor=${lc}`)).status).toBe(400);
+    expect(select).not.toHaveBeenCalled();
+  });
 });
