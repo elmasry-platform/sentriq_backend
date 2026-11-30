@@ -401,3 +401,11 @@ Read from DE's local v3 texts of 084 and 085 (signatures from the migration text
 Every database call attempt gives up after 3 s, the identity check after 2.5 s and a Storage call after 3 s, so one request stays inside the 10 s function limit. A database timeout answers 504 `database_timeout` with `outcomeUnknown: true`. For a read this is safe to repeat. For a WRITE the change may still have been applied: re-read the record (its revision) before sending the write again; do not treat it as a plain failure. `GET /v1/me/capabilities` without a valid `tenantId` answers 400 `invalid_tenant_id`.
 
 Sync (`POST /v1/inspections/sync`) has no cap on the NUMBER of operations in a call; the only cap is the body size (900,000 bytes, 413 `payload_too_large`). A large batch can run longer than 3 s and answer 504 `database_timeout`. Send small batches. After a 504 resend the SAME batch unchanged: the DB replays operations it already applied by `clientOpId`, so the repeat is safe. Do not change the payload of a reused `clientOpId`.
+
+## List paging, mine and review tasks (package 1 draft; not deployed)
+
+- `mine=true` means inspections whose inspector is the caller: the Backend reads the caller's own membership id (`api.v_memberships`, id = the token user, workspaceId = the tenant) and filters `inspectorMembershipId` on `v_inspections`. It costs one extra small read per request. A caller with no readable membership in the tenant gets `[]`. It is not "review tasks".
+- Review tasks come from `GET /v1/inspections/review-queue`; `assignedToMe` means the reader holds the review key (it can include the reader's own submissions). It is not an exact assigned list.
+- Cursor: the `X-Next-Cursor` header holds only the last row's (updatedAt, id) position. It is not bound to a tenant or to filters, so a client keeps the same filters for the whole walk. A replayed cursor with other filters or another tenant is accepted and the request still carries the current tenant and filters, so row-level security decides what is visible. It is a position, not a snapshot: a row whose updatedAt changes during a walk can move, repeat or be skipped.
+- Not proven on TEST or staging: the effect of these changes on the mine=true timeout. Scratch plans (PG16, not TEST) show deep keyset pages still take seconds at 5,000 rows.
+

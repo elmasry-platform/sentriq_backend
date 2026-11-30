@@ -6,7 +6,7 @@ import { DEFAULT_LIST_LIMIT, ListInspectionsQuery, ReviewQueueQuery } from './re
 /**
  * Thin reads over the api views (security_invoker: the caller's own RLS decides every row; user token forwarded, no service key).
  * Column names are the views' real names (DB read contracts). Known gaps, not hidden:
- *  - review-queue needs DB 070 (local draft, not on TEST); flaggedQuestionIds (reviews) and photoRefs (findings) also arrive with 070 (both read with select=*);
+ *  - review-queue reads api.v_review_queue (present on TEST by catalog, definition md5 e6904de69aca2198e53ba10b90d0aadc on 2026-12-01; not exercised by Backend tests on TEST); flaggedQuestionIds (reviews) and photoRefs (findings) also arrive with 070 (both read with select=*);
  *  - v_findings needs findings.read: a reviewer with only the review key sees zero findings until 070 is applied;
  *  - v_inspection_history exists only after DB 062 and uses snake_case tenant_id; the view has no ORDER BY, so we sort by createdAt.
  */
