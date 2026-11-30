@@ -46,7 +46,11 @@ describe('keyset cursor on the inspection list and review queue, over HTTP (mock
     select.mockClear(); select.mockResolvedValue([row(3)]);
     const p2 = await get(`/v1/inspections?tenantId=${T}&siteId=${S}&limit=2&cursor=${c}`);
     expect(p2.status).toBe(200);
-    expect(sent()).toMatchObject({ workspaceId: `eq.${T}`, siteId: `eq.${S}`, limit: '2', offset: '0', order: 'updatedAt.desc,id.desc', or: `(updatedAt.lt.${row(2).updatedAt},and(updatedAt.eq.${row(2).updatedAt},id.lt.${row(2).id}))` });
+    const [tie, older] = select.mock.calls.map((c) => c[1] as Record<string, string>);
+    // the old single OR predicate is sent as two plain range queries: the rest of the cursor's updatedAt group, then older rows (only when the page is not yet full)
+    expect(tie).toMatchObject({ workspaceId: `eq.${T}`, siteId: `eq.${S}`, limit: '2', offset: '0', order: 'updatedAt.desc,id.desc', updatedAt: `eq.${row(2).updatedAt}`, id: `lt.${row(2).id}` });
+    expect(older).toMatchObject({ workspaceId: `eq.${T}`, siteId: `eq.${S}`, limit: '1', offset: '0', order: 'updatedAt.desc,id.desc', updatedAt: `lt.${row(2).updatedAt}` });
+    expect(tie.or).toBeUndefined(); expect(older.or).toBeUndefined();
   });
   it('queue: the cursor becomes an ascending keyset filter that keeps null submittedAt rows last', async () => {
     select.mockResolvedValue([row(1), row(2)]);
@@ -80,7 +84,9 @@ describe('keyset cursor on the inspection list and review queue, over HTTP (mock
     const all = [7, 6, 5, 4, 3, 2, 1].map(row); // updatedAt desc
     select.mockImplementation(async (_v: string, q: Record<string, string>) => {
       let rows = all;
-      if (q.or) { const m = /^\(updatedAt\.lt\.(.+?),and\(updatedAt\.eq\.(.+?),id\.lt\.(.+?)\)\)$/.exec(q.or) as RegExpExecArray; rows = all.filter((r) => r.updatedAt < m[1] || (r.updatedAt === m[2] && r.id < m[3])); }
+      if (q.updatedAt?.startsWith('eq.')) rows = rows.filter((r) => r.updatedAt === q.updatedAt.slice(3));
+      if (q.updatedAt?.startsWith('lt.')) rows = rows.filter((r) => r.updatedAt < q.updatedAt.slice(3));
+      if (q.id?.startsWith('lt.')) rows = rows.filter((r) => r.id < q.id.slice(3));
       return rows.slice(0, Number(q.limit));
     });
     const seen: string[] = []; let cur: string | undefined;
@@ -102,16 +108,19 @@ describe('keyset cursor on the inspection list and review queue, over HTTP (mock
     expect(first.status).toMatch(/^in\.\(/); expect(first.or).toBeUndefined();
     select.mockClear(); answer([]);
     await get(`/v1/inspections?${q}&cursor=${p1.headers['x-next-cursor']}`);
-    const second = sent(); const { or, ...rest } = second;
-    expect(or).toBe(`(updatedAt.lt.${row(2).updatedAt},and(updatedAt.eq.${row(2).updatedAt},id.lt.${row(2).id}))`);
-    expect(rest).toEqual({ ...first, offset: '0' });
+    const [tie, older] = select.mock.calls.filter((c) => c[0] === 'v_inspections').map((c) => c[1] as Record<string, string>);
+    const strip = ({ updatedAt, id, ...r }: Record<string, string>) => { void updatedAt; void id; return r; };
+    expect(tie.updatedAt).toBe(`eq.${row(2).updatedAt}`); expect(tie.id).toBe(`lt.${row(2).id}`);
+    expect(older.updatedAt).toBe(`lt.${row(2).updatedAt}`); expect(older.id).toBeUndefined();
+    expect(strip(tie)).toEqual({ ...first, offset: '0' }); // same tenant, site, status and mine filters on both
+    expect(strip(older)).toEqual({ ...first, offset: '0', limit: '2' });
   });
   it('status+cursor: status is its own key (in.(...)), the cursor uses only or, so the two never share a key', async () => {
     select.mockResolvedValue([row(1), row(2)]);
     const p1 = await get(`/v1/inspections?tenantId=${T}&status=submitted&limit=2`);
     select.mockClear(); select.mockResolvedValue([]);
     await get(`/v1/inspections?tenantId=${T}&status=submitted&limit=2&cursor=${p1.headers['x-next-cursor']}`);
-    expect(sent().status).toBe('in.(submitted)'); expect(Object.keys(sent()).sort()).toEqual(['limit', 'offset', 'or', 'order', 'select', 'status', 'workspaceId']);
+    expect(sent().status).toBe('in.(submitted)'); expect(Object.keys(sent()).sort()).toEqual(['limit', 'offset', 'order', 'select', 'status', 'updatedAt', 'workspaceId']);
   });
   it('queue: assignedToMe and siteId stay on every page together with the cursor', async () => {
     select.mockResolvedValue([row(1), row(2)]);

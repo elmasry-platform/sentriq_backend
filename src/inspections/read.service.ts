@@ -67,10 +67,10 @@ export class InspectionReadService {
     };
     if (q.siteId) query.siteId = `eq.${q.siteId}`;
     if (q.status?.length) query.status = `in.(${q.status.join(',')})`;
+    let cur: { t: string | null; i: string } | undefined;
     if (q.cursor !== undefined) {
       if (q.offset !== undefined) throw new BadRequestException({ code: 'cursor_with_offset' });
-      const c = decodeCursor('list', q.cursor);
-      query.or = `(updatedAt.lt.${c.t},and(updatedAt.eq.${c.t},id.lt.${c.i}))`;
+      cur = decodeCursor('list', q.cursor);
     }
     if (!(await this.canList(token, q.tenantId, q.siteId))) return { rows: [], nextCursor: null };
     if (q.mine) {
@@ -79,7 +79,19 @@ export class InspectionReadService {
       if (!mid) return { rows: [], nextCursor: null }; // no readable own membership in this tenant: nothing is "mine" (the old inspectorId filter matched nothing either)
       query.inspectorMembershipId = `eq.${mid}`;
     }
-    const rows = await this.run(this.pg.select<Array<{ id?: string; updatedAt?: string }>>('v_inspections', query, token));
+    type Row = { id?: string; updatedAt?: string };
+    let rows: Row[];
+    if (cur) {
+      // Same rows and order as (updatedAt < t) OR (updatedAt = t AND id < i), run as two plain range queries instead of one OR predicate:
+      // first the rest of the cursor's own updatedAt group, then (only if the page is not full) the older rows.
+      rows = await this.run(this.pg.select<Row[]>('v_inspections', { ...query, updatedAt: `eq.${cur.t as string}`, id: `lt.${cur.i}`, offset: '0' }, token));
+      if (rows.length < limit) {
+        const older = await this.run(this.pg.select<Row[]>('v_inspections', { ...query, updatedAt: `lt.${cur.t as string}`, limit: String(limit - rows.length), offset: '0' }, token));
+        rows = rows.concat(older);
+      }
+    } else {
+      rows = await this.run(this.pg.select<Row[]>('v_inspections', query, token));
+    }
     const last = rows[rows.length - 1];
     const nextCursor = rows.length === limit && last?.id && last.updatedAt ? encodeCursor('list', { t: last.updatedAt, i: last.id }) : null;
     return { rows, nextCursor };

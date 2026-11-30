@@ -5,7 +5,7 @@ import { ListInspectionsQuery } from './read.dto';
 import { PostgrestService } from '../supabase/postgrest.service';
 import { encodeCursor } from '../common/keyset-cursor';
 
-// Mocked only: an in-memory model of v_inspections that applies the same order and the same "or" keyset filter the Backend sends. Not run on TEST or staging.
+// Mocked only: an in-memory model of v_inspections that applies the same order and the keyset range filters the Backend sends. Not run on TEST or staging.
 const T = '33333333-3333-4333-8333-333333333333';
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const TS = ['2026-11-30T10:00:00.000000+00:00', '2026-11-30T09:00:00.000000+00:00', '2026-11-30T08:00:00.000000+00:00'];
@@ -19,12 +19,10 @@ function model(opts: { memberships?: Array<{ membershipId: string }> } = {}) {
     if (view === 'v_memberships') return opts.memberships ?? [{ membershipId: 'mem-1' }];
     let rows = ROWS.filter((r) => !query.inspectorMembershipId || `eq.${r.inspectorMembershipId}` === query.inspectorMembershipId);
     rows = [...rows].sort((a, b) => (a.updatedAt === b.updatedAt ? (a.id < b.id ? 1 : -1) : a.updatedAt < b.updatedAt ? 1 : -1));
-    if (query.or) {
-      const m = /^\(updatedAt\.lt\.(.+),and\(updatedAt\.eq\.(.+),id\.lt\.(.+)\)\)$/.exec(query.or);
-      if (!m) throw new Error('unexpected or filter');
-      const [, t, , i] = m;
-      rows = rows.filter((r) => r.updatedAt < t || (r.updatedAt === t && r.id < i));
-    }
+    if (query.or) throw new Error('the single OR predicate is no longer sent');
+    if (query.updatedAt?.startsWith('eq.')) rows = rows.filter((r) => r.updatedAt === query.updatedAt.slice(3));
+    if (query.updatedAt?.startsWith('lt.')) rows = rows.filter((r) => r.updatedAt < query.updatedAt.slice(3));
+    if (query.id?.startsWith('lt.')) rows = rows.filter((r) => r.id < query.id.slice(3));
     return rows.slice(Number(query.offset ?? 0), Number(query.offset ?? 0) + Number(query.limit));
   });
   const rpc = jest.fn().mockResolvedValue(true);
@@ -58,7 +56,8 @@ describe('keyset walk (mocked model, ties)', () => {
     const { svc, calls } = model(); await walk(svc, { limit: 2, mine: true, status: 'draft,returned' }, 'user-1');
     const lists = calls.filter((c) => c.view === 'v_inspections');
     expect(lists.length).toBeGreaterThan(1);
-    for (const c of lists) expect(c.query).toMatchObject({ workspaceId: `eq.${T}`, status: 'in.(draft,returned)', inspectorMembershipId: 'eq.mem-1', order: 'updatedAt.desc,id.desc', limit: '2' });
+    for (const c of lists) expect(c.query).toMatchObject({ workspaceId: `eq.${T}`, status: 'in.(draft,returned)', inspectorMembershipId: 'eq.mem-1', order: 'updatedAt.desc,id.desc' });
+    for (const c of lists) expect(['1', '2']).toContain(c.query.limit); // the second (older rows) query asks only for what the first left
   });
   it('tampered cursors are 400 invalid_cursor and nothing reaches the DB', async () => {
     const enc = (o: unknown) => Buffer.from(JSON.stringify(o), 'utf8').toString('base64url');
@@ -89,8 +88,8 @@ describe('keyset walk (mocked model, ties)', () => {
     const p = await svc.listPage('tok', plainToInstance(ListInspectionsQuery, { tenantId: T2, status: 'approved', cursor: c, limit: 3 }), 'user-1');
     expect(Array.isArray(p.rows)).toBe(true);
     const sent = calls.filter((x) => x.view === 'v_inspections').map((x) => x.query);
-    expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ workspaceId: `eq.${T2}`, status: 'in.(approved)' });
-    expect(sent[0].or).toContain(TS[1]); expect(Buffer.from(c, 'base64url').toString()).not.toContain(T2);
+    expect(sent.length).toBeGreaterThanOrEqual(1);
+    for (const x of sent) expect(x).toMatchObject({ workspaceId: `eq.${T2}`, status: 'in.(approved)' });
+    expect(sent[0].updatedAt).toContain(TS[1]); expect(Buffer.from(c, 'base64url').toString()).not.toContain(T2);
   });
 });
