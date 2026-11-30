@@ -51,3 +51,16 @@ describe('two-range keyset equals the single OR predicate (mocked model)', () =>
     }
   });
 });
+
+describe('list cursor never carries a null or empty sort key into the range filters', () => {
+  const { decodeCursor } = jest.requireActual('../common/keyset-cursor') as typeof import('../common/keyset-cursor');
+  const enc = (o: unknown) => Buffer.from(JSON.stringify(o), 'utf8').toString('base64url');
+  it.each([[null], [''], [' '], ['null'], [undefined]])('t = %p is rejected with 400 invalid_cursor and no DB call is made', async (t) => {
+    const raw = enc({ k: 'l', t, i: uuid(1) });
+    expect(() => decodeCursor('list', raw)).toThrow(expect.objectContaining({ status: 400 }));
+    const select = jest.fn();
+    const svc = new InspectionReadService({ select, rpcSingle: jest.fn() } as unknown as PostgrestService);
+    await expect(svc.listPage('tok', plainToInstance(ListInspectionsQuery, { tenantId: T, cursor: raw }), 'u')).rejects.toMatchObject({ status: 400 });
+    expect(select).not.toHaveBeenCalled();
+  });
+});
