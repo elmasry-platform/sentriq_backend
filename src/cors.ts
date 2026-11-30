@@ -29,6 +29,7 @@ export function enablePortalCors(app: INestApplication): void {
     origin: (origin, callback) => { callback(null, isAllowedOrigin(origin)); },
     allowedHeaders: ['authorization', 'content-type'],
     methods: ['GET', 'POST', 'PUT', 'OPTIONS'], // PUT: PUT /v1/forms/:id (save draft) is called from the browser
+    exposedHeaders: ['x-next-cursor'],
     maxAge: 600,
   });
 }

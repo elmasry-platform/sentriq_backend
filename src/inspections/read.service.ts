@@ -1,5 +1,6 @@
-import { BadGatewayException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { DatabaseTimeoutException, isDbTimeout, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
+import { decodeCursor, encodeCursor } from '../common/keyset-cursor';
 import { DEFAULT_LIST_LIMIT, ListInspectionsQuery, ReviewQueueQuery } from './read.dto';
 
 /**
@@ -37,10 +38,19 @@ export class InspectionReadService {
     return answer;
   }
 
-  /** List WITHOUT answers (they can be large); the detail route returns them. */
-  async list(token: string, q: ListInspectionsQuery, userId?: string): Promise<unknown[]> {
+  /** Rows only (kept for callers that do not page by cursor). */
+  async list(token: string, q: ListInspectionsQuery, userId?: string): Promise<unknown[]> { return (await this.listPage(token, q, userId)).rows; }
+  async reviewQueue(token: string, q: ReviewQueueQuery): Promise<unknown[]> { return (await this.queuePage(token, q)).rows; }
+
+  /**
+   * List WITHOUT answers (they can be large); the detail route returns them.
+   * Keyset paging: with `cursor` the page starts strictly after the last row of the previous page in (updatedAt desc, id desc) order, no OFFSET, so a deep page costs the same as the first.
+   * nextCursor is set when the page is full (a full last page gives one more, empty, page). offset and cursor together are 400.
+   */
+  async listPage(token: string, q: ListInspectionsQuery, userId?: string): Promise<{ rows: unknown[]; nextCursor: string | null }> {
+    const limit = q.limit ?? DEFAULT_LIST_LIMIT;
     const query: Record<string, string> = {
-      select: LIST_COLUMNS, workspaceId: `eq.${q.tenantId}`, order: 'updatedAt.desc,id.desc', limit: String(q.limit ?? DEFAULT_LIST_LIMIT), offset: String(q.offset ?? 0),
+      select: LIST_COLUMNS, workspaceId: `eq.${q.tenantId}`, order: 'updatedAt.desc,id.desc', limit: String(limit), offset: String(q.offset ?? 0),
     };
     if (q.siteId) query.siteId = `eq.${q.siteId}`;
     if (q.mine) {
@@ -48,16 +58,34 @@ export class InspectionReadService {
       query.inspectorId = `eq.${userId}`;
     }
     if (q.status?.length) query.status = `in.(${q.status.join(',')})`;
-    if (!(await this.canList(token, q.tenantId, q.siteId))) return [];
-    return this.run(this.pg.select<unknown[]>('v_inspections', query, token));
+    if (q.cursor !== undefined) {
+      if (q.offset !== undefined) throw new BadRequestException({ code: 'cursor_with_offset' });
+      const c = decodeCursor('list', q.cursor);
+      query.or = `(updatedAt.lt.${c.t},and(updatedAt.eq.${c.t},id.lt.${c.i}))`;
+    }
+    if (!(await this.canList(token, q.tenantId, q.siteId))) return { rows: [], nextCursor: null };
+    const rows = await this.run(this.pg.select<Array<{ id?: string; updatedAt?: string }>>('v_inspections', query, token));
+    const last = rows[rows.length - 1];
+    const nextCursor = rows.length === limit && last?.id && last.updatedAt ? encodeCursor('list', { t: last.updatedAt, i: last.id }) : null;
+    return { rows, nextCursor };
   }
-  /** After DB 070 only. Oldest submission first. assignedToMe means "I hold the review key"; it can include the reader's own submissions (the DB refuses their decision). */
-  async reviewQueue(token: string, q: ReviewQueueQuery): Promise<unknown[]> {
-    const query: Record<string, string> = { select: QUEUE_COLUMNS, workspaceId: `eq.${q.tenantId}`, order: 'submittedAt.asc,id.asc', limit: String(q.limit ?? DEFAULT_LIST_LIMIT), offset: String(q.offset ?? 0) };
+  /** After DB 070 only. Oldest submission first (submittedAt asc, id asc; a null submittedAt sorts last). assignedToMe means "I hold the review key"; it can include the reader's own submissions (the DB refuses their decision). Keyset paging as in listPage. */
+  async queuePage(token: string, q: ReviewQueueQuery): Promise<{ rows: unknown[]; nextCursor: string | null }> {
+    const limit = q.limit ?? DEFAULT_LIST_LIMIT;
+    const query: Record<string, string> = { select: QUEUE_COLUMNS, workspaceId: `eq.${q.tenantId}`, order: 'submittedAt.asc,id.asc', limit: String(limit), offset: String(q.offset ?? 0) };
     if (q.siteId) query.siteId = `eq.${q.siteId}`;
     if (q.assignedToMe !== undefined) query.assignedToMe = `eq.${q.assignedToMe}`;
-    if (!(await this.canList(token, q.tenantId, q.siteId))) return [];
-    return this.run(this.pg.select<unknown[]>('v_review_queue', query, token));
+    if (q.cursor !== undefined) {
+      if (q.offset !== undefined) throw new BadRequestException({ code: 'cursor_with_offset' });
+      const c = decodeCursor('queue', q.cursor);
+      if (c.t === null) query.and = `(submittedAt.is.null,id.gt.${c.i})`;
+      else query.or = `(submittedAt.gt.${c.t},and(submittedAt.eq.${c.t},id.gt.${c.i}),submittedAt.is.null)`;
+    }
+    if (!(await this.canList(token, q.tenantId, q.siteId))) return { rows: [], nextCursor: null };
+    const rows = await this.run(this.pg.select<Array<{ id?: string; submittedAt?: string | null }>>('v_review_queue', query, token));
+    const last = rows[rows.length - 1];
+    const nextCursor = rows.length === limit && last?.id ? encodeCursor('queue', { t: last.submittedAt ?? null, i: last.id }) : null;
+    return { rows, nextCursor };
   }
   /** Detail with the full answers. An invisible row and a missing row give the same 404. */
   async get(token: string, id: string) {
