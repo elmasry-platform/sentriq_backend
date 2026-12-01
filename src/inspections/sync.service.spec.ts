@@ -88,15 +88,25 @@ describe('InspectionSyncService', () => {
     const S = '66666666-6666-4666-8666-666666666666';
     const start = (o: Record<string, unknown>) => toDbOp(T, { clientOpId: A, op: 'start', inspectionId: B, siteId: S, templateId: S, ...o } as never);
     const bad = (o: Record<string, unknown>) => expect(() => start(o)).toThrow(expect.objectContaining({ response: { code: 'title_invalid', field: 'title', clientOpId: A } }));
-    it('accepts absent, null, blank, all-spaces, EN/AR at 300, and 300 plus trailing spaces (the DB btrim before counting)', () => {
+    it('accepts absent, null, EN/AR at 300, and 300 plus trailing spaces (the DB btrim before counting)', () => {
       expect(start({}).title).toBeUndefined();
       expect(start({ title: null }).title).toBeNull();
-      expect(start({ title: '' }).title).toBe('');
-      expect(start({ title: '   ' }).title).toBe('   ');
       expect(start({ title: 'a'.repeat(300) }).title).toBe('a'.repeat(300));
       expect(start({ title: 'ش'.repeat(300) }).title).toBe('ش'.repeat(300));
       expect(start({ title: 'a'.repeat(300) + '  ' }).title).toBe('a'.repeat(300) + '  ');
       expect(start({ payload: { title: 'Draft' } }).title).toBe('Draft');
+    });
+    it('absent and null keep the template-title fallback (nothing sent for title, or null)', () => {
+      expect('title' in start({})).toBe(false);
+      expect(start({ title: null }).title).toBeNull();
+      expect(start({ payload: { title: null } }).title).toBeNull();
+    });
+    it('refuses a present title with no visible character (empty, spaces, tab, line break, no-break space) at either location, with reason blank', () => {
+      const blank = (o: Record<string, unknown>) => expect(() => start(o)).toThrow(expect.objectContaining({ response: { code: 'title_invalid', field: 'title', reason: 'blank', clientOpId: A } }));
+      for (const v of ['', ' ', '   ', '\t', ' \n ', '\u00a0']) { blank({ title: v }); blank({ payload: { title: v } }); }
+      expect(start({ title: ' x ' }).title).toBe(' x ');
+      expect(start({ title: 'ok', payload: { title: '   ' } }).title).toBe('ok');
+      blank({ title: '   ', payload: { title: 'ok' } });
     });
     it('refuses over 300 after trimming (EN and AR), and object/array/boolean/number, at either location', () => {
       bad({ title: 'a'.repeat(301) });
