@@ -39,7 +39,8 @@ export class SyncOpDto {
   // start / answers ops (DB 061), flat
   @IsOptional() @IsUUID() templateId?: string;
   @IsOptional() @IsUUID() siteId?: string;
-  @IsOptional() @IsString() @MaxLength(300) title?: string;
+  /** Start-op title. No length check here: one shared rule (normalize, then 1..300) lives in toDbOp for this field and payload.title. */
+  @IsOptional() @IsString() title?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(2000) @IsObject({ each: true }) answers?: Array<Record<string, unknown>>;
 
   // findings op (DB 067)
