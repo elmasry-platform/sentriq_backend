@@ -84,16 +84,18 @@ describe('InspectionSyncService', () => {
     expect(toDbOp(T, { clientOpId: A, op: 'start', inspectionId: B, payload: { siteId: S, templateId: S } } as never).siteId).toBe(S);
     expect(() => toDbOp(T, { clientOpId: A, op: 'answers', inspectionId: B, payload: { siteId: 'nope' } } as never)).not.toThrow();
   });
-  describe('Title Guard after flatten (same rules as the DB guard v3)', () => {
+  describe('Title Guard after flatten (one rule for top-level and payload.title)', () => {
     const S = '66666666-6666-4666-8666-666666666666';
     const start = (o: Record<string, unknown>) => toDbOp(T, { clientOpId: A, op: 'start', inspectionId: B, siteId: S, templateId: S, ...o } as never);
     const bad = (o: Record<string, unknown>) => expect(() => start(o)).toThrow(expect.objectContaining({ response: { code: 'title_invalid', field: 'title', clientOpId: A } }));
-    it('accepts absent, null, EN/AR at 300, and 300 plus trailing spaces (the DB btrim before counting)', () => {
+    it('accepts absent, null, EN/AR at 300, and sends the normalized title (edge whitespace trimmed)', () => {
       expect(start({}).title).toBeUndefined();
       expect(start({ title: null }).title).toBeNull();
       expect(start({ title: 'a'.repeat(300) }).title).toBe('a'.repeat(300));
       expect(start({ title: 'ش'.repeat(300) }).title).toBe('ش'.repeat(300));
-      expect(start({ title: 'a'.repeat(300) + '  ' }).title).toBe('a'.repeat(300) + '  ');
+      expect(start({ title: 'a'.repeat(300) + '  ' }).title).toBe('a'.repeat(300));
+      expect(start({ payload: { title: 'a'.repeat(300) + '  ' } }).title).toBe('a'.repeat(300));
+      expect(start({ title: '  Draft  ' }).title).toBe('Draft');
       expect(start({ payload: { title: 'Draft' } }).title).toBe('Draft');
     });
     it('absent and null keep the template-title fallback (nothing sent for title, or null)', () => {
@@ -101,17 +103,41 @@ describe('InspectionSyncService', () => {
       expect(start({ title: null }).title).toBeNull();
       expect(start({ payload: { title: null } }).title).toBeNull();
     });
-    it('refuses a present title with no visible character (empty, spaces, tab, line break, no-break space) at either location, with reason blank', () => {
+    it('refuses a title with no visible character at either location, per code point of the invisible set, with reason blank', () => {
       const blank = (o: Record<string, unknown>) => expect(() => start(o)).toThrow(expect.objectContaining({ response: { code: 'title_invalid', field: 'title', reason: 'blank', clientOpId: A } }));
-      for (const v of ['', ' ', '   ', '\t', ' \n ', '\u00a0']) { blank({ title: v }); blank({ payload: { title: v } }); }
-      expect(start({ title: ' x ' }).title).toBe(' x ');
-      expect(start({ title: 'ok', payload: { title: '   ' } }).title).toBe('ok');
-      blank({ title: '   ', payload: { title: 'ok' } });
+      // One test per code point: every Zs, the Zl/Zp separators, and named Cf format characters (zero-width space
+      // U+200B, ZWNJ, ZWJ, word joiner U+2060, BOM U+FEFF, soft hyphen, bidi controls). Alone, none of them is a
+      // visible character; the implementation tests the whole Unicode classes Cf, Zs/Zl/Zp and Cc.
+      const zs = [' ', '\u00a0', '\u1680', '\u2000', '\u2001', '\u2002', '\u2003', '\u2004', '\u2005', '\u2006', '\u2007', '\u2008', '\u2009', '\u200a', '\u202f', '\u205f', '\u3000'];
+      const zlZp = ['\u2028', '\u2029'];
+      const cf = ['\u00ad', '\u061c', '\u200b', '\u200c', '\u200d', '\u200e', '\u200f', '\u202a', '\u202e', '\u2060', '\u2061', '\u2066', '\u2069', '\ufeff'];
+      for (const cp of [...zs, ...zlZp, ...cf]) {
+        blank({ title: cp });
+        blank({ title: cp + cp });
+        blank({ payload: { title: cp } });
+      }
+      for (const v of ['', ' ', '   ', '\t', ' \n ', ' \u200b \u00a0 ']) { blank({ title: v }); blank({ payload: { title: v } }); }
     });
-    it('refuses over 300 after trimming (EN and AR), and object/array/boolean/number, at either location', () => {
+    it('bidi marks, ZWJ/ZWNJ and other format characters are kept, never stripped: valid Arabic with a leading RLM is stored intact', () => {
+      expect(start({ title: '\u200fمشروع' }).title).toBe('\u200fمشروع'); // RLM kept: bidi marks are never stripped
+      expect(start({ title: 'مشروع\u200f' }).title).toBe('مشروع\u200f');
+      expect(start({ title: '\u200bx\u200b' }).title).toBe('\u200bx\u200b'); // zero-width spaces kept too: nothing invisible is stripped
+      expect(start({ title: 'a\u200db' }).title).toBe('a\u200db'); // interior ZWJ kept
+      expect(start({ title: 'ab\u200ccd' }).title).toBe('ab\u200ccd'); // interior ZWNJ kept
+      expect(start({ title: ' x ' }).title).toBe('x');
+    });
+    it('length is code points (PostgreSQL char_length), not UTF-16 units: 300 emoji pass, 301 are refused', () => {
+      expect(start({ title: '😀'.repeat(151) }).title).toBe('😀'.repeat(151));
+      expect(start({ title: '😀'.repeat(300) }).title).toBe('😀'.repeat(300));
+      bad({ title: '😀'.repeat(301) });
+      expect(start({ title: 'a'.repeat(299) + '😀' }).title).toBe('a'.repeat(299) + '😀'); // 300 code points, 301 UTF-16 units
+    });
+    it('refuses over 300 after normalization (EN and AR), a kept format character counts, and object/array/boolean/number, at either location', () => {
       bad({ title: 'a'.repeat(301) });
       bad({ title: 'ش'.repeat(301) });
       bad({ title: '  ' + 'a'.repeat(301) });
+      bad({ title: 'a'.repeat(300) + '\u200b' }); // 301 code points: the zero-width space is kept and counted
+      bad({ title: 'ش'.repeat(300) + '\u200f' }); // 301 code points: the trailing RLM is kept and counted
       bad({ payload: { title: 'a'.repeat(301) } });
       bad({ payload: { title: 'ش'.repeat(301) } });
       bad({ payload: { title: 1 } });
@@ -120,9 +146,22 @@ describe('InspectionSyncService', () => {
       bad({ payload: { title: ['x'] } });
       bad({ payload: { title: 'a'.repeat(300) + ' x' } });
     });
-    it('both locations present: the top-level field wins and only the effective title is validated', () => {
-      expect(start({ title: 'ok', payload: { title: 'a'.repeat(301) } }).title).toBe('ok');
-      bad({ title: 'a'.repeat(301), payload: { title: 'ok' } });
+    it('both locations carrying a value must agree after normalization; a conflict is refused with reason mismatch', () => {
+      expect(start({ title: 'ok', payload: { title: 'ok' } }).title).toBe('ok');
+      expect(start({ title: '  ok  ', payload: { title: 'ok' } }).title).toBe('ok'); // equal after normalization
+      expect(start({ title: '\u200fمشروع', payload: { title: '\u200fمشروع' } }).title).toBe('\u200fمشروع');
+      const mismatch = (o: Record<string, unknown>) => expect(() => start(o)).toThrow(expect.objectContaining({ response: { code: 'title_invalid', field: 'title', reason: 'mismatch', clientOpId: A } }));
+      mismatch({ title: 'ok', payload: { title: 'different' } });
+      mismatch({ title: 'ok', payload: { title: '   ' } }); // one side normalizes to nothing: still a conflict
+      mismatch({ title: 'ok', payload: { title: 'a'.repeat(301) } });
+      bad({ title: 5, payload: { title: 'ok' } }); // a non-string among the two is refused before the comparison
+      bad({ title: 'a'.repeat(301), payload: { title: 'a'.repeat(301) } }); // equal but over 300: the shared rule still refuses
+    });
+    it('a top-level null still wins over payload.title and keeps the template-title fallback', () => {
+      expect(start({ title: null, payload: { title: 'from-payload' } }).title).toBeNull();
+      expect(start({ title: null, payload: { title: null } }).title).toBeNull();
+      expect(start({ title: 'ok', payload: { title: null } }).title).toBe('ok');
+      bad({ payload: { title: 'a'.repeat(301) } }); // top-level absent: payload.title is the effective title and is validated
     });
   });
   describe('payload allow-list per op type', () => {
