@@ -62,6 +62,14 @@ export function toDbOp(batchTenantId: string, o: SyncOpDto): Record<string, unkn
     for (const f of ['siteId', 'templateId']) {
       if (flat[f] !== undefined && (typeof flat[f] !== 'string' || !isUUID(flat[f] as string))) throw new BadRequestException({ code: 'invalid_uuid', field: f, clientOpId: o.clientOpId });
     }
+    // Title Guard at the flatten step, same rules as the DB guard v3: the effective title (top-level field wins over
+    // payload.title) must be a JSON string, and a string with visible characters must be at most 300 chars after
+    // trimming spaces (the DB btrim before counting). Null is absent (template-title fallback), an all-spaces string
+    // is empty-is-absent. The DTO top-level field still measures the raw string (MaxLength 300), one case tighter than the DB.
+    const t = flat.title;
+    if (t !== undefined && t !== null && (typeof t !== 'string' || t.replace(/^ +| +$/g, '').length > 300)) {
+      throw new BadRequestException({ code: 'title_invalid', field: 'title', clientOpId: o.clientOpId });
+    }
   }
   const out: Record<string, unknown> = {};
   for (const k of OP_KEYS[kind] ?? []) {
