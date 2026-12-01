@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { MAX_SYNC_OPS, SYNC_OP_TYPES, SyncBatchDto } from './dto';
-import { InspectionSyncService } from './sync.service';
+import { InspectionSyncService, toDbOp } from './sync.service';
 import { PostgrestService } from '../supabase/postgrest.service';
 
 const U = '11111111-1111-4111-8111-111111111111', T = '33333333-3333-4333-8333-333333333333', I = '44444444-4444-4444-8444-444444444444';
@@ -58,5 +58,15 @@ describe('sync DTO (after 067)', () => {
     const dto = plainToInstance(SyncBatchDto, { tenantId: T, ops: [op({ type: 'findings', findings: [], deviceNowAtSend: '2026-11-28T00:01:02Z' })] });
     await new InspectionSyncService({ rpc } as unknown as PostgrestService).sync('tok', dto);
     expect(rpc.mock.calls[0][1].p_ops[0]).toMatchObject({ op: 'findings', deviceNowAtSend: '2026-11-28T00:01:02Z' });
+  });
+});
+
+describe('Title Guard, DTO layer vs flatten (top-level raw, payload trimmed)', () => {
+  const padded = 'a'.repeat(300) + '  ';
+  it('top-level 300 chars plus trailing spaces is refused by the DTO (raw MaxLength 300), the same string inside payload passes DTO and toDbOp', async () => {
+    expect(await check([op({ type: 'start', title: padded })])).not.toHaveLength(0);
+    expect(await check([op({ type: 'start', payload: { title: padded } })])).toHaveLength(0);
+    const dto = plainToInstance(SyncBatchDto, { tenantId: T, ops: [op({ type: 'start', payload: { title: padded } })] });
+    expect(() => toDbOp(T, dto.ops[0])).not.toThrow();
   });
 });

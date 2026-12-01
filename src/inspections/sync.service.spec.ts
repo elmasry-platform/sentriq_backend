@@ -84,6 +84,47 @@ describe('InspectionSyncService', () => {
     expect(toDbOp(T, { clientOpId: A, op: 'start', inspectionId: B, payload: { siteId: S, templateId: S } } as never).siteId).toBe(S);
     expect(() => toDbOp(T, { clientOpId: A, op: 'answers', inspectionId: B, payload: { siteId: 'nope' } } as never)).not.toThrow();
   });
+  describe('Title Guard after flatten (same rules as the DB guard v3)', () => {
+    const S = '66666666-6666-4666-8666-666666666666';
+    const start = (o: Record<string, unknown>) => toDbOp(T, { clientOpId: A, op: 'start', inspectionId: B, siteId: S, templateId: S, ...o } as never);
+    const bad = (o: Record<string, unknown>) => expect(() => start(o)).toThrow(expect.objectContaining({ response: { code: 'title_invalid', field: 'title', clientOpId: A } }));
+    it('accepts absent, null, EN/AR at 300, and 300 plus trailing spaces (the DB btrim before counting)', () => {
+      expect(start({}).title).toBeUndefined();
+      expect(start({ title: null }).title).toBeNull();
+      expect(start({ title: 'a'.repeat(300) }).title).toBe('a'.repeat(300));
+      expect(start({ title: 'ش'.repeat(300) }).title).toBe('ش'.repeat(300));
+      expect(start({ title: 'a'.repeat(300) + '  ' }).title).toBe('a'.repeat(300) + '  ');
+      expect(start({ payload: { title: 'Draft' } }).title).toBe('Draft');
+    });
+    it('absent and null keep the template-title fallback (nothing sent for title, or null)', () => {
+      expect('title' in start({})).toBe(false);
+      expect(start({ title: null }).title).toBeNull();
+      expect(start({ payload: { title: null } }).title).toBeNull();
+    });
+    it('refuses a present title with no visible character (empty, spaces, tab, line break, no-break space) at either location, with reason blank', () => {
+      const blank = (o: Record<string, unknown>) => expect(() => start(o)).toThrow(expect.objectContaining({ response: { code: 'title_invalid', field: 'title', reason: 'blank', clientOpId: A } }));
+      for (const v of ['', ' ', '   ', '\t', ' \n ', '\u00a0']) { blank({ title: v }); blank({ payload: { title: v } }); }
+      expect(start({ title: ' x ' }).title).toBe(' x ');
+      expect(start({ title: 'ok', payload: { title: '   ' } }).title).toBe('ok');
+      blank({ title: '   ', payload: { title: 'ok' } });
+    });
+    it('refuses over 300 after trimming (EN and AR), and object/array/boolean/number, at either location', () => {
+      bad({ title: 'a'.repeat(301) });
+      bad({ title: 'ش'.repeat(301) });
+      bad({ title: '  ' + 'a'.repeat(301) });
+      bad({ payload: { title: 'a'.repeat(301) } });
+      bad({ payload: { title: 'ش'.repeat(301) } });
+      bad({ payload: { title: 1 } });
+      bad({ payload: { title: true } });
+      bad({ payload: { title: { en: 'x' } } });
+      bad({ payload: { title: ['x'] } });
+      bad({ payload: { title: 'a'.repeat(300) + ' x' } });
+    });
+    it('both locations present: the top-level field wins and only the effective title is validated', () => {
+      expect(start({ title: 'ok', payload: { title: 'a'.repeat(301) } }).title).toBe('ok');
+      bad({ title: 'a'.repeat(301), payload: { title: 'ok' } });
+    });
+  });
   describe('payload allow-list per op type', () => {
     const F = '55555555-5555-4555-8555-555555555555';
     const S = '66666666-6666-4666-8666-666666666666';
