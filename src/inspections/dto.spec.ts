@@ -169,6 +169,40 @@ describe('Title Guard over HTTP (sent to DB (mock))', () => {
       expect(sentToDb).toHaveLength(0);
     }
   });
+  it('emoji length matrix is symmetric over HTTP: 150, 151, 200 and 300 emoji pass at the top level, in payload and at both (same value); 301 is refused at each; a conflict or a null against a value is refused (sent to DB (mock))', async () => {
+    for (const n of [150, 151, 200, 300]) {
+      const t = '\u{1F600}'.repeat(n);
+      for (const o of [{ title: t }, { payload: { title: t } }, { title: t, payload: { title: t } }]) {
+        sentToDb = [];
+        const res = await send(o);
+        expect(res.status).toBe(200);
+        expect(sentToDb[0]?.title).toBe(t);
+        expect([...String(sentToDb[0]?.title)]).toHaveLength(n); // code points, the unit PostgreSQL char_length counts
+      }
+    }
+    const over = '\u{1F600}'.repeat(301);
+    for (const o of [{ title: over }, { payload: { title: over } }, { title: over, payload: { title: over } }]) {
+      sentToDb = [];
+      const res = await send(o);
+      expect(res.status).toBe(400);
+      expect(res.body).toMatchObject({ code: 'title_invalid' });
+      expect(sentToDb).toHaveLength(0);
+    }
+    const x = '\u{1F600}'.repeat(151);
+    const conflicts: Array<[Record<string, unknown>, string]> = [
+      [{ title: x, payload: { title: '\u{1F600}'.repeat(150) } }, 'mismatch'],
+      [{ title: 'one', payload: { title: 'two' } }, 'mismatch'],
+      [{ title: null, payload: { title: x } }, 'mismatch'],
+      [{ title: x, payload: { title: null } }, 'mismatch'],
+    ];
+    for (const [o, reason] of conflicts) {
+      sentToDb = [];
+      const res = await send(o);
+      expect(res.status).toBe(400);
+      expect(res.body).toMatchObject({ code: 'title_invalid', field: 'title', reason });
+      expect(sentToDb).toHaveLength(0);
+    }
+  });
   it('invisible-only titles are refused with reason blank over HTTP too, at both locations, no DB call', async () => {
     for (const o of [{ title: '\u200b\u200b' }, { payload: { title: '\u200b' } }, { title: '\u00a0\ufeff' }, { payload: { title: ' \u2060 ' } }]) {
       sentToDb = [];
