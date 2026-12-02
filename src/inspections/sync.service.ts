@@ -46,8 +46,10 @@ const FINDING_KEYS = ['id', 'title', 'questionId', 'description', 'priority', 'p
  *   wherever they appear, so valid Arabic text that starts or ends with a direction or joiner mark stays intact.
  * - A title needs at least one visible character: anything outside the format class Cf, the separator classes
  *   Zs/Zl/Zp and the control class Cc. An all-whitespace or all-invisible title (zero-width space U+200B, word joiner
- *   U+2060, BOM U+FEFF, soft hyphen U+00AD, a bare direction mark, ...) is refused as blank, never replaced by the
- *   template title.
+ *   U+2060, BOM U+FEFF, soft hyphen U+00AD, a bare direction mark, tag characters, ...) is refused as blank, never
+ *   replaced by the template title. Known residual: a lone combining mark (class M, e.g. U+034F, variation selectors
+ *   U+FE00-U+FE0F), a blank-glyph filler (U+115F/U+1160/U+3164/U+FFA0, class Lo) or the Braille blank U+2800 (class
+ *   So) counts as visible under this rule and is accepted when it is the sole content.
  * - Length is measured in Unicode code points, the same unit PostgreSQL char_length counts, after the trim: 1..300.
  */
 const TITLE_EDGE_TRIM = /^[\t\n\v\f\r\p{Zs}\p{Zl}\p{Zp}]+|[\t\n\v\f\r\p{Zs}\p{Zl}\p{Zp}]+$/gu;
@@ -78,6 +80,12 @@ export function toDbOp(batchTenantId: string, o: SyncOpDto): Record<string, unkn
   const top = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
   const flat: Record<string, unknown> = { ...(payload ?? {}), ...top };
   const kind = op ?? type ?? '';
+  // A present, non-null title must be a JSON string on ANY op (the DTO does not type-check it), so the refusal is the
+  // same 400 title_invalid whether the value arrived at the top level or inside payload. The value rule itself is the
+  // start-op Title Guard below.
+  if (flat.title !== undefined && flat.title !== null && typeof flat.title !== 'string') {
+    throw new BadRequestException({ code: 'title_invalid', field: 'title', clientOpId: o.clientOpId });
+  }
   if (kind === 'submit' && flat.reply !== undefined && (typeof flat.reply !== 'string' || flat.reply.length > MAX_REPLY_LENGTH)) {
     throw new BadRequestException({ code: 'reply_invalid', clientOpId: o.clientOpId });
   }

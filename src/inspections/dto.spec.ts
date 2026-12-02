@@ -82,9 +82,16 @@ describe('Title Guard, one rule for the DTO field and payload.title', () => {
       expect(() => toDbOp(T, dto.ops[0])).toThrow(expect.objectContaining({ response: { code: 'title_invalid', field: 'title', clientOpId: U } }));
     }
   });
-  it('the top-level DTO field still must be a string', async () => {
-    expect(await check([op({ type: 'start', title: 5 })])).not.toHaveLength(0);
+  it('a non-string at the top level passes the DTO and is refused by the one shared rule with the same 400 title_invalid as the payload side', async () => {
+    expect(await check([op({ type: 'start', title: 5 })])).toHaveLength(0); // no DTO type check: the value reaches toDbOp
     expect(await check([op({ type: 'start', title: 'x' })])).toHaveLength(0);
+    for (const v of [5, true, { en: 'x' }, ['x']]) {
+      const dto = plainToInstance(SyncBatchDto, { tenantId: T, ops: [op({ type: 'start', title: v })] });
+      expect(() => toDbOp(T, dto.ops[0])).toThrow(expect.objectContaining({ response: { code: 'title_invalid', field: 'title', clientOpId: U } }));
+    }
+    // the type rule holds on any op kind, not only start
+    const sub = plainToInstance(SyncBatchDto, { tenantId: T, ops: [op({ type: 'submit', title: 5 })] });
+    expect(() => toDbOp(T, sub.ops[0])).toThrow(expect.objectContaining({ response: { code: 'title_invalid', field: 'title', clientOpId: U } }));
   });
 });
 
@@ -198,6 +205,15 @@ describe('Title Guard over HTTP (sent to DB (mock))', () => {
       const res = await send(o);
       expect(res.status).toBe(400);
       expect(res.body).toMatchObject({ code: 'title_invalid', field: 'title', reason: 'mismatch' });
+      expect(sentToDb).toHaveLength(0);
+    }
+  });
+  it('a non-string title at the top level is 400 title_invalid over HTTP too, same shape as the payload side, no DB call', async () => {
+    for (const o of [{ title: 5 }, { title: true }, { title: { en: 'x' } }, { payload: { title: 5 } }]) {
+      sentToDb = [];
+      const res = await send(o);
+      expect(res.status).toBe(400);
+      expect(res.body).toMatchObject({ code: 'title_invalid', field: 'title' });
       expect(sentToDb).toHaveLength(0);
     }
   });
