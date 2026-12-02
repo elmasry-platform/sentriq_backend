@@ -39,7 +39,8 @@ export class SyncOpDto {
   // start / answers ops (DB 061), flat
   @IsOptional() @IsUUID() templateId?: string;
   @IsOptional() @IsUUID() siteId?: string;
-  @IsOptional() @IsString() @MaxLength(300) title?: string;
+  /** Start-op title. No type or length check here: one shared rule (must be a string, normalize, then 1..300 code points) lives in toDbOp for this field and payload.title, so a bad value gets the same 400 title_invalid at both locations. */
+  @IsOptional() title?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(2000) @IsObject({ each: true }) answers?: Array<Record<string, unknown>>;
 
   // findings op (DB 067)

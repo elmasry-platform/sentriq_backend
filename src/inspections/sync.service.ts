@@ -38,6 +38,32 @@ export const MAX_REPLY_LENGTH = 2000;
 const ANSWER_KEYS = ['questionId', 'value'] as const;
 const FINDING_KEYS = ['id', 'title', 'questionId', 'description', 'priority', 'photoRefs'] as const;
 
+/**
+ * Title normalization rules:
+ * - Trim at both edges: the C0 whitespace controls (tab, LF, VT, FF, CR) and the Unicode separator classes Zs/Zl/Zp
+ *   (plain space, no-break space, U+1680, U+2000-U+200A, line/paragraph separators, U+202F, U+205F, U+3000). NOTHING
+ *   else is removed. Bidi marks (RLM U+200F, LRM U+200E, the embeddings/isolates), ZWJ U+200D and ZWNJ U+200C are kept
+ *   wherever they appear, so valid Arabic text that starts or ends with a direction or joiner mark stays intact.
+ * - A title needs at least one visible character: anything outside the format class Cf, the separator classes
+ *   Zs/Zl/Zp and the control class Cc. An all-whitespace or all-invisible title (zero-width space U+200B, word joiner
+ *   U+2060, BOM U+FEFF, soft hyphen U+00AD, a bare direction mark, tag characters, ...) is refused as blank, never
+ *   replaced by the template title. Known residual: a lone combining mark (class M, e.g. U+034F, variation selectors
+ *   U+FE00-U+FE0F), a blank-glyph filler (U+115F/U+1160/U+3164/U+FFA0, class Lo) or the Braille blank U+2800 (class
+ *   So) counts as visible under this rule and is accepted when it is the sole content.
+ * - Length is measured in Unicode code points, the same unit PostgreSQL char_length counts, after the trim: 1..300.
+ */
+const TITLE_EDGE_TRIM = /^[\t\n\v\f\r\p{Zs}\p{Zl}\p{Zp}]+|[\t\n\v\f\r\p{Zs}\p{Zl}\p{Zp}]+$/gu;
+const TITLE_VISIBLE = /[^\p{Cf}\p{Zs}\p{Zl}\p{Zp}\p{Cc}]/u;
+
+/** The ONE normalization for a sync start-op title, shared by the top-level field and payload.title: trim edge whitespace, then measure in code points. */
+export function normalizeTitle(raw: string): string {
+  return raw.replace(TITLE_EDGE_TRIM, '');
+}
+
+function codePoints(s: string): number {
+  return [...s].length; // iterates code points, not UTF-16 units: the same count PostgreSQL char_length gives
+}
+
 function pick(o: unknown, keys: readonly string[]): unknown {
   if (o === null || typeof o !== 'object' || Array.isArray(o)) return o;
   const r: Record<string, unknown> = {};
@@ -54,6 +80,14 @@ export function toDbOp(batchTenantId: string, o: SyncOpDto): Record<string, unkn
   const top = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
   const flat: Record<string, unknown> = { ...(payload ?? {}), ...top };
   const kind = op ?? type ?? '';
+  // A present, non-null title must be a JSON string on ANY op (the DTO does not type-check it), so the refusal is the
+  // same 400 title_invalid whether the value arrived at the top level or inside payload. On a non-start op the key
+  // would be dropped by the per-op key filter below and never reach the DB; a non-string there is still a client bug,
+  // so it is refused instead of silently ignored (a string title on a non-start op is dropped untouched, as before).
+  // The value rule itself is the start-op Title Guard below.
+  if (flat.title !== undefined && flat.title !== null && typeof flat.title !== 'string') {
+    throw new BadRequestException({ code: 'title_invalid', field: 'title', clientOpId: o.clientOpId });
+  }
   if (kind === 'submit' && flat.reply !== undefined && (typeof flat.reply !== 'string' || flat.reply.length > MAX_REPLY_LENGTH)) {
     throw new BadRequestException({ code: 'reply_invalid', clientOpId: o.clientOpId });
   }
@@ -61,6 +95,47 @@ export function toDbOp(batchTenantId: string, o: SyncOpDto): Record<string, unkn
   if (kind === 'start') {
     for (const f of ['siteId', 'templateId']) {
       if (flat[f] !== undefined && (typeof flat[f] !== 'string' || !isUUID(flat[f] as string))) throw new BadRequestException({ code: 'invalid_uuid', field: f, clientOpId: o.clientOpId });
+    }
+    // Title Guard at the flatten step. ONE rule for the top-level field and payload.title: a present, non-null title must be a JSON string; it is normalized (edge whitespace trimmed; bidi marks,
+    // ZWJ/ZWNJ and other format characters are kept) and the normalized value must hold at least one visible character
+    // and at most 300 code points. PostgreSQL char_length counts the same unit, so a title that passes here passes the
+    // DB guard v3, which receives the normalized title, never the raw string. When BOTH locations carry a value, the
+    // two must agree after normalization; a conflict is refused (reason mismatch). An explicit null at one location
+    // while the OTHER carries a value is refused the same way (reason mismatch): neither value is silently ignored.
+    // Absent, or null alone or at both locations, means "no title sent" and keeps the template-title fallback. A title
+    // with no visible character (empty, whitespace-only, or only invisible format characters such as U+200B) is
+    // refused with reason blank, never replaced by the template title. The error code is always title_invalid.
+    const topTitle = top.title;
+    const payloadTitle = payload ? (payload as Record<string, unknown>).title : undefined;
+    let chosen: unknown;
+    const topHas = topTitle !== undefined && topTitle !== null;
+    const payloadHas = payloadTitle !== undefined && payloadTitle !== null;
+    if (topHas && payloadHas) {
+      if (typeof topTitle !== 'string' || typeof payloadTitle !== 'string') {
+        throw new BadRequestException({ code: 'title_invalid', field: 'title', clientOpId: o.clientOpId });
+      }
+      const a = normalizeTitle(topTitle);
+      if (a !== normalizeTitle(payloadTitle)) throw new BadRequestException({ code: 'title_invalid', field: 'title', reason: 'mismatch', clientOpId: o.clientOpId });
+      chosen = a;
+    } else {
+      // One side carries a value and the other is an explicit null: refuse, never silently ignore either side.
+      if (topHas !== payloadHas && (topTitle === null || payloadTitle === null)) {
+        throw new BadRequestException({ code: 'title_invalid', field: 'title', reason: 'mismatch', clientOpId: o.clientOpId });
+      }
+      chosen = topTitle !== undefined ? topTitle : payloadTitle;
+    }
+    if (chosen !== undefined && chosen !== null) {
+      if (typeof chosen !== 'string') {
+        throw new BadRequestException({ code: 'title_invalid', field: 'title', clientOpId: o.clientOpId });
+      }
+      const normalized = normalizeTitle(chosen);
+      if (!TITLE_VISIBLE.test(normalized)) throw new BadRequestException({ code: 'title_invalid', field: 'title', reason: 'blank', clientOpId: o.clientOpId });
+      if (codePoints(normalized) > 300) throw new BadRequestException({ code: 'title_invalid', field: 'title', clientOpId: o.clientOpId });
+      flat.title = normalized;
+    } else if (chosen === null) {
+      flat.title = null;
+    } else {
+      delete flat.title;
     }
   }
   const out: Record<string, unknown> = {};
