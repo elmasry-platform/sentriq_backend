@@ -81,8 +81,10 @@ export function toDbOp(batchTenantId: string, o: SyncOpDto): Record<string, unkn
   const flat: Record<string, unknown> = { ...(payload ?? {}), ...top };
   const kind = op ?? type ?? '';
   // A present, non-null title must be a JSON string on ANY op (the DTO does not type-check it), so the refusal is the
-  // same 400 title_invalid whether the value arrived at the top level or inside payload. The value rule itself is the
-  // start-op Title Guard below.
+  // same 400 title_invalid whether the value arrived at the top level or inside payload. On a non-start op the key
+  // would be dropped by the per-op key filter below and never reach the DB; a non-string there is still a client bug,
+  // so it is refused instead of silently ignored (a string title on a non-start op is dropped untouched, as before).
+  // The value rule itself is the start-op Title Guard below.
   if (flat.title !== undefined && flat.title !== null && typeof flat.title !== 'string') {
     throw new BadRequestException({ code: 'title_invalid', field: 'title', clientOpId: o.clientOpId });
   }
