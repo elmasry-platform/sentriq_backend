@@ -148,6 +148,10 @@ describe('InspectionSyncService', () => {
         bad({ payload: { title: v } });
       }
       expect(() => toDbOp(T, { clientOpId: A, op: 'submit', inspectionId: B, title: 5, payload: {} } as never)).toThrow(expect.objectContaining({ response: { code: 'title_invalid', field: 'title', clientOpId: A } }));
+      // A non-string inside a NON-start op's payload is refused the same way (before, that stray key was dropped by the per-op key filter with no error); a string title there is still dropped untouched.
+      expect(() => toDbOp(T, { clientOpId: A, op: 'answers', inspectionId: B, payload: { expectedRevision: 1, answers: [], title: 1 } } as never)).toThrow(expect.objectContaining({ response: { code: 'title_invalid', field: 'title', clientOpId: A } }));
+      const ans = toDbOp(T, { clientOpId: A, op: 'answers', inspectionId: B, payload: { expectedRevision: 1, answers: [], title: 'stray' } } as never);
+      expect('title' in ans).toBe(false);
     });
     it('length is code points (PostgreSQL char_length), not UTF-16 units: 300 emoji pass, 301 are refused', () => {
       expect(start({ title: '😀'.repeat(151) }).title).toBe('😀'.repeat(151));
