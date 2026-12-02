@@ -100,14 +100,17 @@ export function toDbOp(batchTenantId: string, o: SyncOpDto): Record<string, unkn
     // ZWJ/ZWNJ and other format characters are kept) and the normalized value must hold at least one visible character
     // and at most 300 code points. PostgreSQL char_length counts the same unit, so a title that passes here passes the
     // DB guard v3, which receives the normalized title, never the raw string. When BOTH locations carry a value, the
-    // two must agree after normalization; a conflict is refused (reason mismatch). Absent and null mean "no title
-    // sent" and keep the template-title fallback; a top-level null still wins over payload.title, as before. A title
+    // two must agree after normalization; a conflict is refused (reason mismatch). An explicit null at one location
+    // while the OTHER carries a value is refused the same way (reason mismatch): neither value is silently ignored.
+    // Absent, or null alone or at both locations, means "no title sent" and keeps the template-title fallback. A title
     // with no visible character (empty, whitespace-only, or only invisible format characters such as U+200B) is
     // refused with reason blank, never replaced by the template title. The error code is always title_invalid.
     const topTitle = top.title;
     const payloadTitle = payload ? (payload as Record<string, unknown>).title : undefined;
     let chosen: unknown;
-    if (topTitle !== undefined && topTitle !== null && payloadTitle !== undefined && payloadTitle !== null) {
+    const topHas = topTitle !== undefined && topTitle !== null;
+    const payloadHas = payloadTitle !== undefined && payloadTitle !== null;
+    if (topHas && payloadHas) {
       if (typeof topTitle !== 'string' || typeof payloadTitle !== 'string') {
         throw new BadRequestException({ code: 'title_invalid', field: 'title', clientOpId: o.clientOpId });
       }
@@ -115,6 +118,10 @@ export function toDbOp(batchTenantId: string, o: SyncOpDto): Record<string, unkn
       if (a !== normalizeTitle(payloadTitle)) throw new BadRequestException({ code: 'title_invalid', field: 'title', reason: 'mismatch', clientOpId: o.clientOpId });
       chosen = a;
     } else {
+      // One side carries a value and the other is an explicit null: refuse, never silently ignore either side.
+      if (topHas !== payloadHas && (topTitle === null || payloadTitle === null)) {
+        throw new BadRequestException({ code: 'title_invalid', field: 'title', reason: 'mismatch', clientOpId: o.clientOpId });
+      }
       chosen = topTitle !== undefined ? topTitle : payloadTitle;
     }
     if (chosen !== undefined && chosen !== null) {

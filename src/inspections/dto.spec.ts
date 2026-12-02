@@ -178,15 +178,22 @@ describe('Title Guard over HTTP (sent to DB (mock))', () => {
       expect(sentToDb).toHaveLength(0);
     }
   });
-  it('missing and null: what the DB receives (sent to DB (mock)); a top-level null still wins', async () => {
+  it('missing and null: what the DB receives (sent to DB (mock)); a null vs a value is refused', async () => {
     expect((await send({})).status).toBe(200);
     expect('title' in (sentToDb[0] ?? {})).toBe(false); // key not sent: template-title fallback
     expect((await send({ title: null })).status).toBe(200);
     expect(sentToDb[0]?.title).toBeNull(); // null sent: template-title fallback
     expect((await send({ payload: { title: null } })).status).toBe(200);
     expect(sentToDb[0]?.title).toBeNull();
-    expect((await send({ title: null, payload: { title: 'from-payload' } })).status).toBe(200); // top-level null wins too
+    expect((await send({ title: null, payload: { title: null } })).status).toBe(200);
     expect(sentToDb[0]?.title).toBeNull();
+    for (const o of [{ title: null, payload: { title: 'from-payload' } }, { title: 'ok', payload: { title: null } }]) {
+      sentToDb = [];
+      const r = await send(o); // an explicit null against a value: refused, neither side silently ignored
+      expect(r.status).toBe(400);
+      expect(r.body).toMatchObject({ code: 'title_invalid', field: 'title', reason: 'mismatch' });
+      expect(sentToDb).toHaveLength(0);
+    }
     const res = await send({ payload: { title: 'a'.repeat(301) } }); // top-level absent: payload.title is validated
     expect(res.status).toBe(400);
     expect(res.body.code).toBe('title_invalid');
