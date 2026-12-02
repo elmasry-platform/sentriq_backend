@@ -2,6 +2,7 @@
  *   evidence_ref_invalid / evidence_ref_duplicate: [{"code":"...","question_id":"q1"}] (v3) or [{"code":"...","question_id":"q1","detail":"<evidence uuid>"}] (v4)
  *   resubmit_no_real_change with flagged questions: [{"code":"...","detail":"q1,q3"}] (unchanged flagged question ids, comma joined); without flags: [{"code":"..."}]
  * Only these keys are read, mapped to questionId / evidenceId / questionIds; anything else in the text is dropped. A text of another shape gives nothing. */
+// eslint-disable-next-line no-control-regex
 const QID = /^[^\u0000-\u001f\u007f]{1,100}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

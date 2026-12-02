@@ -21,7 +21,7 @@ describe('GET /v1/me/capabilities tenantId (real AppModule, mocked network)', ()
   });
   afterAll(async () => { await app.close(); });
   beforeEach(() => {
-    jest.spyOn(globalThis, 'fetch').mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+    jest.spyOn(globalThis, 'fetch').mockImplementation(async (url: string | URL | Request) => {
       const u = String(url);
       if (u.includes('/auth/v1/user')) return res(200, { id: USER, email: 'u@example.com' });
       return res(200, []);

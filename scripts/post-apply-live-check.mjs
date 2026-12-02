@@ -23,7 +23,7 @@ const call = async (method, path, body, token = e.TOKEN) => {
   const h = { 'content-type': 'application/json' }; if (token) h.authorization = `Bearer ${token}`;
   if (DRY) return { status: -1, body: null, headers: new Headers() };
   try { const r = await fetch(base + path, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
-    const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {} return { status: r.status, body: j, headers: r.headers }; }
+    const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch { /* not JSON: body stays null */ } return { status: r.status, body: j, headers: r.headers }; }
   catch (err) { return { status: 0, body: { fetchError: String(err.message).slice(0, 80) } }; }
 };
 let fails = 0; const rows = [];
