@@ -189,10 +189,11 @@ describe('InspectionSyncService', () => {
       bad({ title: 5, payload: { title: 'ok' } }); // a non-string among the two is refused before the comparison
       bad({ title: 'a'.repeat(301), payload: { title: 'a'.repeat(301) } }); // equal but over 300: the shared rule still refuses
     });
-    it('a top-level null still wins over payload.title and keeps the template-title fallback', () => {
-      expect(start({ title: null, payload: { title: 'from-payload' } }).title).toBeNull();
+    it('an explicit null at one location with a value at the other is refused (reason mismatch); null alone or at both keeps the fallback', () => {
+      const mismatch = (o: Record<string, unknown>) => expect(() => start(o)).toThrow(expect.objectContaining({ response: { code: 'title_invalid', field: 'title', reason: 'mismatch', clientOpId: A } }));
+      mismatch({ title: null, payload: { title: 'from-payload' } });
+      mismatch({ title: 'ok', payload: { title: null } });
       expect(start({ title: null, payload: { title: null } }).title).toBeNull();
-      expect(start({ title: 'ok', payload: { title: null } }).title).toBe('ok');
       bad({ payload: { title: 'a'.repeat(301) } }); // top-level absent: payload.title is the effective title and is validated
     });
   });
