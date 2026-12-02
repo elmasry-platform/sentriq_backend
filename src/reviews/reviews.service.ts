@@ -67,6 +67,7 @@ export class ReviewsService {
     return this.run(this.pg.rpc('inspection_reassign', { p_id: id, p_expected_revision: d.expectedRevision, p_membership_id: d.membershipId }, token));
   }
   /** No api.inspection_reopen exists in DB 060 to 070: answer 501 without calling the DB. Restore the RPC call (p_id, p_expected_revision, p_reason) when DE ships and the signature is verified on TEST. */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   reopen(_token: string, _id: string, _d: ReopenDto): Promise<never> {
     return Promise.reject(new NotImplementedException({ code: 'reopen_not_available' }));
   }

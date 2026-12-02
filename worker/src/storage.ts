@@ -10,6 +10,7 @@ export interface StorageClient {
   remove(bucket: string, key: string, signal: AbortSignal): Promise<void>;
 }
 export function validKey(k: unknown): k is string {
+  // eslint-disable-next-line no-control-regex
   return typeof k === 'string' && k.length > 0 && k.length <= 500 && !k.includes('..') && !k.startsWith('/') && !/[\u0000-\u001f]/.test(k);
 }
 const enc = (k: string) => k.split('/').map(encodeURIComponent).join('/');

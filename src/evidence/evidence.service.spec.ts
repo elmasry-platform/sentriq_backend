@@ -111,7 +111,7 @@ describe('EvidenceService', () => {
     describe('totals (api.evidence_usage is a draft RPC; flag off by default)', () => {
       afterEach(() => { evidenceFlags.usageRpc = false; });
       const pdf = { ...dto, fileName: 'a.pdf', mimeType: 'application/pdf', bytes: 25 * MB };
-      const rpcWith = (u: unknown) => jest.fn(async (fn: string, _a?: unknown, _t?: unknown) => (fn === 'evidence_usage' ? u : { id: 'e1' }));
+      const rpcWith = (u: unknown) => jest.fn(async (fn: string) => (fn === 'evidence_usage' ? u : { id: 'e1' }));
       it('flag off: the usage RPC is never called', async () => {
         const rpc = rpcWith({ count: 99, bytes: 999 * MB }); await mk(rpc as unknown as jest.Mock).createIntent('t', pdf);
         expect(rpc.mock.calls.map((c) => c[0])).toEqual(['evidence_create_intent']);
