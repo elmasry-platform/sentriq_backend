@@ -12,6 +12,7 @@ function jsonResponse(status: number, body: unknown): Response {
     ok: status >= 200 && status < 300,
     status,
     json: () => Promise.resolve(body),
+    text: () => Promise.resolve(JSON.stringify(body)),
   } as unknown as Response;
 }
 
@@ -138,13 +139,40 @@ describe('App rate limit (e2e)', () => {
     await app.close();
   });
 
-  it('answers 429 on the 101st request in a minute from one address', async () => {
+  // THROTTLE_LIMITS (src/throttle.ts): anonymous requests only hit the ip bucket (300/min); a bearer token adds the token bucket (100/min).
+  it('answers 429 on the 301st anonymous request in a minute from one address', async () => {
     const server = app.getHttpServer();
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 300; i++) {
       const ok = await request(server).get('/health');
       expect(ok.status).toBe(200);
     }
     const limited = await request(server).get('/health');
+    expect(limited.status).toBe(429);
+  });
+
+});
+
+describe('App rate limit, token bucket (e2e)', () => {
+  let app: INestApplication;
+  beforeAll(async () => {
+    process.env.SUPABASE_URL = 'https://ref.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'anon';
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication();
+    applyHardening(app);
+    await app.init();
+  });
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('answers 429 on the 101st request in a minute from one bearer token', async () => {
+    const server = app.getHttpServer();
+    for (let i = 0; i < 100; i++) {
+      const ok = await request(server).get('/health').set('Authorization', 'Bearer rate-limit-probe');
+      expect(ok.status).toBe(200);
+    }
+    const limited = await request(server).get('/health').set('Authorization', 'Bearer rate-limit-probe');
     expect(limited.status).toBe(429);
   });
 });

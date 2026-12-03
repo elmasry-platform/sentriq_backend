@@ -44,7 +44,7 @@ for (const c of chosen) {
   try {
     const r = await fetch(process.env.BASE_URL + sub(c.path), { method: c.method, headers, body: c.body ? JSON.stringify(c.body) : undefined });
     status = r.status; const j = await r.json().catch(() => ({})); code = j?.code ?? j?.message?.code ?? null; msg = typeof j?.message === 'string' ? j.message : null; emptyOk = Array.isArray(j) && j.length === 0;
-  } catch (e) { status = -1; }
+  } catch { status = -1; }
   const pass = status === c.expect[0] && (c.expect[1] === null || code === c.expect[1]) && (!c.message || msg === c.message) && (!c.emptyArray || emptyOk);
   results.push({ id: c.id, status, code, expected: c.expect, pass });
   console.log(`${pass ? 'PASS' : 'FAIL'} ${c.id}: ${status} ${code ?? ''}`);

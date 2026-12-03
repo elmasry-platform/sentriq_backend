@@ -111,6 +111,7 @@ describe('EvidenceService', () => {
     describe('totals (api.evidence_usage is a draft RPC; flag off by default)', () => {
       afterEach(() => { evidenceFlags.usageRpc = false; });
       const pdf = { ...dto, fileName: 'a.pdf', mimeType: 'application/pdf', bytes: 25 * MB };
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars -- _a/_t document the (fn, args, token) rpc shape
       const rpcWith = (u: unknown) => jest.fn(async (fn: string, _a?: unknown, _t?: unknown) => (fn === 'evidence_usage' ? u : { id: 'e1' }));
       it('flag off: the usage RPC is never called', async () => {
         const rpc = rpcWith({ count: 99, bytes: 999 * MB }); await mk(rpc as unknown as jest.Mock).createIntent('t', pdf);

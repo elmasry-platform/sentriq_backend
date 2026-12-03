@@ -67,11 +67,11 @@ export async function runOnce(db: DbClient, storage: StorageClient, log: Logger,
       const got = await inspect(storage, r.storageKey as string, o.apply, r.sizeBytes as number, o.objectTimeoutMs, r.objectEtag as string);
       const kind = detectKind(got.prefix);
       const typeOk = kind !== null && KIND_MIME[kind] === (r.mimeType as string).toLowerCase();
-      if (!o.apply) { typeOk ? s.typeVerified++ : s.typeRejected++; log('would_report', { evidenceId: id, typeVerified: typeOk }); continue; }
+      if (!o.apply) { if (typeOk) { s.typeVerified++; } else { s.typeRejected++; } log('would_report', { evidenceId: id, typeVerified: typeOk }); continue; }
       await callRpc(db, 'evidence_worker_report_scan', typeOk
         ? [r.tenantId, id, 'clean', got.sha256, got.size, KIND_MIME[kind as keyof typeof KIND_MIME], r.objectId, r.objectEtag]
         : [r.tenantId, id, 'type_rejected', null, null, null, null, null]);
-      typeOk ? s.typeVerified++ : s.typeRejected++; log('reported', { evidenceId: id, typeVerified: typeOk });
+      if (typeOk) { s.typeVerified++; } else { s.typeRejected++; } log('reported', { evidenceId: id, typeVerified: typeOk });
     } catch (e) {
       if (e instanceof RpcError) { s.reportRefused++; refusedNow[id] = (prevRefusals[id] ?? 0) + 1; if (BENIGN_REFUSALS.has(e.name2)) log('report_refused', { evidenceId: id, reason: e.name2 }); else fail('report_refused_unexpected', e, { evidenceId: id }); } else fail('scan_failed', e, { evidenceId: id });
     }
