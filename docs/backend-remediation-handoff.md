@@ -3,7 +3,8 @@
 
 - **Target Sandbox Repository:** `sentriq_backend_gemini_sandbox`
 - **Target Working Branch:** `gemini/backend-remediation`
-- **Verified K Baseline Commit:** `acc4387f8267550a5ab531112e8bbb6609c634ac` (`feat/inspections-keyset-split-predicate`)
+- **Verified K Baseline Commit (historical, sandbox session only):** `acc4387f8267550a5ab531112e8bbb6609c634ac` (`feat/inspections-keyset-split-predicate`)
+- **Integration baseline on this branch:** `8b34cd946b84cafa1a89f6320816dacd1e738a03` (`staging/current-backend`), plus integration commits `b38332b` (sandbox port) and `4948209` (CI baseline repair)
 - **Author:** Senior Backend & PostgreSQL Performance Engineer (Gemini Sandbox)
 
 ---
@@ -32,7 +33,7 @@
 ## 2. Repository & Environment Verification
 
 1. **Connected Workspace & Baseline Verification:**
-   - The 93 baseline files in the workspace match `elmasry-platform/sentriq_backend` commit `acc4387f8267550a5ab531112e8bbb6609c634ac` (`feat/inspections-keyset-split-predicate`).
+   - During the sandbox session, the 93 baseline files in the sandbox workspace matched `elmasry-platform/sentriq_backend` commit `acc4387f8267550a5ab531112e8bbb6609c634ac` (`feat/inspections-keyset-split-predicate`). That statement describes the sandbox session only; on this integration branch the verified baseline is `8b34cd946b84cafa1a89f6320816dacd1e738a03` (`staging/current-backend`).
    - `.git` metadata and the `git` CLI binary are not mounted inside the AI Studio container runtime. Per Section 1 rules (*"The container's missing `.git` metadata must not be treated as proof of branch identity... If GitHub publishing is unavailable, produce a complete patch and changed-file package for Instinct"*), no commit or remote push is claimed from inside this container.
 2. **Isolation & Preview Separation:**
    - No connections were made to TEST, Staging, or Production Supabase projects.
@@ -450,7 +451,7 @@ Because SENTRIQ enforces maker-checker separation (`self_approval_forbidden`), s
 
 ## 15. Changed-File Manifest, SHA-256 Hashes & Reproduction Commands
 
-### 15.1 Changed & Added Product Files (Against Baseline `acc4387f8267550a5ab531112e8bbb6609c634ac`)
+### 15.1 Changed & Added Product Files (Against sandbox-session baseline `acc4387f8267550a5ab531112e8bbb6609c634ac`; on this branch the same changes are integrated on top of `8b34cd946b84cafa1a89f6320816dacd1e738a03`)
 
 | File Path | Change Type | Purpose |
 |---|---|---|

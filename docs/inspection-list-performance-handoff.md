@@ -14,7 +14,7 @@
 
 | Item | Status | Detail |
 |---|---|---|
-| Baseline Source Identity | **VERIFIED** | Matches `elmasry-platform/sentriq_backend`, branch `feat/inspections-keyset-split-predicate`, commit `acc4387f8267550a5ab531112e8bbb6609c634ac` (93 initial files; baseline Jest: 45 suites, 617 passed, 5 skipped; E2E: 1 suite, 9/9 passed). |
+| Baseline Source Identity | **VERIFIED (sandbox session, historical)** | During the sandbox session the workspace matched `elmasry-platform/sentriq_backend`, branch `feat/inspections-keyset-split-predicate`, commit `acc4387f8267550a5ab531112e8bbb6609c634ac` (93 initial files; baseline Jest: 45 suites, 617 passed, 5 skipped; E2E: 1 suite, 9/9 passed). On this integration branch the verified baseline is `8b34cd946b84cafa1a89f6320816dacd1e738a03` (`staging/current-backend`) plus commits `b38332b` and `4948209`. |
 | Original SENTRIQ Repositories Untouched | **VERIFIED** | Zero connections, commits, pushes, or settings changes to `elmasry-platform/sentriq_backend`, `elmasry-platform/sentriq`, or `elmasry-platform/sentriq_ui`. |
 | TEST / Production Isolation | **VERIFIED** | Zero network calls to external Supabase, TEST, or Production. Live scripts (`scripts/post-apply-live-check.mjs`, `scripts/real-db-routes.mjs`, `scripts/check-db-contract.mjs`) were not executed. |
 | Out-of-Scope AI Studio Preview Files Reverted | **VERIFIED** | `src/main.ts` and `package.json` are restored to their exact baseline `acc4387f` contents; `.env.example` and `metadata.json` were deleted so no production startup behavior or package scripts are altered for AI Studio preview. |
@@ -69,7 +69,7 @@ Inspection of `src/inspections/inspections.controller.ts`, `src/inspections/read
   - While a single `OR` predicate reduces PostgREST select calls from 2 to 1 on cursor pages where the tie group does not fill `limit`, live PostgreSQL 17 `EXPLAIN (ANALYZE, BUFFERS, SETTINGS, VERBOSE)` benchmarking comparing the disjunctive `OR` plan against the split conjunctive range queries under `api.v_inspections` RLS is **`BLOCKED`** in this container (no PostgreSQL 17 runtime or Scratch SQL migration/seed files mounted).
   - Additionally, existing K-branch contract tests (`src/inspections/keyset-walk.spec.ts:22`, `src/inspections/keyset.http.spec.ts:49-53`) explicitly assert that `query.or` is not sent on `v_inspections`. Per Section 5 (*"If no candidate is demonstrably better, retain the existing implementation and report the evidence. Do not force a speculative optimization into the code"*), the split-predicate implementation is retained unchanged.
 - **Candidate C — Assigned-Only RPC (`api.list_assigned_inspections`) (Rejected — `BLOCKED`)**:
-  - Migrations 099, 100, and 101 and the DDL/grants/parameters for `api.list_assigned_inspections` are unavailable. Not implemented or called.
+  - At the time of the sandbox session, migrations 099, 100, and 101 and the DDL/grants/parameters for `api.list_assigned_inspections` were unavailable to the sandbox. Not implemented or called. Availability in the real repositories was not re-checked during integration.
 - **Candidate D — `OFFSET` Pagination (Comparison Baseline Only)**:
   - Used only as a reference baseline in the equivalence tests and in-memory benchmark script.
 
@@ -109,7 +109,7 @@ The measurements below come from `node scripts/benchmark-inspection-list.mjs` ru
    - **Blocker**: PostgreSQL 17 (`postgres`, `psql`, `pg_ctl`) is not installed in the AI Studio container image, and the Scratch SQL migration chain (`001`–`095`), labelled authorization shim SQL files, and 5,061/500 synthetic seed SQL scripts are not present in `/app/applet`.
    - **What remains unproven**: Actual PostgreSQL 17 execution times (`p50`, `p95`, `max`), shared buffer hits/reads, and `EXPLAIN ANALYZE` plans comparing Split-Predicate (`updatedAt = t AND id < i` + `updatedAt < t`) vs. Single-`OR` (`(updatedAt < t) OR (updatedAt = t AND id < i)`) vs. `OFFSET` on `api.v_inspections` for Pages 1, 2, 7, 10, and 20.
 2. **Assigned-Only RPC (`api.list_assigned_inspections`) Evaluation (`BLOCKED`)**:
-   - **Blocker**: Migrations 099, 100, and 101 are missing from available repositories; no DDL, parameter list, grants, or RLS interaction specification exists for `api.list_assigned_inspections`.
+   - **Blocker (at the time of the sandbox session)**: Migrations 099, 100, and 101 were missing from the repositories available to the sandbox; no DDL, parameter list, grants, or RLS interaction specification was available for `api.list_assigned_inspections`. This was a sandbox-session limitation, not a verified statement about the current repositories.
 3. **Live TEST Authorization Function Profiling (`NOT PROVEN` / `BLOCKED`)**:
    - **Blocker**: The actual TEST-deployed bodies of `private.phase1_permission_allowed` and `private.legacy_global_hse_permission_allowed` and actual TEST index definitions are unavailable, and connecting to TEST is prohibited.
 4. **PostgreSQL 17 Scratch CI Job & Separate G5 Catalog CI (PR #26) (`BLOCKED`)**:
@@ -161,7 +161,7 @@ Added `src/inspections/list-performance-regression.spec.ts` (21 tests, all passi
 
 ```bash
 # 1. Clone the isolated Gemini sandbox repository and checkout baseline K commit acc4387f
-git checkout acc4387f8267550a5ab531112e8bbb6609c634ac
+git checkout acc4387f8267550a5ab531112e8bbb6609c634ac  # sandbox-session baseline; on the integration branch the work sits on 8b34cd946b84cafa1a89f6320816dacd1e738a03
 git checkout -b gemini/inspection-list-performance
 
 # 2. Apply the unified diff patch
