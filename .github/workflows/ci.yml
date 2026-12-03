@@ -2,20 +2,50 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - 'staging/**'
+      - 'instinct/**'
+      - 'feat/**'
+      - 'fix/**'
+      - 'perf/**'
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
-  test:
+  backend:
+    name: Backend & Worker Verification
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npm run lint
-      - run: npm test
-      - run: npm run test:e2e
-      - run: npm run build
+
+      - name: Install backend dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit & HTTP pipeline tests (mocked Supabase)
+        run: npm test -- --ci --runInBand
+
+      - name: E2E tests (mocked Supabase)
+        run: npm run test:e2e -- --ci --runInBand
+
+      - name: Build backend
+        run: npm run build
+
+      - name: Install Evidence Worker dependencies
+        run: npm run worker:install
+
+      - name: Build Evidence Worker
+        run: npm run worker:build

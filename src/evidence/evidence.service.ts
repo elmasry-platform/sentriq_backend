@@ -1,5 +1,5 @@
 import { BadGatewayException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { PostgrestError, PostgrestService, BusyException, DatabaseTimeoutException, isDbTimeout, isLockTimeout } from '../supabase/postgrest.service';
+import { PostgrestError, PostgrestService, BusyException, DatabaseTimeoutException, isDbTimeout, isLockTimeout, normalizePostgrestError } from '../supabase/postgrest.service';
 import { StorageService } from '../supabase/storage.service';
 import { EVIDENCE_POLICY as P, evidenceFlags } from '../policy/policy';
 import { canDownload, checkEvidenceName, checkEvidenceTotals, checkEvidenceUpload, normaliseEvidenceMime, EvidenceUsage } from '../policy/evidence-check';
@@ -25,19 +25,20 @@ export const EVIDENCE_ERROR_STATUS: Record<string, number> = {
 export class EvidenceService {
   constructor(private readonly pg: PostgrestService, private readonly storage: StorageService) {}
 
-  private fail(e: unknown): Error {
+  private fail(rawError: unknown): Error {
+    const e = normalizePostgrestError(rawError);
+    if (e instanceof HttpException) return e;
+    if (!(e instanceof PostgrestError)) return e instanceof Error ? e : new Error('unknown_error');
     if (isLockTimeout(e)) return new BusyException();
-    if (e instanceof PostgrestError) {
-      if (e.message === 'evidence_not_pending') return new ConflictException({ code: 'evidence_not_pending' });
-      if (e.message === 'evidence_not_found') return new NotFoundException({ code: 'evidence_not_found' });
-      // DB 068: the inspection a new evidence row points to is gone. A missing resource, like evidence_not_found: 404 with its own code.
-      if (e.message === 'evidence_target_missing') return new NotFoundException({ code: 'evidence_target_missing' });
-      if (e.message === 'evidence_payload_mismatch') return new ConflictException({ code: 'payload_mismatch' });
-      if (e.message === 'evidence_submission_too_large') return new UnprocessableEntityException({ code: 'submission_too_large' });
-      const status = EVIDENCE_ERROR_STATUS[e.message];
-      if (status) return new HttpException({ code: e.message }, status);
-      if (e.code === '42501' || e.status === 401 || e.status === 403) return new ForbiddenException({ code: 'forbidden' });
-    }
+    if (e.message === 'evidence_not_pending') return new ConflictException({ code: 'evidence_not_pending' });
+    if (e.message === 'evidence_not_found') return new NotFoundException({ code: 'evidence_not_found' });
+    // DB 068: the inspection a new evidence row points to is gone. A missing resource, like evidence_not_found: 404 with its own code.
+    if (e.message === 'evidence_target_missing') return new NotFoundException({ code: 'evidence_target_missing' });
+    if (e.message === 'evidence_payload_mismatch') return new ConflictException({ code: 'payload_mismatch' });
+    if (e.message === 'evidence_submission_too_large') return new UnprocessableEntityException({ code: 'submission_too_large' });
+    const status = EVIDENCE_ERROR_STATUS[e.message];
+    if (status) return new HttpException({ code: e.message }, status);
+    if (e.code === '42501' || e.status === 401 || e.status === 403) return new ForbiddenException({ code: 'forbidden' });
     if (isDbTimeout(e)) return new DatabaseTimeoutException(true);
     return new BadGatewayException('database_error');
   }

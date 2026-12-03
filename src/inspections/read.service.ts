@@ -1,5 +1,5 @@
-import { BadGatewayException, BadRequestException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
-import { DatabaseTimeoutException, isDbTimeout, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
+import { BadGatewayException, BadRequestException, ForbiddenException, HttpException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { DatabaseTimeoutException, isDbTimeout, normalizePostgrestError, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 import { decodeCursor, encodeCursor } from '../common/keyset-cursor';
 import { DEFAULT_LIST_LIMIT, ListInspectionsQuery, ReviewQueueQuery } from './read.dto';
 
@@ -18,8 +18,11 @@ const QUEUE_COLUMNS = ['id', 'workspaceId', 'siteId', 'templateId', 'templateTit
 export class InspectionReadService {
   constructor(private readonly pg: PostgrestService) {}
 
-  private fail(e: unknown): Error {
-    if (e instanceof PostgrestError && (e.code === '42501' || e.status === 401 || e.status === 403)) return new ForbiddenException({ code: 'forbidden' });
+  private fail(rawError: unknown): Error {
+    const e = normalizePostgrestError(rawError);
+    if (e instanceof HttpException) return e;
+    if (!(e instanceof PostgrestError)) return e instanceof Error ? e : new Error('unknown_error');
+    if (e.code === '42501' || e.status === 401 || e.status === 403) return new ForbiddenException({ code: 'forbidden' });
     if (isDbTimeout(e)) return new DatabaseTimeoutException(false);
     return new BadGatewayException('database_error');
   }
