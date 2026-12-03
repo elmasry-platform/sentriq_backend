@@ -1,6 +1,6 @@
 import { isUUID } from 'class-validator';
-import { BadGatewayException, PayloadTooLargeException, BadRequestException, ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
-import { PostgrestError, PostgrestService, BusyException, DatabaseTimeoutException, SyncCapException, isDbTimeout, isLockTimeout } from '../supabase/postgrest.service';
+import { BadGatewayException, PayloadTooLargeException, BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger } from '@nestjs/common';
+import { PostgrestError, PostgrestService, BusyException, DatabaseTimeoutException, SyncCapException, isDbTimeout, isLockTimeout, normalizePostgrestError } from '../supabase/postgrest.service';
 import { SyncBatchDto, SyncOpDto } from './dto';
 
 /** The DB refuses p_ops text above 1,048,576 bytes (after the tenantId is added to each op). We stop at 900 KB, before any DB call: the client can fix it by sending fewer ops. */
@@ -178,19 +178,22 @@ export class InspectionSyncService {
     let raw: unknown;
     try {
       raw = await this.pg.rpc('inspection_sync', { p_ops: pOps }, token);
-    } catch (e) {
+    } catch (rawError) {
+      const e = normalizePostgrestError(rawError);
+      if (e instanceof HttpException) throw e;
+      if (!(e instanceof PostgrestError)) throw e instanceof Error ? e : new Error('unknown_error');
       if (isLockTimeout(e)) throw new BusyException();
       // DB 073 draft: the log cap (SY001, message sync_log_cap_reached) fails the whole call. PostgREST reports an unknown SQLSTATE as 400, so match on code and message, not on the status. Retry later, never a blocked entry.
-      if (e instanceof PostgrestError && e.code === 'SY001' && e.message === 'sync_log_cap_reached') throw new SyncCapException();
+      if (e.code === 'SY001' && e.message === 'sync_log_cap_reached') throw new SyncCapException();
       // The DB's own size refusal (22023, message payload_too_large) is the client's to fix: 413. Other 22023 (ops_not_an_array, too_many_ops) are OUR bugs: log, 502.
-      if (e instanceof PostgrestError && e.code === '22023') {
+      if (e.code === '22023') {
         if (e.message === 'payload_too_large') throw new PayloadTooLargeException({ code: 'payload_too_large' });
         this.log.error('inspection_sync code=22023'); // code only: never the DB message
       }
-      if (e instanceof PostgrestError && (e.code === 'P0409' || e.code === '40001' || e.message === 'inspection_review_stale')) {
+      if (e.code === 'P0409' || e.code === '40001' || e.message === 'inspection_review_stale') {
         throw new ConflictException({ code: 'inspection_revision_conflict' });
       }
-      if (e instanceof PostgrestError && (e.code === '42501' || e.status === 401 || e.status === 403)) {
+      if (e.code === '42501' || e.status === 401 || e.status === 403) {
         throw new ForbiddenException({ code: 'forbidden' });
       }
       if (isDbTimeout(e)) throw new DatabaseTimeoutException(true);

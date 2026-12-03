@@ -1,7 +1,7 @@
 import {
-  BadGatewayException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException,
+  BadGatewayException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException, UnprocessableEntityException,
 } from '@nestjs/common';
-import { PostgrestError, PostgrestService, BusyException, DatabaseTimeoutException, isDbTimeout, isLockTimeout } from '../supabase/postgrest.service';
+import { PostgrestError, PostgrestService, BusyException, DatabaseTimeoutException, isDbTimeout, isLockTimeout, normalizePostgrestError } from '../supabase/postgrest.service';
 import { CancelDto, CreateScheduleDto, ListOccurrencesQuery, ListSchedulesQuery, ReassignDto, UpgradeDto } from './dto';
 
 /** DB 069 (DE draft v3, local, NOT on TEST): tables, api.schedule_create/cancel/reassign/upgrade, api.v_schedules, api.v_occurrences.
@@ -17,17 +17,18 @@ const UNPROCESSABLE = [
 export class SchedulesService {
   constructor(private readonly pg: PostgrestService) {}
 
-  private fail(e: unknown): Error {
+  private fail(rawError: unknown): Error {
+    const e = normalizePostgrestError(rawError);
+    if (e instanceof HttpException) return e;
+    if (!(e instanceof PostgrestError)) return e instanceof Error ? e : new Error('unknown_error');
     if (isLockTimeout(e)) return new BusyException();
-    if (e instanceof PostgrestError) {
-      const m = e.message;
-      if (e.code === 'P0409' || m === 'schedule_revision_conflict') return new ConflictException({ code: 'schedule_revision_conflict' });
-      if (m === 'schedule_not_found') return new NotFoundException({ code: 'schedule_not_found' });
-      if (CONFLICT.includes(m)) return new ConflictException({ code: m });
-      if (UNPROCESSABLE.includes(m)) return new UnprocessableEntityException({ code: m });
-      if (m === 'cannot_reassign_own_schedule') return new ForbiddenException({ code: m });
-      if (e.code === '42501' || e.status === 401 || e.status === 403) return new ForbiddenException({ code: 'forbidden' });
-    }
+    const m = e.message;
+    if (e.code === 'P0409' || m === 'schedule_revision_conflict') return new ConflictException({ code: 'schedule_revision_conflict' });
+    if (m === 'schedule_not_found') return new NotFoundException({ code: 'schedule_not_found' });
+    if (CONFLICT.includes(m)) return new ConflictException({ code: m });
+    if (UNPROCESSABLE.includes(m)) return new UnprocessableEntityException({ code: m });
+    if (m === 'cannot_reassign_own_schedule') return new ForbiddenException({ code: m });
+    if (e.code === '42501' || e.status === 401 || e.status === 403) return new ForbiddenException({ code: 'forbidden' });
     if (isDbTimeout(e)) return new DatabaseTimeoutException(true);
     return new BadGatewayException('database_error');
   }

@@ -14,3 +14,6 @@ Plan files here are copies of the attached drafts; if a plan changes, update bot
 | [role-audit.md](role-audit.md) | Route by route behaviour for the three-key employee and a manager acting for an inspector (mocked), with gaps. |
 | [first-test-run.md](first-test-run.md) | Ordered checklist for the first run against TEST after 068 to 071 land (plan only, nothing run). |
 | [proven-not-proven.md](proven-not-proven.md) | One page: what the Backend tests prove and what they do not. |
+| [inspection-list-performance-handoff.md](inspection-list-performance-handoff.md) | Inspection List performance investigation, split-predicate vs single-OR vs offset benchmark evidence, authorization regression coverage, CI fixes, and Instinct handoff package. |
+| [backend-remediation-handoff.md](backend-remediation-handoff.md) | Backend Remediation Sprint (3 Dec 2026): P0 list performance & unassigned draft visibility + RLS proposal, P1 site-aware authz, Forms/Reviews/Evidence contracts, BE-F-02 error mapping fix, sync +14/+15 proof, auth audit logging, P2 scheduling & CORS, read-only DB security audit, and separate frontend handoff. |
+

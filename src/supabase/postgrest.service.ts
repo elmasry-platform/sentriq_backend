@@ -26,6 +26,86 @@ export function isDbTimeout(e: unknown): boolean {
   return e instanceof PostgrestError && e.status === 504 && e.code === 'timeout';
 }
 
+const TIMEOUT_ERROR_NAMES = new Set(['TimeoutError', 'AbortError']);
+const TIMEOUT_ERROR_CODES = new Set([
+  'ABORT_ERR',
+  'ETIMEDOUT',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+]);
+
+const TRANSPORT_ERROR_CODES = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+  'ECONNABORTED',
+  'EPIPE',
+  'UND_ERR_SOCKET',
+  'UND_ERR_CONNECT',
+  'UND_ERR_ABORTED',
+  'UND_ERR_DESTROYED',
+  'UND_ERR_CLOSED',
+  'ERR_NETWORK',
+]);
+
+function extractErrorMeta(e: unknown): { name?: string; code?: string; message?: string } {
+  if (!e || typeof e !== 'object') return {};
+  const obj = e as { name?: unknown; code?: unknown; message?: unknown };
+  return {
+    name: typeof obj.name === 'string' ? obj.name : undefined,
+    code: typeof obj.code === 'string' ? obj.code : undefined,
+    message: typeof obj.message === 'string' ? obj.message : undefined,
+  };
+}
+
+/** True when an error (or its underlying cause) is a fetch/AbortSignal timeout or request abort. */
+export function isTimeoutOrAbortError(e: unknown): boolean {
+  const top = extractErrorMeta(e);
+  const cause = extractErrorMeta((e as { cause?: unknown })?.cause);
+  if ((top.name && TIMEOUT_ERROR_NAMES.has(top.name)) || (cause.name && TIMEOUT_ERROR_NAMES.has(cause.name))) {
+    return true;
+  }
+  if ((top.code && TIMEOUT_ERROR_CODES.has(top.code)) || (cause.code && TIMEOUT_ERROR_CODES.has(cause.code))) {
+    return true;
+  }
+  return false;
+}
+
+/** True when an error (or its underlying cause) is a known network, DNS, socket, or connection failure. */
+export function isTransportError(e: unknown): boolean {
+  if (isTimeoutOrAbortError(e)) return false;
+  const top = extractErrorMeta(e);
+  const cause = extractErrorMeta((e as { cause?: unknown })?.cause);
+  if ((top.code && TRANSPORT_ERROR_CODES.has(top.code)) || (cause.code && TRANSPORT_ERROR_CODES.has(cause.code))) {
+    return true;
+  }
+  if (e instanceof TypeError && typeof top.message === 'string' && /^(fetch failed|network error|failed to fetch)\b/i.test(top.message.trim())) {
+    return true;
+  }
+  if (typeof top.message === 'string' && /\b(ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ECONNABORTED|EPIPE|UND_ERR_SOCKET)\b/.test(top.message)) {
+    return true;
+  }
+  if (typeof cause.message === 'string' && /\b(ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ECONNABORTED|EPIPE|UND_ERR_SOCKET)\b/.test(cause.message)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Normalizes known infrastructure failures (timeouts, aborts, DNS/connection/socket failures) into PostgrestError
+ * while leaving HttpExceptions and unrelated programming errors untouched.
+ */
+export function normalizePostgrestError(e: unknown): unknown {
+  if (e instanceof PostgrestError) return e;
+  if (isTimeoutOrAbortError(e)) return new PostgrestError(504, 'timeout', 'db_call_timeout');
+  if (isTransportError(e)) return new PostgrestError(502, 'transport_error', 'postgrest_transport_error');
+  return e;
+}
+
 /** 504 database_timeout. outcomeUnknown is true for a write: the caller must re-read before retrying. Same body as the forms routes. */
 export class DatabaseTimeoutException extends HttpException {
   constructor(outcomeUnknown: boolean) { super(outcomeUnknown ? { code: 'database_timeout', outcomeUnknown: true } : { code: 'database_timeout' }, 504); }
@@ -75,7 +155,12 @@ export class PostgrestService {
     if (!res.ok) {
       throw await this.toError(res);
     }
-    return (await res.json()) as T;
+    try {
+      return await this.timed(() => res.json() as Promise<T>);
+    } catch (e) {
+      if (e instanceof PostgrestError) throw e;
+      throw new PostgrestError(502, undefined, 'invalid_response');
+    }
   }
 
   async rpc<T>(fn: string, args: Record<string, unknown>, accessToken: string): Promise<T> {
@@ -105,7 +190,8 @@ export class PostgrestService {
     if (!res.ok) {
       throw await this.toError(res);
     }
-    return this.parseRpcBody<T>(await res.text());
+    const text = await this.timed(() => res.text());
+    return this.parseRpcBody<T>(text);
   }
 
   /**
@@ -117,14 +203,12 @@ export class PostgrestService {
     try { return JSON.parse(text) as T; } catch { throw new PostgrestError(502, undefined, 'invalid_response'); }
   }
 
-  /** Turns an abort/timeout of the fetch into a PostgrestError(504, 'timeout'). Other fetch errors are left as they are. */
-  private async timed(call: () => Promise<Response>): Promise<Response> {
+  /** Turns an abort/timeout of the fetch into a PostgrestError(504, 'timeout') and known transport failures into PostgrestError(502, 'transport_error'). */
+  private async timed<R>(call: () => Promise<R>): Promise<R> {
     try {
       return await call();
     } catch (e) {
-      const name = (e as { name?: string })?.name;
-      if (name === 'TimeoutError' || name === 'AbortError') throw new PostgrestError(504, 'timeout', 'db_call_timeout');
-      throw e;
+      throw normalizePostgrestError(e);
     }
   }
 
