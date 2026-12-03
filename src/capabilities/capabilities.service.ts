@@ -1,6 +1,6 @@
 import { BadGatewayException, Injectable, Logger } from '@nestjs/common';
 import { AuthUser } from '../identity/identity.service';
-import { PostgrestError, PostgrestService } from '../supabase/postgrest.service';
+import { DatabaseTimeoutException, isDbTimeout, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 
 export interface MembershipRow {
   id: string;
@@ -132,6 +132,7 @@ export class CapabilitiesService {
       // The database (RLS, RPC guards) is the authorization boundary; surface
       // its decision without leaking internals.
       this.logger.warn(`database_error code=${error.code ?? error.status}`);
+      if (isDbTimeout(error)) return new DatabaseTimeoutException(false);
       return new BadGatewayException('database_error');
     }
     return error instanceof Error ? error : new Error('unknown_error');

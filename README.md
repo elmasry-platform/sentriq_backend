@@ -60,3 +60,6 @@ The hosted project must expose the `api` schema through PostgREST (Settings → 
 ## CI
 
 GitHub Actions (`.github/workflows/ci.yml`): lint, unit tests, e2e tests, and a production build on every push and PR.
+
+## Docs
+See [docs/README.md](docs/README.md) for the index (route contract, sync and evidence rules, draft TEST apply plans).

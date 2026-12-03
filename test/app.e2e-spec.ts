@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { applyHardening } from '../src/hardening';
+import { THROTTLE_LIMITS } from '../src/throttle';
 
 const USER = { id: '11111111-1111-4111-8111-111111111111', email: 'u@example.com' };
 const TENANT = '22222222-2222-4222-8222-222222222222';
@@ -12,6 +13,7 @@ function jsonResponse(status: number, body: unknown): Response {
     ok: status >= 200 && status < 300,
     status,
     json: () => Promise.resolve(body),
+    text: () => Promise.resolve(JSON.stringify(body)),
   } as unknown as Response;
 }
 
@@ -138,9 +140,9 @@ describe('App rate limit (e2e)', () => {
     await app.close();
   });
 
-  it('answers 429 on the 101st request in a minute from one address', async () => {
+  it('answers 429 on the request after the per-address limit in a minute', async () => {
     const server = app.getHttpServer();
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < THROTTLE_LIMITS.ip.limit; i++) {
       const ok = await request(server).get('/health');
       expect(ok.status).toBe(200);
     }

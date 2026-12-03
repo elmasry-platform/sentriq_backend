@@ -1,0 +1,8 @@
+{
+  "name": "sentriq-evidence-worker",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Worker-only dependencies. Not part of the Nest app.",
+  "license": "UNLICENSED",
+  "dependencies": { "pg": "8.23.1" }
+}

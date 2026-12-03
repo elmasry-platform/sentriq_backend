@@ -1,0 +1,6 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "outDir": "../dist-worker", "rootDir": "..", "incremental": false },
+  "include": ["src/**/*", "../src/evidence/content-signature.ts"],
+  "exclude": ["src/**/*.spec.ts"]
+}
