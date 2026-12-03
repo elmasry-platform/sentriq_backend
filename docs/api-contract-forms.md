@@ -11,7 +11,7 @@ All routes: `Authorization: Bearer <user JWT>`. The backend forwards the JWT; Po
 | GET /v1/forms/:id | api.v_forms | 200 |
 | POST /v1/forms/validate {tenantId,...} (needs hse.forms.read) | form_validate | 200 `{valid, errors}`: `errors` is the DB list untouched, `valid` = the list is empty (an empty form gives `[{"code":"no_answerable_question"}]`, so `valid:false`) |
 | POST /v1/forms | form_create_draft | 201 {id} |
-| PUT /v1/forms/:id | form_save_draft (expectedRevision) | 200 |
+| PUT /v1/forms/:id | form_save_draft (expectedRevision) | 200 (the new revision as a number) |
 | POST /v1/forms/:id/submit | form_submit_for_approval | 204 |
 | POST /v1/forms/:id/return | form_return_to_draft (expectedRevision, reason) | 204 |
 | POST /v1/forms/:id/approve | form_approve_publish | 200 {version} |
@@ -20,6 +20,25 @@ All routes: `Authorization: Bearer <user JWT>`. The backend forwards the JWT; Po
 | GET /v1/forms/:id/versions | api.v_form_versions (no snapshot body) | 200 list |
 | GET /v1/forms/:id/versions/:n | form_version_get | 200 snapshot |
 | GET /v1/forms/:id/compare?from&to | form_compare_versions | 200 |
+
+### Editing a published form (staging rule, DB 202612040001 on TEST)
+
+Revision/canary ceremony is for production only. On staging an edit replaces the existing version in place:
+`PUT /v1/forms/:id` on a **published** form keeps `status = published`, bumps `revision` by one, moves `updatedAt`,
+and writes one new `hse.form_versions` row whose snapshot is the edited content, so `GET /v1/forms/:id` and
+`GET /v1/forms/:id/versions` agree immediately after the call. No submit/approve round trip and no second person are
+needed for that edit: the editor's own account is enough (the DB writes `published_by` = caller and leaves
+`approved_by`/`approved_at` null because no approval happened). `POST /v1/forms/:id/submit`, `/return` and `/approve`
+are unchanged and still work for anyone who wants the review flow; a draft is still edited as a draft and writes no
+version row.
+
+Two states still refuse the edit: `in_approval` gives 423 `form_locked_in_approval`, and `retired` gives
+409 `form_status_transition_not_allowed` (before DB 202612040001 an edit silently moved a retired form to draft).
+The edit path validates the new definition first, so invalid content is 422 `form_validation_failed` and never
+becomes the served version. The database decides all of this; the Backend only forwards the call.
+
+Live check (writes to the target it is pointed at, creates its own fixture form, prints every request and response):
+`scripts/forms-published-edit-live-check.mjs`. Its env is listed at the top of the file.
 
 ## Expected denied / error responses (not interchangeable)
 | Situation | Response |
@@ -234,7 +253,7 @@ The body is `{code}` (and `message` only where noted). Show the UI text for the 
 | form_locked_in_approval | 423 | same | This form is waiting for approval and cannot be edited. | هذا النموذج بانتظار الموافقة ولا يمكن تعديله. |
 | form_status_transition_not_allowed | 409 | same | This form cannot move to that status from where it is now. | لا يمكن نقل النموذج إلى هذه الحالة من وضعه الحالي. |
 | form_status_unchanged | 409 | same | The form is already in that status. | النموذج بالفعل في هذه الحالة. |
-| form_content_change_requires_draft | 409 | same | Only a draft can be edited. Make a new draft first. | يمكن تعديل المسودة فقط. أنشئ مسودة جديدة أولًا. |
+| form_content_change_requires_draft | 409 | same | Only a draft can be edited. Make a new draft first. (A published form is edited in place on staging, and a retired form refuses the edit with form_status_transition_not_allowed; this code is left for a direct table write and for archived forms.) | يمكن تعديل المسودة فقط. أنشئ مسودة جديدة أولًا. |
 | form_insert_must_be_draft | 409 | same | A new form must start as a draft. | يجب أن يبدأ النموذج الجديد كمسودة. |
 | form_not_in_approval | 409 | same | This form is not waiting for approval. | هذا النموذج ليس بانتظار الموافقة. |
 | form_approver_must_differ_from_author | 403 | same, message = DB hint | You wrote this form, so someone else must approve it. (Show the server message if present.) | أنت كاتب هذا النموذج، لذلك يجب أن يوافق عليه شخص آخر. (اعرض رسالة الخادم إن وُجدت.) |
