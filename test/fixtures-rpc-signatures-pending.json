@@ -1,0 +1,233 @@
+{
+ "note": "Signatures of DB functions that are NOT on TEST yet. Fill required/optional from the DE migration (CREATE FUNCTION ...) and set verified:true. Until then the spec for that function is skipped. 'sent' is what the API sends today (a guess, not a signature).",
+ "functions": {
+  "inspection_sync": {
+   "verified": true,
+   "required": [
+    "p_ops"
+   ],
+   "optional": [],
+   "sent": [
+    "p_ops"
+   ],
+   "migration": "061/067",
+   "source": "DE API_CONTRACT_060_067 (local PG16, not TEST)"
+  },
+  "inspection_review_decide": {
+   "verified": true,
+   "required": [
+    "p_id",
+    "p_expected_revision",
+    "p_decision",
+    "p_reason"
+   ],
+   "optional": [
+    "p_flagged_question_ids"
+   ],
+   "sent": [
+    "p_id",
+    "p_expected_revision",
+    "p_decision",
+    "p_reason",
+    "p_flagged_question_ids"
+   ],
+   "migration": "062",
+   "source": "DE API_CONTRACT_060_067"
+  },
+  "inspection_resubmit": {
+   "verified": true,
+   "required": [
+    "p_id",
+    "p_expected_revision"
+   ],
+   "optional": [
+    "p_reply"
+   ],
+   "sent": [
+    "p_id",
+    "p_expected_revision",
+    "p_reply"
+   ],
+   "migration": "062",
+   "source": "DE API_CONTRACT_060_067"
+  },
+  "inspection_reopen": {
+   "verified": false,
+   "required": [],
+   "optional": [],
+   "sent": [],
+   "migration": "062",
+   "warning": "No DB function exists in 060 to 070. The Backend answers 501 reopen_not_available and sends NO call (sent is empty on purpose). When DE ships it: restore p_id, p_expected_revision, p_reason, fill required, set verified."
+  },
+  "evidence_create_intent": {
+   "verified": false,
+   "required": [
+    "p_tenant_id",
+    "p_linked_type",
+    "p_linked_id",
+    "p_file_name",
+    "p_mime_type",
+    "p_size_bytes"
+   ],
+   "optional": [
+    "p_original_sha256",
+    "p_supersedes",
+    "p_client_request_id"
+   ],
+   "sent": [
+    "p_tenant_id",
+    "p_linked_type",
+    "p_linked_id",
+    "p_file_name",
+    "p_mime_type",
+    "p_size_bytes",
+    "p_original_sha256",
+    "p_supersedes",
+    "p_client_request_id"
+   ],
+   "migration": "068",
+   "warning": "Signature read from DE's 068 migration text (202611250068_hse_evidence_intake.sql, 9 args); 068 is not on TEST, so still unverified there"
+  },
+  "evidence_confirm": {
+   "verified": false,
+   "required": [
+    "p_tenant_id",
+    "p_evidence_id",
+    "p_sha256"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant_id",
+    "p_evidence_id",
+    "p_sha256"
+   ],
+   "migration": "068",
+   "warning": "Signature read from DE's 068 migration text (3 args); TEST has only the old api.confirm_evidence(p_tenant_id, p_evidence_id); 068 not on TEST, so still unverified there"
+  },
+  "evidence_get_download": {
+   "verified": false,
+   "required": [
+    "p_tenant_id",
+    "p_evidence_id"
+   ],
+   "optional": [],
+   "sent": [
+    "p_evidence_id",
+    "p_tenant_id"
+   ],
+   "migration": "063",
+   "warning": "Signature (p_tenant_id uuid, p_evidence_id uuid) read from DE's 081 draft file and the 068 contract doc; 068 is not on TEST, so still unverified there"
+  },
+  "schedule_create": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_site_id",
+    "p_template_id",
+    "p_title",
+    "p_frequency",
+    "p_interval",
+    "p_start_date",
+    "p_end_date",
+    "p_timezone",
+    "p_due_after_days",
+    "p_inspector_membership_id"
+   ],
+   "optional": [
+    "p_reviewer_membership_id"
+   ],
+   "sent": [
+    "p_tenant_id",
+    "p_site_id",
+    "p_template_id",
+    "p_title",
+    "p_frequency",
+    "p_interval",
+    "p_start_date",
+    "p_end_date",
+    "p_timezone",
+    "p_due_after_days",
+    "p_inspector_membership_id",
+    "p_reviewer_membership_id"
+   ],
+   "migration": "069",
+   "source": "DE 069 draft v3 patch (local, NOT on TEST): 0001-069-scheduling-M07..."
+  },
+  "schedule_cancel": {
+   "verified": true,
+   "required": [
+    "p_id",
+    "p_expected_revision",
+    "p_reason"
+   ],
+   "optional": [],
+   "sent": [
+    "p_id",
+    "p_expected_revision",
+    "p_reason"
+   ],
+   "migration": "069",
+   "source": "DE 069 draft v3 patch (local, NOT on TEST): 0001-069-scheduling-M07..."
+  },
+  "schedule_reassign": {
+   "verified": true,
+   "required": [
+    "p_id",
+    "p_expected_revision",
+    "p_membership_id"
+   ],
+   "optional": [],
+   "sent": [
+    "p_id",
+    "p_expected_revision",
+    "p_membership_id"
+   ],
+   "migration": "069",
+   "source": "DE 069 draft v3 patch (local, NOT on TEST): 0001-069-scheduling-M07..."
+  },
+  "inspection_reassign": {
+   "verified": true,
+   "required": [
+    "p_id",
+    "p_expected_revision",
+    "p_membership_id"
+   ],
+   "optional": [],
+   "sent": [
+    "p_id",
+    "p_expected_revision",
+    "p_membership_id"
+   ],
+   "migration": "062",
+   "source": "DB read contracts (M062 lines 483-513)"
+  },
+  "evidence_discard": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_evidence_id"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant_id",
+    "p_evidence_id"
+   ],
+   "migration": "068",
+   "source": "DB read contracts (M068 lines 249-262)"
+  },
+  "schedule_upgrade": {
+   "verified": true,
+   "required": [
+    "p_id",
+    "p_expected_revision"
+   ],
+   "optional": [],
+   "sent": [
+    "p_id",
+    "p_expected_revision"
+   ],
+   "migration": "069",
+   "source": "DE 069 draft v3 patch (local, NOT on TEST): 0001-069-scheduling-M07..."
+  }
+ }
+}
