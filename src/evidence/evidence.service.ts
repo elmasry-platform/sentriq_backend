@@ -16,7 +16,7 @@ export const EVIDENCE_ERROR_STATUS: Record<string, number> = {
   evidence_name_invalid: 422, evidence_type_blocked: 422, evidence_type_not_allowed: 422, evidence_size_invalid: 422, evidence_archive_refused: 422, evidence_mime_mismatch: 422,
   evidence_inspection_full: 422, evidence_inspection_bytes_exceeded: 422,
   evidence_file_too_large: 413, evidence_photo_too_large: 413,
-  evidence_scan_required: 409, evidence_scan_state_invalid: 409, evidence_pending_expired: 409, evidence_object_missing: 409, evidence_supersede_invalid: 409, evidence_request_id_reused: 409, evidence_not_available: 409,
+  evidence_scan_required: 409, evidence_scan_state_invalid: 409, evidence_pending_expired: 409, evidence_object_missing: 409, evidence_object_changed: 409, evidence_supersede_invalid: 409, evidence_request_id_reused: 409, evidence_not_available: 409,
   // DB 074 (stack22, draft): a cancelled schedule draft cannot get evidence. Final for that inspection: 409, the client must not retry it.
   inspection_cancelled: 409,
 };
@@ -115,6 +115,11 @@ export class EvidenceService {
     } catch {
       throw new ForbiddenException({ code: 'forbidden' });
     }
+  }
+
+  /** api.evidence_get_status(p_tenant_id, p_evidence_id) -> {id, status, scanState, fileName, sizeBytes}. Uploader only, authenticated token (DB 084). */
+  async getStatus(token: string, id: string, tenantId: string) {
+    try { return await this.pg.rpc('evidence_get_status', { p_tenant_id: tenantId, p_evidence_id: id }, token); } catch (e) { throw this.fail(e); }
   }
 
   /** api.evidence_discard(p_tenant_id, p_evidence_id) -> void. Uploader only, pending only; sets status rejected, does NOT delete the storage object (no cleanup owner exists). DB 068, not on TEST. */

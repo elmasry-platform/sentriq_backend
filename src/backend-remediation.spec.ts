@@ -1148,7 +1148,7 @@ describe('SENTRIQ Backend Remediation Sprint (P0 / P1 / P2)', () => {
   // 8. P2 — Scheduling & Migration 069 Contract
   // =========================================================================
   describe('P2 — Scheduling Operations & Migration 069 Dependency Contract', () => {
-    it('tracks all 6 scheduling database objects as pending migration 069 in DB_CONTRACT', () => {
+    it('tracks all 6 scheduling database objects as migration 069 in DB_CONTRACT, applied on TEST', () => {
       const scheduleObjects = [
         'v_schedules',
         'v_occurrences',
@@ -1161,7 +1161,7 @@ describe('SENTRIQ Backend Remediation Sprint (P0 / P1 / P2)', () => {
         expect(DB_CONTRACT[obj]).toEqual(
           expect.objectContaining({
             migration: '069 (local draft)',
-            status: 'pending',
+            status: 'on_test',
           }),
         );
       }

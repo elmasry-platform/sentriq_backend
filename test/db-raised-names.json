@@ -20,6 +20,7 @@
   "evidence_ref_invalid",
   "evidence_not_found",
   "evidence_not_pending",
+  "evidence_object_changed",
   "evidence_object_mismatch",
   "evidence_object_missing",
   "evidence_payload_mismatch",
@@ -79,6 +80,7 @@
   "schedule_already_cancelled",
   "schedule_due_days_invalid",
   "schedule_end_before_start",
+  "schedule_end_too_far",
   "schedule_frequency_invalid",
   "schedule_frequency_not_allowed",
   "inspection_cancelled",
@@ -86,6 +88,7 @@
   "schedule_not_found",
   "schedule_revision_conflict",
   "schedule_start_in_past",
+  "schedule_start_too_far",
   "schedule_timezone_invalid",
   "schedule_title_invalid",
   "schedule_version_unchanged",
@@ -103,7 +106,11 @@
   "reviewers can only change workflow state",
   "inspection_not_permitted",
   "evidence_is_final",
-  "evidence_report_fields_are_set_by_the_service"
+  "evidence_report_fields_are_set_by_the_service",
+  "evidence_scan_results_are_append_only",
+  "evidence_confirm_only_through_the_rpc",
+  "evidence_quarantine_not_allowed",
+  "evidence_cleanup_not_allowed"
  ],
  "sync_op_reason_not_http": [
   "assignment_revoked",
@@ -127,6 +134,8 @@
   "new inspection revision must be 1",
   "invalid_decision",
   "evidence_confirm_moved_to_evidence_confirm",
+  "evidence_size_mismatch",
+  "evidence_object_still_present",
   "sync_log_row_invalid"
  ],
  "not_error_names": [
