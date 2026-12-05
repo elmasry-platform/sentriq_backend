@@ -17,9 +17,7 @@ if (process.argv.includes('--static')) {
   const contractTs = readFileSync(join(rootDir, 'src', 'db-contract.ts'), 'utf8');
   const sqlNames = [...sql.matchAll(/\(\s*'(?:view|rpc)'\s*,\s*'(?:backend|worker)'\s*,\s*'([a-z0-9_]+)'/g)].map((m) => m[1]);
   const tsBlock = contractTs.slice(contractTs.indexOf('export const DB_CONTRACT'), contractTs.indexOf('export const pendingDbObjects'));
-  const tsNames = [...tsBlock.matchAll(/^\s{2}([a-z0-9_]+):\s*\{/gm)]
-    .map((m) => m[1])
-    .filter((n) => n !== 'inspection_reopen');
+  const tsNames = [...tsBlock.matchAll(/^\s{2}([a-z0-9_]+):\s*\{/gm)].map((m) => m[1]);
   const missingInSql = tsNames.filter((n) => !sqlNames.includes(n));
   const extraInSql = sqlNames.filter((n) => !tsNames.includes(n));
   console.log(`Static DB contract check: ${tsNames.length} callable objects in src/db-contract.ts, ${sqlNames.length} objects in scripts/check-db-contract.sql.`);

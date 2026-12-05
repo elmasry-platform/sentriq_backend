@@ -19,7 +19,8 @@ export class FindingDto {
   @IsString() @Length(1, 200) title!: string;
   @IsOptional() @IsString() @MaxLength(4000) description?: string;
   @IsIn(FINDING_PRIORITIES as unknown as string[]) priority!: (typeof FINDING_PRIORITIES)[number];
-  @IsOptional() @IsArray() @ArrayMaxSize(MAX_FINDING_PHOTO_REFS) @IsString({ each: true }) @Length(1, 200, { each: true }) photoRefs?: string[];
+  /** Option A (BE-04): photoRefs must be valid UUIDs referencing real evidence records in the same tenant and inspection/finding context. */
+  @IsOptional() @IsArray() @ArrayMaxSize(MAX_FINDING_PHOTO_REFS) @IsUUID('all', { each: true }) photoRefs?: string[];
 }
 
 export class SyncOpDto {

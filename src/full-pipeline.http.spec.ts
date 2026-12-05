@@ -283,9 +283,9 @@ describe('full pipeline (real AppModule, mocked network)', () => {
       rest = () => ({ status: 500, body: { message: 'boom' } });
       const r = await get(`/v1/schedules?tenantId=${T}`); expect(r.status).toBe(502); expect(r.text).not.toContain('boom');
     });
-    it('reopen is 501 reopen_not_available and makes NO DB call', async () => {
+    it('POST /v1/inspections/:id/reopen is removed (404 Not Found) and makes NO DB call', async () => {
       const r = await post(`/v1/inspections/${T}/reopen`, { expectedRevision: 1, reason: 'needs another look' });
-      expect(r.status).toBe(501); expect(r.body).toMatchObject({ code: 'reopen_not_available' }); expect(restCalls()).toHaveLength(0);
+      expect(r.status).toBe(404); expect(restCalls()).toHaveLength(0);
     });
   });
 

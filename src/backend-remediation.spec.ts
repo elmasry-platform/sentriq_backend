@@ -846,7 +846,7 @@ describe('SENTRIQ Backend Remediation Sprint (P0 / P1 / P2)', () => {
       expect(cloneRes.body).toEqual({ id: clonedId });
     });
 
-    it('Reviews lifecycle: review (approve/return), reassign, resubmit, and reopen (501 without DB call)', async () => {
+    it('Reviews lifecycle: review (approve/return), reassign, resubmit, and removed reopen route (404 without DB call)', async () => {
       // 1. Review return with deduplicated flaggedQuestionIds
       rpc.mockResolvedValueOnce({ status: 'returned', revision: 3 });
       const revReturn = await request(app.getHttpServer())
@@ -893,13 +893,12 @@ describe('SENTRIQ Backend Remediation Sprint (P0 / P1 / P2)', () => {
         .send({ expectedRevision: 4, membershipId: MEM_INSP_2 });
       expect(reassign.status).toBe(200);
 
-      // 5. Reopen -> 501 reopen_not_available without calling DB
+      // 5. Reopen route removed (BE-02) -> 404 Not Found without calling DB
       rpc.mockClear();
       const reopen = await request(app.getHttpServer())
         .post(`/v1/inspections/${TEMPLATE_1}/reopen`)
         .send({ expectedRevision: 5, reason: 'Audit finding follow-up required' });
-      expect(reopen.status).toBe(501);
-      expect(reopen.body).toEqual({ code: 'reopen_not_available' });
+      expect(reopen.status).toBe(404);
       expect(rpc).not.toHaveBeenCalled();
     });
 

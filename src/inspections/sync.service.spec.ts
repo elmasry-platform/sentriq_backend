@@ -345,20 +345,228 @@ describe('InspectionSyncService', () => {
     expect(o).toMatchObject({ expectedRevision: 3, op: 'answers', tenantId: T });
   });
   it('a start, answers, findings, submit chain keeps each expectedRevision as sent (start has none); a DB revision_conflict result is a per-op rejection that passes through', async () => {
+    const EVIDENCE_1 = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
     const ids = [A, B, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'];
     const ops = [
       { clientOpId: ids[0], op: 'start' as const, inspectionId: T, templateId: B, siteId: B, title: 't' },
       { clientOpId: ids[1], op: 'answers' as const, inspectionId: T, expectedRevision: 1, answers: [] },
-      { clientOpId: ids[2], op: 'findings' as const, inspectionId: T, expectedRevision: 2, findings: [{ id: A, title: 'x', priority: 'high' as const, photoRefs: ['a.jpg'] }] },
+      { clientOpId: ids[2], op: 'findings' as const, inspectionId: T, expectedRevision: 2, findings: [{ id: A, title: 'x', priority: 'high' as const, photoRefs: [EVIDENCE_1] }] },
       { clientOpId: ids[3], op: 'submit' as const, inspectionId: T, expectedRevision: 3 },
     ];
-    const rpc = jest.fn().mockResolvedValue({ results: [
-      { clientOpId: ids[0], status: 'applied', revision: 1 }, { clientOpId: ids[1], status: 'applied', revision: 2 },
-      { clientOpId: ids[2], status: 'rejected', reason: 'revision_conflict' }, { clientOpId: ids[3], status: 'rejected', reason: 'previous_op_rejected' } ] });
+    const rpc = jest.fn(async (fn: string, _args?: Record<string, unknown>) => {
+      void _args;
+      if (fn === 'evidence_get_status') {
+        return { id: EVIDENCE_1, tenantId: T, status: 'confirmed', scanState: 'clean', linkedType: 'inspection', linkedId: T };
+      }
+      return {
+        results: [
+          { clientOpId: ids[0], status: 'applied', revision: 1 },
+          { clientOpId: ids[1], status: 'applied', revision: 2 },
+          { clientOpId: ids[2], status: 'rejected', reason: 'revision_conflict' },
+          { clientOpId: ids[3], status: 'rejected', reason: 'previous_op_rejected' },
+        ],
+      };
+    });
     const out = await svc(rpc).sync('t', { tenantId: T, ops });
-    const sent = rpc.mock.calls[0][1].p_ops as Array<Record<string, unknown>>;
+    const syncCall = rpc.mock.calls.find((c) => c[0] === 'inspection_sync');
+    expect(syncCall).toBeDefined();
+    const sent = ((syncCall as unknown[])[1] as { p_ops: Array<Record<string, unknown>> }).p_ops;
     expect(sent.map((o) => [o.op, o.expectedRevision])).toEqual([['start', undefined], ['answers', 1], ['findings', 2], ['submit', 3]]);
-    expect(sent[2].findings).toEqual([expect.objectContaining({ priority: 'high', photoRefs: ['a.jpg'] })]);
+    expect(sent[2].findings).toEqual([expect.objectContaining({ priority: 'high', photoRefs: [EVIDENCE_1] })]);
     expect(out.results.map((r) => r.reason)).toEqual([undefined, undefined, 'revision_conflict', 'previous_op_rejected']);
+  });
+
+  describe('BE-04 Option A: finding photoRefs UUID validation and real evidence ownership verification', () => {
+    const EV_1 = 'e1000000-0000-4000-8000-000000000001';
+    const EV_2 = 'e2000000-0000-4000-8000-000000000002';
+    const FINDING_1 = 'f1000000-0000-4000-8000-000000000001';
+    const INSP_1 = 'a1000000-0000-4000-8000-000000000001';
+
+    it('rejects non-UUID photoRefs in toDbOp with 400 invalid_evidence_ref before any DB call', () => {
+      for (const badRefs of [['a.jpg'], ['not-a-uuid'], [EV_1, 'photo.png'], 'not-an-array']) {
+        expect(() =>
+          toDbOp(T, {
+            clientOpId: A,
+            op: 'findings',
+            inspectionId: INSP_1,
+            expectedRevision: 1,
+            findings: [{ id: FINDING_1, title: 'Leak', priority: 'high', photoRefs: badRefs as never }],
+          } as never),
+        ).toThrow(expect.objectContaining({ response: { code: 'invalid_evidence_ref', field: 'photoRefs', clientOpId: A } }));
+      }
+    });
+
+    it('rejects duplicate evidence UUIDs within a single finding with 422 evidence_ref_duplicate before any DB call', () => {
+      expect(() =>
+        toDbOp(T, {
+          clientOpId: A,
+          op: 'findings',
+          inspectionId: INSP_1,
+          expectedRevision: 1,
+          findings: [{ id: FINDING_1, title: 'Leak', priority: 'high', photoRefs: [EV_1, EV_1.toUpperCase()] }],
+        } as never),
+      ).toThrow(
+        expect.objectContaining({
+          status: 422,
+          response: {
+            code: 'evidence_ref_duplicate',
+            clientOpId: A,
+            findingId: FINDING_1,
+            evidenceId: EV_1.toUpperCase(),
+          },
+        }),
+      );
+    });
+
+    it('verifies valid evidence UUIDs via api.evidence_get_status with caller token before calling api.inspection_sync', async () => {
+      const rpc = jest.fn(async (fn: string, args: Record<string, unknown>) => {
+        if (fn === 'evidence_get_status') {
+          return {
+            id: args.p_evidence_id,
+            tenantId: T,
+            status: 'confirmed',
+            scanState: 'clean',
+            linkedType: 'finding',
+            linkedId: FINDING_1,
+          };
+        }
+        return { results: [{ clientOpId: A, status: 'applied', revision: 2 }] };
+      });
+      const res = await svc(rpc).sync('caller-tok', {
+        tenantId: T,
+        ops: [
+          {
+            clientOpId: A,
+            op: 'findings',
+            inspectionId: INSP_1,
+            expectedRevision: 1,
+            findings: [{ id: FINDING_1, title: 'Valve leak', priority: 'high', photoRefs: [EV_1, EV_2] }],
+          },
+        ],
+      });
+      expect(res.results).toEqual([{ clientOpId: A, status: 'applied', revision: 2 }]);
+      expect(rpc).toHaveBeenNthCalledWith(1, 'evidence_get_status', { p_tenant_id: T, p_evidence_id: EV_1 }, 'caller-tok');
+      expect(rpc).toHaveBeenNthCalledWith(2, 'evidence_get_status', { p_tenant_id: T, p_evidence_id: EV_2 }, 'caller-tok');
+      expect(rpc).toHaveBeenNthCalledWith(3, 'inspection_sync', expect.any(Object), 'caller-tok');
+    });
+
+    it('rejects non-existent or cross-tenant evidence (evidence_not_found or tenant mismatch) with 422 evidence_ref_invalid without calling inspection_sync', async () => {
+      const notFoundRpc = jest.fn().mockRejectedValue(new PostgrestError(400, '22023', 'evidence_not_found'));
+      await expect(
+        svc(notFoundRpc).sync('caller-tok', {
+          tenantId: T,
+          ops: [
+            {
+              clientOpId: A,
+              op: 'findings',
+              inspectionId: INSP_1,
+              expectedRevision: 1,
+              findings: [{ id: FINDING_1, title: 'Leak', priority: 'high', photoRefs: [EV_1] }],
+            },
+          ],
+        }),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: { code: 'evidence_ref_invalid', clientOpId: A, findingId: FINDING_1, evidenceId: EV_1 },
+      });
+      expect(notFoundRpc).toHaveBeenCalledTimes(1);
+      expect(notFoundRpc).not.toHaveBeenCalledWith('inspection_sync', expect.anything(), expect.anything());
+
+      const crossTenantRpc = jest.fn().mockResolvedValue({
+        id: EV_1,
+        tenantId: '99999999-9999-4999-8999-999999999999',
+        status: 'confirmed',
+        scanState: 'clean',
+      });
+      await expect(
+        svc(crossTenantRpc).sync('caller-tok', {
+          tenantId: T,
+          ops: [
+            {
+              clientOpId: A,
+              op: 'findings',
+              inspectionId: INSP_1,
+              expectedRevision: 1,
+              findings: [{ id: FINDING_1, title: 'Leak', priority: 'high', photoRefs: [EV_1] }],
+            },
+          ],
+        }),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: { code: 'evidence_ref_invalid', reason: 'tenant_mismatch', clientOpId: A, findingId: FINDING_1, evidenceId: EV_1 },
+      });
+    });
+
+    it('rejects unauthorized evidence access (42501 / 403) with 403 evidence_ownership_denied without calling inspection_sync', async () => {
+      const deniedRpc = jest.fn().mockRejectedValue(new PostgrestError(403, '42501', 'insufficient_privilege'));
+      await expect(
+        svc(deniedRpc).sync('caller-tok', {
+          tenantId: T,
+          ops: [
+            {
+              clientOpId: A,
+              op: 'findings',
+              inspectionId: INSP_1,
+              expectedRevision: 1,
+              findings: [{ id: FINDING_1, title: 'Leak', priority: 'high', photoRefs: [EV_1] }],
+            },
+          ],
+        }),
+      ).rejects.toMatchObject({
+        status: 403,
+        response: { code: 'evidence_ownership_denied', clientOpId: A, findingId: FINDING_1, evidenceId: EV_1 },
+      });
+      expect(deniedRpc).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects rejected/infected evidence and wrong-inspection/wrong-finding evidence with 422 evidence_ref_invalid', async () => {
+      for (const badRecord of [
+        { id: EV_1, tenantId: T, status: 'rejected', scanState: 'infected' },
+        { id: EV_1, tenantId: T, status: 'pending', scanState: 'type_rejected' },
+      ]) {
+        const rpc = jest.fn().mockResolvedValue(badRecord);
+        await expect(
+          svc(rpc).sync('caller-tok', {
+            tenantId: T,
+            ops: [
+              {
+                clientOpId: A,
+                op: 'findings',
+                inspectionId: INSP_1,
+                expectedRevision: 1,
+                findings: [{ id: FINDING_1, title: 'Leak', priority: 'high', photoRefs: [EV_1] }],
+              },
+            ],
+          }),
+        ).rejects.toMatchObject({
+          status: 422,
+          response: { code: 'evidence_ref_invalid', reason: 'evidence_rejected', evidenceId: EV_1 },
+        });
+      }
+
+      for (const wrongContext of [
+        { id: EV_1, tenantId: T, status: 'confirmed', scanState: 'clean', linkedType: 'inspection', linkedId: '99999999-9999-4999-8999-999999999999' },
+        { id: EV_1, tenantId: T, status: 'confirmed', scanState: 'clean', linkedType: 'finding', linkedId: '99999999-9999-4999-8999-999999999999' },
+      ]) {
+        const rpc = jest.fn().mockResolvedValue(wrongContext);
+        await expect(
+          svc(rpc).sync('caller-tok', {
+            tenantId: T,
+            ops: [
+              {
+                clientOpId: A,
+                op: 'findings',
+                inspectionId: INSP_1,
+                expectedRevision: 1,
+                findings: [{ id: FINDING_1, title: 'Leak', priority: 'high', photoRefs: [EV_1] }],
+              },
+            ],
+          }),
+        ).rejects.toMatchObject({
+          status: 422,
+          response: { code: 'evidence_ref_invalid', reason: 'context_mismatch', evidenceId: EV_1 },
+        });
+      }
+    });
   });
 });
