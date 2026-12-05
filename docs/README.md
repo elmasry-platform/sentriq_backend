@@ -16,4 +16,6 @@ Plan files here are copies of the attached drafts; if a plan changes, update bot
 | [proven-not-proven.md](proven-not-proven.md) | One page: what the Backend tests prove and what they do not. |
 | [inspection-list-performance-handoff.md](inspection-list-performance-handoff.md) | Inspection List performance investigation, split-predicate vs single-OR vs offset benchmark evidence, authorization regression coverage, CI fixes, and Instinct handoff package. |
 | [backend-remediation-handoff.md](backend-remediation-handoff.md) | Backend Remediation Sprint (3 Dec 2026): P0 list performance & unassigned draft visibility + RLS proposal, P1 site-aware authz, Forms/Reviews/Evidence contracts, BE-F-02 error mapping fix, sync +14/+15 proof, auth audit logging, P2 scheduling & CORS, read-only DB security audit, and separate frontend handoff. |
+| [hse-readiness-remediation-handoff.md](hse-readiness-remediation-handoff.md) | HSE Readiness Remediation (4 Dec 2026): Baseline comparison against `54aa6a01`, frontend-backend contract audit, P0 draft visibility RLS proposal, P1 `evidence_object_changed` & `GET /v1/evidence/:id` (`api.evidence_get_status`) + `schedule_start_too_far`/`schedule_end_too_far` fixes, malware scanner & scheduler worker designs, and 45-object 7-tier DB contract verification. |
+
 

@@ -117,6 +117,21 @@ describe('App (e2e, mocked Supabase)', () => {
     expect(res.body).toEqual({ allowed: true });
   });
 
+  it('GET /v1/evidence/:id requires a bearer token', async () => {
+    const res = await request(app.getHttpServer()).get(
+      '/v1/evidence/44444444-4444-4444-8444-444444444444?tenantId=' + TENANT,
+    );
+    expect(res.status).toBe(401);
+  });
+
+  it('GET /v1/evidence/:id rejects a bad tenant id before any database call', async () => {
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(200, USER));
+    const res = await request(app.getHttpServer())
+      .get('/v1/evidence/44444444-4444-4444-8444-444444444444?tenantId=not-a-uuid')
+      .set('Authorization', 'Bearer tok');
+    expect(res.status).toBe(400);
+  });
+
   it('does not send x-powered-by and sends helmet headers', async () => {
     const res = await request(app.getHttpServer()).get('/health');
     expect(res.headers['x-powered-by']).toBeUndefined();
