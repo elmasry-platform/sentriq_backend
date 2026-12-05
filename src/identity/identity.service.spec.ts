@@ -48,16 +48,24 @@ describe('IdentityService', () => {
   });
 });
 
-describe('IdentityService auth cache (AUTH_CACHE_TTL_SECONDS; off by default)', () => {
+describe('IdentityService auth cache (AUTH_CACHE_TTL_SECONDS; default off, 0 = off)', () => {
   afterEach(() => { jest.restoreAllMocks(); jest.useRealTimers(); });
-  const jwt = (expSec: number) => `h.${Buffer.from(JSON.stringify({ exp: expSec })).toString('base64url')}.s`;
+  const jwt = (expSec: number, sub?: string) =>
+    `h.${Buffer.from(JSON.stringify({ exp: expSec, ...(sub ? { sub } : {}) })).toString('base64url')}.s`;
   const withTtl = (s?: number) => new IdentityService({ ...config, authCacheSeconds: s });
 
-  it('off by default: every request asks Supabase Auth', async () => {
-    const f = jest.spyOn(globalThis, 'fetch').mockImplementation(mockFetch(200, { id: 'u-1' }));
-    const s = withTtl(undefined);
-    await s.verifyAccessToken('tok'); await s.verifyAccessToken('tok');
-    expect(f).toHaveBeenCalledTimes(2);
+  it('is off by default (no caching when authCacheSeconds is omitted) and caches when an explicit TTL such as 30 is set', async () => {
+    const fDefault = jest.spyOn(globalThis, 'fetch').mockImplementation(mockFetch(200, { id: 'u-1' }));
+    const sDefault = withTtl(undefined);
+    await sDefault.verifyAccessToken('tok');
+    await sDefault.verifyAccessToken('tok');
+    expect(fDefault).toHaveBeenCalledTimes(2);
+
+    fDefault.mockClear();
+    const sOn = withTtl(30);
+    await sOn.verifyAccessToken('tok');
+    await sOn.verifyAccessToken('tok');
+    expect(fDefault).toHaveBeenCalledTimes(1);
   });
   it('on: a verified token is remembered for the TTL, then asked again', async () => {
     jest.useFakeTimers({ now: new Date('2026-11-28T00:00:00Z') });
@@ -95,5 +103,38 @@ describe('IdentityService auth cache (AUTH_CACHE_TTL_SECONDS; off by default)', 
     second.id = 'changed';
     expect(await s.verifyAccessToken('tok')).toEqual({ id: 'u-1', email: 'a@b.c' });
     expect(second).not.toBe(await s.verifyAccessToken('tok'));
+  });
+  it('BE-05: domain-separated cache keys cannot collide and JWT sub claim mismatch prevents cross-user cache reuse', async () => {
+    expect(IdentityService.cacheKeyForToken('tok-a')).toMatch(/^sentriq:auth:v1:[0-9a-f]{64}$/);
+    expect(IdentityService.cacheKeyForToken('tok-a')).not.toBe(IdentityService.cacheKeyForToken('tok-b'));
+
+    const tokenUser1 = jwt(Date.now() / 1000 + 300, 'u-1');
+    const f = jest.spyOn(globalThis, 'fetch').mockImplementation(mockFetch(200, { id: 'u-2' }));
+    const s = withTtl(30);
+    // Remote returned id 'u-2' even though token sub is 'u-1' -> not cached, next call re-verifies
+    await s.verifyAccessToken(tokenUser1);
+    await s.verifyAccessToken(tokenUser1);
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+  it('BE-05: falls back safely to remote Supabase Auth when distributed Redis cache fails', async () => {
+    const f = jest.spyOn(globalThis, 'fetch').mockImplementation((url: unknown) => {
+      const u = String(url);
+      if (u.includes('upstash.io')) {
+        return Promise.reject(new Error('Redis connection timeout'));
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({ id: 'u-1', email: 'a@b.c' }),
+      } as unknown as Response);
+    });
+    const s = new IdentityService({
+      ...config,
+      authCacheSeconds: 30,
+      upstashRedisRestUrl: 'https://redis.example.upstash.io',
+      upstashRedisRestToken: 'redis-tok',
+    });
+    await expect(s.verifyAccessToken('tok-fallback')).resolves.toEqual({ id: 'u-1', email: 'a@b.c' });
+    expect(f).toHaveBeenCalled();
   });
 });
