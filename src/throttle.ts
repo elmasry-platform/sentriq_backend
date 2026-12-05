@@ -10,15 +10,15 @@ import type { ThrottlerStorageRecord } from '@nestjs/throttler/dist/throttler-st
  * A caller that rotates fake tokens still hits the IP bucket.
  *
  * BE-05: Backed by `DistributedThrottlerStorage`. When `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are configured,
- * counters are shared across serverless / multi-instance deployments via Upstash Redis REST pipeline (`INCR` + `PTTL` + `PEXPIRE`).
- * If Redis is unconfigured or unreachable, `DistributedThrottlerStorage` safely falls back to in-memory `ThrottlerStorageService`
- * without breaking valid requests.
+ * counters are shared across serverless / multi-instance deployments through one atomic Redis script per request (see
+ * `RATE_LIMIT_SCRIPT`), which increments the counter, gives it an expiry when it has none, and returns the remaining TTL.
+ * `INCR` alone creates a counter with no TTL, and such a counter lives forever and blocks that IP or session permanently, so the
+ * expiry is set in the same atomic operation that increments the counter and a reply without a positive TTL is treated as a failure.
  *
- * Every counter must carry an expiry. `INCR` alone creates a key with no TTL, so a counter whose `PEXPIRE` never lands would
- * live forever and block that IP or session permanently. Every reply in every pipeline is therefore read: a `PEXPIRE` that
- * returns 0 (key gone), returns an error, or never gets a reply is treated as a failure, never ignored. On that failure the
- * counter is deleted and the request is rejected (fail closed) rather than passed, and a warning is logged. A pipeline that
- * fails before its reply is read may still have applied `INCR`, so the counter is deleted before the in-memory limiter takes over.
+ * When Redis fails, a request is never passed while a counter may still exist: the counter is deleted and the deletion is verified
+ * before the in-memory limiter takes over. The `ip` bucket degrades to the in-memory limiter with a warning, because it is an
+ * additional protection layer and availability matters during an outage; the buckets named in `failClosedThrottlers` (the session
+ * bucket by default) reject the request instead, because a counter that may survive without an expiry would block that session.
  */
 export const THROTTLE_LIMITS = { ip: { ttl: 60_000, limit: 300 }, token: { ttl: 60_000, limit: 100 } };
 
@@ -30,11 +30,34 @@ export const bearerOf = (req: { headers?: Record<string, string | string[] | und
 };
 export const tokenTracker = (token: string) => `tok:${createHash('sha256').update(token).digest('hex').slice(0, 32)}`;
 
+/**
+ * One atomic round trip: INCR, then PEXPIRE when the counter has no expiry, then return the count and the remaining TTL.
+ * The counter is never left without an expiry: if PEXPIRE does not report success the script deletes the counter itself and
+ * returns an error instead of a count, so no caller can receive a count for an unexpired counter.
+ */
+export const RATE_LIMIT_SCRIPT = `local count = redis.call('INCR', KEYS[1])
+local pttl = redis.call('PTTL', KEYS[1])
+if pttl < 0 then
+  if redis.call('PEXPIRE', KEYS[1], ARGV[1]) ~= 1 then
+    redis.call('DEL', KEYS[1])
+    return redis.error_reply('THROTTLE_NO_TTL')
+  end
+  pttl = tonumber(ARGV[1])
+end
+return {count, pttl}`;
+
 const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-/** A throttle decision that rejects the request: used when the counter's expiry could not be established. */
-const failClosedRecord = (totalHits: number, ttl: number, blockDuration: number): ThrottlerStorageRecord => ({
-  totalHits: Math.max(totalHits, 1),
+/** Connection errors that prove the request never reached Redis, so no counter can have been created. */
+const UNREACHABLE_CODES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
+const isUnreachable = (err: unknown): boolean => {
+  const cause = (err as { cause?: { code?: unknown } }).cause;
+  return typeof cause?.code === 'string' && UNREACHABLE_CODES.has(cause.code);
+};
+
+/** A throttle decision that rejects the request: used when a counter may still exist. */
+const failClosedRecord = (ttl: number, blockDuration: number): ThrottlerStorageRecord => ({
+  totalHits: 1,
   timeToExpire: Math.max(1, Math.ceil(ttl / 1000)),
   isBlocked: true,
   timeToBlockExpire: blockDuration > 0 ? Math.max(1, Math.ceil(blockDuration / 1000)) : 0,
@@ -46,6 +69,8 @@ export interface DistributedThrottlerStorageOptions {
   fetchFn?: typeof fetch;
   timeoutMs?: number;
   keyPrefix?: string;
+  /** Buckets that reject the request instead of degrading to the in-memory limiter when Redis fails. */
+  failClosedThrottlers?: readonly string[];
 }
 
 export class DistributedThrottlerStorage implements ThrottlerStorage, OnApplicationShutdown {
@@ -55,6 +80,7 @@ export class DistributedThrottlerStorage implements ThrottlerStorage, OnApplicat
   private readonly fetchFn?: typeof fetch;
   private readonly timeoutMs: number;
   private readonly keyPrefix: string;
+  private readonly failClosedThrottlers: readonly string[];
   private readonly log = new Logger(DistributedThrottlerStorage.name);
 
   constructor(opts: DistributedThrottlerStorageOptions = {}) {
@@ -67,6 +93,7 @@ export class DistributedThrottlerStorage implements ThrottlerStorage, OnApplicat
     this.fetchFn = opts.fetchFn;
     this.timeoutMs = opts.timeoutMs ?? 1500;
     this.keyPrefix = opts.keyPrefix ?? 'sentriq:rl';
+    this.failClosedThrottlers = opts.failClosedThrottlers ?? ['token'];
   }
 
   isDistributed(): boolean {
@@ -90,90 +117,85 @@ export class DistributedThrottlerStorage implements ThrottlerStorage, OnApplicat
 
     const redisKey = `${this.keyPrefix}:${throttlerName}:${key}`;
     try {
-      return await this.incrementRedis(redisKey, ttl, limit, blockDuration);
-    } catch (err) {
-      // The pipeline may have applied INCR before failing (a timeout hides the server's answer), which would leave a counter
-      // with no expiry. Remove it before handing the request to the in-memory limiter, which still enforces the limit.
-      const removed = await this.removeCounter(redisKey);
-      this.log.warn(
-        `rate-limit Redis pipeline failed for ${redisKey} (${errText(err)}); ` +
-          `${removed ? 'counter removed' : 'counter could not be removed'}; using the in-memory limiter`,
-      );
-      return this.localFallback.increment(key, ttl, limit, blockDuration, throttlerName);
-    }
-  }
-
-  private async incrementRedis(
-    redisKey: string,
-    ttl: number,
-    limit: number,
-    blockDuration: number,
-  ): Promise<ThrottlerStorageRecord> {
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      const [incrReply, pttlReply] = await this.pipeline([
-        ['INCR', redisKey],
-        ['PTTL', redisKey],
-      ]);
-      if (incrReply?.error) throw new Error(`INCR failed: ${incrReply.error}`);
-      if (typeof incrReply?.result !== 'number') throw new Error('INCR returned no counter value');
-      const totalHits = incrReply.result;
-
-      let pttl = -1;
-      if (pttlReply?.error) {
-        this.log.warn(`rate-limit PTTL failed for ${redisKey} (${pttlReply.error}); treating the counter as having no expiry`);
-      } else if (typeof pttlReply?.result === 'number') {
-        pttl = pttlReply.result;
-      }
-
-      if (totalHits === 1 || pttl < 0) {
-        const expiry = await this.setExpiry(redisKey, ttl);
-        if (expiry === 'set') {
-          pttl = ttl;
-        } else if (expiry === 'missing' && attempt === 1) {
-          // The counter disappeared between INCR and PEXPIRE. Nothing is stuck, but this hit was lost, so re-arm once.
-          this.log.warn(`rate-limit counter ${redisKey} disappeared before its expiry was set; re-arming it`);
-          continue;
-        } else {
-          // Never leave a counter without an expiry: drop it and fail closed instead of passing the request.
-          const removed = await this.removeCounter(redisKey);
-          this.log.warn(
-            `rate-limit counter ${redisKey} could not be given a TTL (${expiry}); ` +
-              `${removed ? 'counter removed' : 'counter could not be removed'}; rejecting the request`,
-          );
-          return failClosedRecord(totalHits, ttl, blockDuration);
-        }
-      }
-
+      const { totalHits, pttl } = await this.countHit(redisKey, ttl);
       const isBlocked = totalHits > limit;
       const timeToExpire = Math.max(1, Math.ceil(pttl / 1000));
       const timeToBlockExpire = isBlocked && blockDuration > 0 ? Math.max(1, Math.ceil(blockDuration / 1000)) : 0;
-
       return { totalHits, timeToExpire, isBlocked, timeToBlockExpire };
+    } catch (err) {
+      return this.onRedisFailure(redisKey, key, ttl, limit, blockDuration, throttlerName, err);
     }
-
-    // Both attempts lost their counter before an expiry could be set.
-    return failClosedRecord(1, ttl, blockDuration);
   }
 
-  /** Sets the counter's expiry and reports what Redis actually did, instead of assuming it worked. */
-  private async setExpiry(redisKey: string, ttl: number): Promise<'set' | 'missing' | 'failed'> {
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      try {
-        const [reply] = await this.pipeline([['PEXPIRE', redisKey, String(ttl)]]);
-        if (reply?.error) {
-          this.log.warn(`rate-limit PEXPIRE failed for ${redisKey} (attempt ${attempt}): ${reply.error}`);
-          continue;
-        }
-        if (reply?.result === 1) return 'set';
-        if (reply?.result === 0) return 'missing';
-        this.log.warn(`rate-limit PEXPIRE returned an unexpected reply for ${redisKey} (attempt ${attempt})`);
-      } catch (err) {
-        this.log.warn(`rate-limit PEXPIRE threw for ${redisKey} (attempt ${attempt}): ${errText(err)}`);
+  /** Counts one hit through the atomic script and refuses any reply that does not prove the counter has an expiry. */
+  private async countHit(redisKey: string, ttl: number): Promise<{ totalHits: number; pttl: number }> {
+    const [reply] = await this.pipeline([['EVAL', RATE_LIMIT_SCRIPT, '1', redisKey, String(ttl)]]);
+    if (reply?.error) throw new Error(`rate-limit script failed: ${reply.error}`);
+    const value = reply?.result;
+    if (!Array.isArray(value) || value.length !== 2) throw new Error('rate-limit script returned an unexpected reply');
+    const totalHits = Number(value[0]);
+    const pttl = Number(value[1]);
+    if (!Number.isFinite(totalHits) || !Number.isFinite(pttl)) {
+      throw new Error('rate-limit script returned a non-numeric count or TTL');
+    }
+    if (pttl <= 0) throw new Error('rate-limit script left the counter without an expiry');
+    return { totalHits, pttl };
+  }
+
+  /**
+   * Redis failed. A request is never passed while a counter may still exist: the counter is deleted and the deletion verified
+   * before the in-memory limiter takes over. A connection that never reached Redis cannot have created a counter at all.
+   */
+  private async onRedisFailure(
+    redisKey: string,
+    key: string,
+    ttl: number,
+    limit: number,
+    blockDuration: number,
+    throttlerName: string,
+    err: unknown,
+  ): Promise<ThrottlerStorageRecord> {
+    const strict = this.failClosedThrottlers.includes(throttlerName);
+
+    if (isUnreachable(err)) {
+      if (strict) {
+        this.log.warn(
+          `rate-limit bucket ${throttlerName} is rejecting requests: Redis is unreachable (${errText(err)}) and this bucket fails closed`,
+        );
+        return failClosedRecord(ttl, blockDuration);
       }
+      this.log.warn(
+        `distributed rate limiting is degraded for ${redisKey}: Redis is unreachable (${errText(err)}); ` +
+          'no counter could have been created; using the in-memory limiter',
+      );
+      return this.localFallback.increment(key, ttl, limit, blockDuration, throttlerName);
     }
-    return 'failed';
+
+    const cleared = await this.removeCounter(redisKey);
+
+    if (strict) {
+      this.log.warn(
+        `rate-limit bucket ${throttlerName} is rejecting requests: Redis failed (${errText(err)}) and ` +
+          `${cleared ? 'the counter was cleared' : 'the counter could not be verified as cleared'}`,
+      );
+      return failClosedRecord(ttl, blockDuration);
+    }
+
+    if (cleared) {
+      this.log.warn(
+        `distributed rate limiting is degraded for ${redisKey} (${errText(err)}); counter cleared; using the in-memory limiter`,
+      );
+      return this.localFallback.increment(key, ttl, limit, blockDuration, throttlerName);
+    }
+
+    this.log.warn(
+      `rate-limit counter ${redisKey} could not be verified as cleared after a Redis failure (${errText(err)}); ` +
+        'rejecting the request instead of passing it',
+    );
+    return failClosedRecord(ttl, blockDuration);
   }
 
+  /** Deletes a counter and reports whether the deletion was verified, never assuming success. */
   private async removeCounter(redisKey: string): Promise<boolean> {
     try {
       const [reply] = await this.pipeline([['DEL', redisKey]]);
@@ -181,6 +203,11 @@ export class DistributedThrottlerStorage implements ThrottlerStorage, OnApplicat
         this.log.warn(`rate-limit DEL failed for ${redisKey}: ${reply.error}`);
         return false;
       }
+      if (typeof reply?.result !== 'number') {
+        this.log.warn(`rate-limit DEL returned no deleted-count for ${redisKey}; the deletion is unverified`);
+        return false;
+      }
+      // 0 is a verified absence: the counter was already gone.
       return true;
     } catch (err) {
       this.log.warn(`rate-limit DEL threw for ${redisKey}: ${errText(err)}`);
