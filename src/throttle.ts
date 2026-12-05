@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import type { ExecutionContext, OnApplicationShutdown } from '@nestjs/common';
+import { Logger, type ExecutionContext, type OnApplicationShutdown } from '@nestjs/common';
 import { ThrottlerStorageService, type ThrottlerModuleOptions, type ThrottlerOptions, type ThrottlerStorage } from '@nestjs/throttler';
 import type { ThrottlerStorageRecord } from '@nestjs/throttler/dist/throttler-storage-record.interface';
 
@@ -13,6 +13,12 @@ import type { ThrottlerStorageRecord } from '@nestjs/throttler/dist/throttler-st
  * counters are shared across serverless / multi-instance deployments via Upstash Redis REST pipeline (`INCR` + `PTTL` + `PEXPIRE`).
  * If Redis is unconfigured or unreachable, `DistributedThrottlerStorage` safely falls back to in-memory `ThrottlerStorageService`
  * without breaking valid requests.
+ *
+ * Every counter must carry an expiry. `INCR` alone creates a key with no TTL, so a counter whose `PEXPIRE` never lands would
+ * live forever and block that IP or session permanently. Every reply in every pipeline is therefore read: a `PEXPIRE` that
+ * returns 0 (key gone), returns an error, or never gets a reply is treated as a failure, never ignored. On that failure the
+ * counter is deleted and the request is rejected (fail closed) rather than passed, and a warning is logged. A pipeline that
+ * fails before its reply is read may still have applied `INCR`, so the counter is deleted before the in-memory limiter takes over.
  */
 export const THROTTLE_LIMITS = { ip: { ttl: 60_000, limit: 300 }, token: { ttl: 60_000, limit: 100 } };
 
@@ -23,6 +29,16 @@ export const bearerOf = (req: { headers?: Record<string, string | string[] | und
   return scheme?.toLowerCase() === 'bearer' && token ? token : undefined;
 };
 export const tokenTracker = (token: string) => `tok:${createHash('sha256').update(token).digest('hex').slice(0, 32)}`;
+
+const errText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+/** A throttle decision that rejects the request: used when the counter's expiry could not be established. */
+const failClosedRecord = (totalHits: number, ttl: number, blockDuration: number): ThrottlerStorageRecord => ({
+  totalHits: Math.max(totalHits, 1),
+  timeToExpire: Math.max(1, Math.ceil(ttl / 1000)),
+  isBlocked: true,
+  timeToBlockExpire: blockDuration > 0 ? Math.max(1, Math.ceil(blockDuration / 1000)) : 0,
+});
 
 export interface DistributedThrottlerStorageOptions {
   redisUrl?: string;
@@ -39,6 +55,7 @@ export class DistributedThrottlerStorage implements ThrottlerStorage, OnApplicat
   private readonly fetchFn?: typeof fetch;
   private readonly timeoutMs: number;
   private readonly keyPrefix: string;
+  private readonly log = new Logger(DistributedThrottlerStorage.name);
 
   constructor(opts: DistributedThrottlerStorageOptions = {}) {
     const url = (opts.redisUrl ?? process.env.UPSTASH_REDIS_REST_URL ?? '').trim().replace(/\/+$/, '');
@@ -72,58 +89,122 @@ export class DistributedThrottlerStorage implements ThrottlerStorage, OnApplicat
     }
 
     const redisKey = `${this.keyPrefix}:${throttlerName}:${key}`;
-    const fetchImpl = this.getFetch();
     try {
-      const res = await fetchImpl(`${this.redisUrl}/pipeline`, {
-        method: 'POST',
-        headers: {
-          authorization: `Bearer ${this.redisToken}`,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify([
-          ['INCR', redisKey],
-          ['PTTL', redisKey],
-        ]),
-        signal: AbortSignal.timeout(this.timeoutMs),
-      });
-      if (!res.ok) {
-        return this.localFallback.increment(key, ttl, limit, blockDuration, throttlerName);
-      }
-      const data = (await res.json()) as Array<{ result?: number; error?: string }>;
-      if (!Array.isArray(data) || data.length < 2 || typeof data[0]?.result !== 'number') {
-        return this.localFallback.increment(key, ttl, limit, blockDuration, throttlerName);
-      }
+      return await this.incrementRedis(redisKey, ttl, limit, blockDuration);
+    } catch (err) {
+      // The pipeline may have applied INCR before failing (a timeout hides the server's answer), which would leave a counter
+      // with no expiry. Remove it before handing the request to the in-memory limiter, which still enforces the limit.
+      const removed = await this.removeCounter(redisKey);
+      this.log.warn(
+        `rate-limit Redis pipeline failed for ${redisKey} (${errText(err)}); ` +
+          `${removed ? 'counter removed' : 'counter could not be removed'}; using the in-memory limiter`,
+      );
+      return this.localFallback.increment(key, ttl, limit, blockDuration, throttlerName);
+    }
+  }
 
-      const totalHits = data[0].result;
-      let pttl = typeof data[1]?.result === 'number' ? data[1].result : -1;
+  private async incrementRedis(
+    redisKey: string,
+    ttl: number,
+    limit: number,
+    blockDuration: number,
+  ): Promise<ThrottlerStorageRecord> {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const [incrReply, pttlReply] = await this.pipeline([
+        ['INCR', redisKey],
+        ['PTTL', redisKey],
+      ]);
+      if (incrReply?.error) throw new Error(`INCR failed: ${incrReply.error}`);
+      if (typeof incrReply?.result !== 'number') throw new Error('INCR returned no counter value');
+      const totalHits = incrReply.result;
+
+      let pttl = -1;
+      if (pttlReply?.error) {
+        this.log.warn(`rate-limit PTTL failed for ${redisKey} (${pttlReply.error}); treating the counter as having no expiry`);
+      } else if (typeof pttlReply?.result === 'number') {
+        pttl = pttlReply.result;
+      }
 
       if (totalHits === 1 || pttl < 0) {
-        pttl = ttl;
-        await fetchImpl(`${this.redisUrl}/pipeline`, {
-          method: 'POST',
-          headers: {
-            authorization: `Bearer ${this.redisToken}`,
-            'content-type': 'application/json',
-          },
-          body: JSON.stringify([['PEXPIRE', redisKey, String(ttl)]]),
-          signal: AbortSignal.timeout(this.timeoutMs),
-        }).catch(() => undefined);
+        const expiry = await this.setExpiry(redisKey, ttl);
+        if (expiry === 'set') {
+          pttl = ttl;
+        } else if (expiry === 'missing' && attempt === 1) {
+          // The counter disappeared between INCR and PEXPIRE. Nothing is stuck, but this hit was lost, so re-arm once.
+          this.log.warn(`rate-limit counter ${redisKey} disappeared before its expiry was set; re-arming it`);
+          continue;
+        } else {
+          // Never leave a counter without an expiry: drop it and fail closed instead of passing the request.
+          const removed = await this.removeCounter(redisKey);
+          this.log.warn(
+            `rate-limit counter ${redisKey} could not be given a TTL (${expiry}); ` +
+              `${removed ? 'counter removed' : 'counter could not be removed'}; rejecting the request`,
+          );
+          return failClosedRecord(totalHits, ttl, blockDuration);
+        }
       }
 
       const isBlocked = totalHits > limit;
       const timeToExpire = Math.max(1, Math.ceil(pttl / 1000));
       const timeToBlockExpire = isBlocked && blockDuration > 0 ? Math.max(1, Math.ceil(blockDuration / 1000)) : 0;
 
-      return {
-        totalHits,
-        timeToExpire,
-        isBlocked,
-        timeToBlockExpire,
-      };
-    } catch {
-      // Safe fallback: if Redis is unreachable or times out, fall back to in-memory rate limiting without failing valid requests.
-      return this.localFallback.increment(key, ttl, limit, blockDuration, throttlerName);
+      return { totalHits, timeToExpire, isBlocked, timeToBlockExpire };
     }
+
+    // Both attempts lost their counter before an expiry could be set.
+    return failClosedRecord(1, ttl, blockDuration);
+  }
+
+  /** Sets the counter's expiry and reports what Redis actually did, instead of assuming it worked. */
+  private async setExpiry(redisKey: string, ttl: number): Promise<'set' | 'missing' | 'failed'> {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const [reply] = await this.pipeline([['PEXPIRE', redisKey, String(ttl)]]);
+        if (reply?.error) {
+          this.log.warn(`rate-limit PEXPIRE failed for ${redisKey} (attempt ${attempt}): ${reply.error}`);
+          continue;
+        }
+        if (reply?.result === 1) return 'set';
+        if (reply?.result === 0) return 'missing';
+        this.log.warn(`rate-limit PEXPIRE returned an unexpected reply for ${redisKey} (attempt ${attempt})`);
+      } catch (err) {
+        this.log.warn(`rate-limit PEXPIRE threw for ${redisKey} (attempt ${attempt}): ${errText(err)}`);
+      }
+    }
+    return 'failed';
+  }
+
+  private async removeCounter(redisKey: string): Promise<boolean> {
+    try {
+      const [reply] = await this.pipeline([['DEL', redisKey]]);
+      if (reply?.error) {
+        this.log.warn(`rate-limit DEL failed for ${redisKey}: ${reply.error}`);
+        return false;
+      }
+      return true;
+    } catch (err) {
+      this.log.warn(`rate-limit DEL threw for ${redisKey}: ${errText(err)}`);
+      return false;
+    }
+  }
+
+  /** Runs one Redis REST pipeline and refuses any reply that is not a well-formed result per command. */
+  private async pipeline(commands: string[][]): Promise<Array<{ result?: unknown; error?: string }>> {
+    const res = await this.getFetch()(`${this.redisUrl}/pipeline`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${this.redisToken}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(commands),
+      signal: AbortSignal.timeout(this.timeoutMs),
+    });
+    if (!res.ok) throw new Error(`pipeline returned HTTP ${res.status}`);
+    const data: unknown = await res.json();
+    if (!Array.isArray(data) || data.length !== commands.length) {
+      throw new Error('pipeline returned an unexpected payload');
+    }
+    return data as Array<{ result?: unknown; error?: string }>;
   }
 
   onApplicationShutdown(): void {
