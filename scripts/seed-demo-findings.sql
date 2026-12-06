@@ -27,8 +27,10 @@ begin
     raise exception 'seed needs one active company_superadmin in the tenant';
   end if;
 
-  -- 1. flagged answers, through the same function the submit trigger calls
-  for insp in select i.id from hse.inspections i where i.tenant_id = t order by i.id loop
+  -- 1. flagged answers, through the same function the submit trigger calls, on the inspections that are past
+  --    Draft: the submit trigger only ever fires on a submit, so a draft never has findings of its own.
+  for insp in select i.id from hse.inspections i
+       where i.tenant_id = t and i.status in ('submitted', 'in_review', 'approved') order by i.id loop
     perform private.derive_inspection_findings(t, insp.id, null);
   end loop;
 
