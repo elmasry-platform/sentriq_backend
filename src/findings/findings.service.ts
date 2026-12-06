@@ -17,7 +17,6 @@ export interface FindingRow {
   photoRefs: string[];
 }
 
-export const FINDINGS_PROFILE = 'api';
 export const FINDINGS_VIEW = 'v_findings';
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
@@ -44,7 +43,7 @@ export class FindingsService {
     };
     if (q.inspectionId) query.inspectionId = `eq.${q.inspectionId}`;
     if (q.status) query.status = `eq.${q.status}`;
-    const rows = await this.run(this.pg.select<FindingRow[]>(FINDINGS_VIEW, query, accessToken, FINDINGS_PROFILE));
+    const rows = await this.run(this.pg.select<FindingRow[]>(FINDINGS_VIEW, query, accessToken));
     return Array.isArray(rows) ? rows : [];
   }
 

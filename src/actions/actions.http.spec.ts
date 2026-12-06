@@ -26,16 +26,15 @@ const dbErr = (message: string, code = '22023') => new PostgrestError(400, code,
 
 describe('ActionsService', () => {
   it('lists a tenant newest first, with the tenant filter the view does not carry', async () => {
-    const calls: Array<{ resource: string; query: Record<string, string>; profile: string }> = [];
+    const calls: Array<{ resource: string; query: Record<string, string> }> = [];
     const pg = {
-      select: async (resource: string, query: Record<string, string>, _t: string, profile: string) => {
-        calls.push({ resource, query, profile });
+      select: async (resource: string, query: Record<string, string>) => {
+        calls.push({ resource, query });
         return [row];
       },
     } as unknown as PostgrestService;
     const out = await new ActionsService(pg).list('tok', { tenantId: T });
     expect(calls[0].resource).toBe('v_actions');
-    expect(calls[0].profile).toBe('api');
     expect(calls[0].query).toEqual({ workspaceId: `eq.${T}`, select: '*', order: 'createdAt.desc', limit: '50', offset: '0' });
     expect(out).toEqual([row]);
   });

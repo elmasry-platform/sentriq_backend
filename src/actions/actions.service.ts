@@ -34,7 +34,6 @@ export interface ActionUpdateRow {
   at: string;
 }
 
-export const ACTIONS_PROFILE = 'api';
 export const ACTIONS_VIEW = 'v_actions';
 export const ACTION_UPDATES_VIEW = 'v_action_updates';
 const DEFAULT_LIMIT = 50;
@@ -73,12 +72,12 @@ export class ActionsService {
       if (!membershipId) return [];
       query.ownerMembershipId = `eq.${membershipId}`;
     }
-    const rows = await this.run(this.pg.select<ActionRow[]>(ACTIONS_VIEW, query, accessToken, ACTIONS_PROFILE));
+    const rows = await this.run(this.pg.select<ActionRow[]>(ACTIONS_VIEW, query, accessToken));
     return Array.isArray(rows) ? rows : [];
   }
 
   async get(accessToken: string, tenantId: string, id: string): Promise<ActionRow> {
-    const rows = await this.run(this.pg.select<ActionRow[]>(ACTIONS_VIEW, { workspaceId: `eq.${tenantId}`, id: `eq.${id}`, select: '*', limit: '1' }, accessToken, ACTIONS_PROFILE));
+    const rows = await this.run(this.pg.select<ActionRow[]>(ACTIONS_VIEW, { workspaceId: `eq.${tenantId}`, id: `eq.${id}`, select: '*', limit: '1' }, accessToken));
     const row = Array.isArray(rows) ? rows[0] : undefined;
     // An action the caller may not read and an action that does not exist give the same answer, on purpose.
     if (!row) throw new NotFoundException({ code: 'action_not_found' });
@@ -86,7 +85,7 @@ export class ActionsService {
   }
 
   async updates(accessToken: string, tenantId: string, id: string): Promise<ActionUpdateRow[]> {
-    const rows = await this.run(this.pg.select<ActionUpdateRow[]>(ACTION_UPDATES_VIEW, { workspaceId: `eq.${tenantId}`, actionId: `eq.${id}`, select: '*', order: 'at.asc' }, accessToken, ACTIONS_PROFILE));
+    const rows = await this.run(this.pg.select<ActionUpdateRow[]>(ACTION_UPDATES_VIEW, { workspaceId: `eq.${tenantId}`, actionId: `eq.${id}`, select: '*', order: 'at.asc' }, accessToken));
     return Array.isArray(rows) ? rows : [];
   }
 
@@ -129,7 +128,7 @@ export class ActionsService {
 
   /** The caller's own membership in this tenant, read through the same view the portal uses. Null when there is none. */
   private async myMembershipId(accessToken: string, tenantId: string): Promise<string | null> {
-    const me = await this.run(this.pg.select<{ membershipId?: string }[]>('v_memberships', { workspaceId: `eq.${tenantId}`, select: 'membershipId', limit: '1' }, accessToken, ACTIONS_PROFILE));
+    const me = await this.run(this.pg.select<{ membershipId?: string }[]>('v_memberships', { workspaceId: `eq.${tenantId}`, select: 'membershipId', limit: '1' }, accessToken));
     return Array.isArray(me) && me[0]?.membershipId ? me[0].membershipId : null;
   }
 
