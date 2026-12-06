@@ -518,6 +518,38 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_definer',
     classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'grant_verified', 'mock_tested_only', 'not_proven'],
   },
+  // Dashboard and reports (Backend). Every one is SECURITY INVOKER: the caller's own policies run inside the
+  // function, so a count can never include a row the caller could not have listed.
+  dashboard_summary: {
+    kind: 'rpc',
+    caller: 'backend',
+    migration: '202612060003',
+    status: 'on_test',
+    args: ['p_tenant_id'],
+    requiredGrant: 'authenticated',
+    securityModel: 'security_invoker',
+    classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'grant_verified', 'mock_tested_only', 'not_proven'],
+  },
+  report_findings: {
+    kind: 'rpc',
+    caller: 'backend',
+    migration: '202612060003',
+    status: 'on_test',
+    args: ['p_tenant_id', 'p_site_id', 'p_from', 'p_to'],
+    requiredGrant: 'authenticated',
+    securityModel: 'security_invoker',
+    classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'grant_verified', 'mock_tested_only', 'not_proven'],
+  },
+  report_actions: {
+    kind: 'rpc',
+    caller: 'backend',
+    migration: '202612060003',
+    status: 'on_test',
+    args: ['p_tenant_id', 'p_site_id', 'p_from', 'p_to'],
+    requiredGrant: 'authenticated',
+    securityModel: 'security_invoker',
+    classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'grant_verified', 'mock_tested_only', 'not_proven'],
+  },
 };
 
 export const pendingDbObjects = () =>
