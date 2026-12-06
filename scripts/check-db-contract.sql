@@ -58,7 +58,12 @@ with expected(kind, caller, name, expected_args, required_grant, expected_securi
     ('rpc',  'backend', 'schedule_create',                  'p_tenant_id,p_site_id,p_template_id,p_title,p_frequency,p_interval,p_start_date,p_end_date,p_timezone,p_due_after_days,p_inspector_membership_id,p_reviewer_membership_id', 'authenticated', 'security_definer', '069 (local draft)'),
     ('rpc',  'backend', 'schedule_cancel',                  'p_id,p_expected_revision,p_reason', 'authenticated', 'security_definer', '069 (local draft)'),
     ('rpc',  'backend', 'schedule_reassign',                'p_id,p_expected_revision,p_membership_id', 'authenticated', 'security_definer', '069 (local draft)'),
-    ('rpc',  'backend', 'schedule_upgrade',                 'p_id,p_expected_revision', 'authenticated', 'security_definer', '069 (local draft)')
+    ('rpc',  'backend', 'schedule_upgrade',                 'p_id,p_expected_revision', 'authenticated', 'security_definer', '069 (local draft)'),
+
+    -- Findings and corrective actions (Backend)
+    ('rpc',  'backend', 'action_create',                    'p_tenant_id,p_finding_id,p_owner_membership_id,p_title,p_description,p_priority,p_response_due_at,p_plan_due_at,p_closure_due_at', 'authenticated', 'security_definer', '202612060001'),
+    ('rpc',  'backend', 'action_update',                    'p_tenant_id,p_action_id,p_expected_revision,p_status,p_owner_membership_id,p_response_due_at,p_plan_due_at,p_closure_due_at', 'authenticated', 'security_definer', '202612060001'),
+    ('rpc',  'backend', 'action_comment',                   'p_tenant_id,p_action_id,p_comment', 'authenticated', 'security_definer', '202612060001')
 ),
 found_views as (
   select

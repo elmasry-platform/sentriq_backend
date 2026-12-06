@@ -1,0 +1,194 @@
+import 'reflect-metadata';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { AppModule } from '../app.module';
+import { applyHardening } from '../hardening';
+import { PostgrestError, PostgrestService } from '../supabase/postgrest.service';
+import { ActionsService } from './actions.service';
+import { FindingsService } from '../findings/findings.service';
+
+const T = '33333333-3333-4333-8333-333333333333';
+const A = '44444444-4444-4444-8444-444444444444';
+const F = '55555555-5555-4555-8555-555555555555';
+const M = '66666666-6666-4666-8666-666666666666';
+const U = '11111111-1111-4111-8111-111111111111';
+
+const row = {
+  id: A, workspaceId: T, siteId: '77777777-7777-4777-8777-777777777777', findingId: F,
+  inspectionId: '88888888-8888-4888-8888-888888888888', title: 'Extinguisher condition', description: 'Missing or expired',
+  ownerMembershipId: M, ownerId: U, priority: 'high', status: 'open', responseDueAt: null, planDueAt: null,
+  closureDueAt: null, revision: 1, createdAt: '2026-12-06T20:00:00Z', updatedAt: '2026-12-06T20:00:00Z',
+};
+
+/** The DB's own refusal, as PostgREST hands it back: the message is the exception name. */
+const dbErr = (message: string, code = '22023') => new PostgrestError(400, code, message);
+
+describe('ActionsService', () => {
+  it('lists a tenant newest first, with the tenant filter the view does not carry', async () => {
+    const calls: Array<{ resource: string; query: Record<string, string>; profile: string }> = [];
+    const pg = {
+      select: async (resource: string, query: Record<string, string>, _t: string, profile: string) => {
+        calls.push({ resource, query, profile });
+        return [row];
+      },
+    } as unknown as PostgrestService;
+    const out = await new ActionsService(pg).list('tok', { tenantId: T });
+    expect(calls[0].resource).toBe('v_actions');
+    expect(calls[0].profile).toBe('api');
+    expect(calls[0].query).toEqual({ workspaceId: `eq.${T}`, select: '*', order: 'createdAt.desc', limit: '50', offset: '0' });
+    expect(out).toEqual([row]);
+  });
+
+  it('filters by inspection, finding and status when asked', async () => {
+    const calls: Array<Record<string, string>> = [];
+    const pg = { select: async (_r: string, q: Record<string, string>) => { calls.push(q); return []; } } as unknown as PostgrestService;
+    await new ActionsService(pg).list('tok', { tenantId: T, inspectionId: 'i1', findingId: F, status: 'in_progress', limit: 10, offset: 20 });
+    expect(calls[0].inspectionId).toBe('eq.i1');
+    expect(calls[0].findingId).toBe(`eq.${F}`);
+    expect(calls[0].status).toBe('eq.in_progress');
+    expect(calls[0].limit).toBe('10');
+    expect(calls[0].offset).toBe('20');
+  });
+
+  it('mine=true narrows to the caller own membership and answers an empty list when the caller has none', async () => {
+    const queries: Array<{ resource: string; query: Record<string, string> }> = [];
+    const pg = {
+      select: async (resource: string, query: Record<string, string>) => {
+        queries.push({ resource, query });
+        if (resource === 'v_memberships') return [{ membershipId: M }];
+        return [row];
+      },
+    } as unknown as PostgrestService;
+    await new ActionsService(pg).list('tok', { tenantId: T, mine: 'true' });
+    expect(queries[1].query.ownerMembershipId).toBe(`eq.${M}`);
+
+    const none = { select: async () => [] } as unknown as PostgrestService;
+    expect(await new ActionsService(none).list('tok', { tenantId: T, mine: 'true' })).toEqual([]);
+  });
+
+  it('one action: an unreadable or missing id is the same 404, never an empty body', async () => {
+    const pg = { select: async () => [] } as unknown as PostgrestService;
+    await expect(new ActionsService(pg).get('tok', T, A)).rejects.toMatchObject({ status: 404, response: { code: 'action_not_found' } });
+  });
+
+  it('creates through api.action_create with the finding as the source of site and inspection', async () => {
+    let seen: { fn: string; args: Record<string, unknown> } | null = null;
+    const pg = { rpcSingle: async (fn: string, args: Record<string, unknown>) => { seen = { fn, args }; return A; } } as unknown as PostgrestService;
+    const out = await new ActionsService(pg).create('tok', { tenantId: T, findingId: F, ownerMembershipId: M, planDueAt: '2026-12-20T00:00:00Z' });
+    expect(out).toEqual({ id: A });
+    expect(seen!.fn).toBe('action_create');
+    expect(seen!.args).toMatchObject({ p_tenant_id: T, p_finding_id: F, p_owner_membership_id: M, p_plan_due_at: '2026-12-20T00:00:00Z', p_title: null, p_priority: null });
+  });
+
+  it('translates the database refusals: conflict, unprocessable owner, and the guard transition sentence', async () => {
+    const fail = (e: Error) => ({ rpcSingle: async () => { throw e; } }) as unknown as PostgrestService;
+    await expect(new ActionsService(fail(dbErr('action_revision_conflict', 'SY001'))).update('tok', A, { tenantId: T, expectedRevision: 1 }))
+      .rejects.toMatchObject({ status: 409, response: { code: 'action_revision_conflict' } });
+    await expect(new ActionsService(fail(dbErr('action_owner_invalid'))).create('tok', { tenantId: T, findingId: F, ownerMembershipId: M }))
+      .rejects.toMatchObject({ status: 422, response: { code: 'action_owner_invalid' } });
+    await expect(new ActionsService(fail(dbErr('assigned action fields or transition are restricted', '42501'))).update('tok', A, { tenantId: T, expectedRevision: 1, status: 'closed' }))
+      .rejects.toMatchObject({ status: 403, response: { code: 'action_transition_not_permitted' } });
+  });
+
+  it('updates with the revision the caller read and returns the new one', async () => {
+    let seen: { fn: string; args: Record<string, unknown> } | null = null;
+    const pg = { rpcSingle: async (fn: string, args: Record<string, unknown>) => { seen = { fn, args }; return 2; } } as unknown as PostgrestService;
+    expect(await new ActionsService(pg).update('tok', A, { tenantId: T, expectedRevision: 1, status: 'in_progress' })).toEqual({ revision: 2 });
+    expect(seen!.fn).toBe('action_update');
+    expect(seen!.args).toMatchObject({ p_action_id: A, p_expected_revision: 1, p_status: 'in_progress', p_owner_membership_id: null });
+  });
+});
+
+describe('FindingsService', () => {
+  it('reads a company findings newest first and can narrow to one inspection', async () => {
+    const calls: Array<{ resource: string; query: Record<string, string> }> = [];
+    const pg = { select: async (resource: string, query: Record<string, string>) => { calls.push({ resource, query }); return [{ id: F, title: 'x' }]; } } as unknown as PostgrestService;
+    const out = await new FindingsService(pg).list('tok', { tenantId: T, inspectionId: 'i1' });
+    expect(calls[0].resource).toBe('v_findings');
+    expect(calls[0].query).toMatchObject({ workspaceId: `eq.${T}`, inspectionId: 'eq.i1', order: 'createdAt.desc' });
+    expect(out).toEqual([{ id: F, title: 'x' }]);
+  });
+});
+
+describe('actions and findings over HTTP (sent to DB (mock))', () => {
+  const USER = { id: U, email: 'u@example.com' };
+  let app: INestApplication;
+  let seen: Array<{ url: string; method: string; headers: Record<string, string>; body?: string }>;
+  const authResponse = { ok: true, status: 200, json: () => Promise.resolve(USER) } as unknown as Response;
+  const json = (body: unknown, status = 200) => ({ ok: true, status, text: () => Promise.resolve(JSON.stringify(body)), json: () => Promise.resolve(body) }) as unknown as Response;
+
+  beforeAll(async () => {
+    process.env.SUPABASE_URL = 'https://ref.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'anon';
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication();
+    applyHardening(app);
+    // Same strict pipeline main.ts installs, so the DTO rules are the ones under test.
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    await app.init();
+  });
+  afterAll(async () => { await app.close(); });
+
+  beforeEach(() => {
+    seen = [];
+    jest.spyOn(globalThis, 'fetch').mockImplementation((url: unknown, init?: { method?: string; headers?: Record<string, string>; body?: string }) => {
+      const u = String(url);
+      if (u.includes('/auth/v1/user')) return Promise.resolve(authResponse);
+      seen.push({ url: u, method: init?.method ?? 'GET', headers: (init?.headers ?? {}) as Record<string, string>, body: init?.body });
+      if (u.includes('/rest/v1/rpc/action_create')) return Promise.resolve(json(A, 200));
+      if (u.includes('/rest/v1/v_actions')) return Promise.resolve(json([row]));
+      if (u.includes('/rest/v1/v_findings')) return Promise.resolve(json([{ id: F, title: 'Extinguisher condition', priority: 'high', status: 'open' }]));
+      return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({ message: 'unexpected call' }), text: () => Promise.resolve('{}') } as unknown as Response);
+    });
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('GET /v1/actions returns the tenant rows through api.v_actions with the caller token', async () => {
+    const res = await request(app.getHttpServer()).get(`/v1/actions?tenantId=${T}`).set('Authorization', 'Bearer tok');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([row]);
+    const url = new URL(seen[0].url);
+    expect(url.pathname).toBe('/rest/v1/v_actions');
+    expect(url.searchParams.get('workspaceId')).toBe(`eq.${T}`);
+    expect(seen[0].headers.authorization).toBe('Bearer tok');
+    expect(seen[0].headers['Accept-Profile']).toBe('api');
+  });
+
+  it('GET /v1/findings returns a company findings and refuses a malformed tenantId before any database call', async () => {
+    const ok = await request(app.getHttpServer()).get(`/v1/findings?tenantId=${T}`).set('Authorization', 'Bearer tok');
+    expect(ok.status).toBe(200);
+    expect(ok.body).toHaveLength(1);
+    seen = [];
+    const bad = await request(app.getHttpServer()).get('/v1/findings?tenantId=nope').set('Authorization', 'Bearer tok');
+    expect(bad.status).toBe(400);
+    expect(seen).toHaveLength(0);
+  });
+
+  it('POST /v1/actions creates and answers 201 with the new id', async () => {
+    const res = await request(app.getHttpServer()).post('/v1/actions').set('Authorization', 'Bearer tok')
+      .send({ tenantId: T, findingId: F, ownerMembershipId: M });
+    expect(res.status).toBe(201);
+    expect(res.body).toEqual({ id: A });
+    const rpc = seen.find((s) => s.url.includes('/rpc/action_create'));
+    expect(rpc).toBeDefined();
+    expect(JSON.parse(rpc!.body as string)).toMatchObject({ p_tenant_id: T, p_finding_id: F, p_owner_membership_id: M });
+  });
+
+  it('POST /v1/actions refuses an unknown priority and a non-uuid owner without calling the database', async () => {
+    for (const body of [
+      { tenantId: T, findingId: F, ownerMembershipId: M, priority: 'urgent' },
+      { tenantId: T, findingId: F, ownerMembershipId: 'nope' },
+    ]) {
+      seen = [];
+      const res = await request(app.getHttpServer()).post('/v1/actions').set('Authorization', 'Bearer tok').send(body);
+      expect(res.status).toBe(400);
+      expect(seen).toHaveLength(0);
+    }
+  });
+
+  it('requires a bearer token on both routes', async () => {
+    expect((await request(app.getHttpServer()).get(`/v1/actions?tenantId=${T}`)).status).toBe(401);
+    expect((await request(app.getHttpServer()).get(`/v1/findings?tenantId=${T}`)).status).toBe(401);
+  });
+});

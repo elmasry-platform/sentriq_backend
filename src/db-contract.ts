@@ -487,6 +487,37 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_definer',
     classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'grant_verified', 'mock_tested_only', 'not_proven'],
   },
+  // Findings and corrective actions (202612060001)
+  action_create: {
+    kind: 'rpc',
+    caller: 'backend',
+    migration: '202612060001',
+    status: 'on_test',
+    args: ['p_tenant_id', 'p_finding_id', 'p_owner_membership_id', 'p_title', 'p_description', 'p_priority', 'p_response_due_at', 'p_plan_due_at', 'p_closure_due_at'],
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'grant_verified', 'mock_tested_only', 'not_proven'],
+  },
+  action_update: {
+    kind: 'rpc',
+    caller: 'backend',
+    migration: '202612060001',
+    status: 'on_test',
+    args: ['p_tenant_id', 'p_action_id', 'p_expected_revision', 'p_status', 'p_owner_membership_id', 'p_response_due_at', 'p_plan_due_at', 'p_closure_due_at'],
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'grant_verified', 'mock_tested_only', 'not_proven'],
+  },
+  action_comment: {
+    kind: 'rpc',
+    caller: 'backend',
+    migration: '202612060001',
+    status: 'on_test',
+    args: ['p_tenant_id', 'p_action_id', 'p_comment'],
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'grant_verified', 'mock_tested_only', 'not_proven'],
+  },
 };
 
 export const pendingDbObjects = () =>
