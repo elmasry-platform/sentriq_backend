@@ -95,6 +95,107 @@ describe('HSE Readiness Remediation Regression Suite (mocked unit tests, no live
         svcMismatch.setStatus('tok-manager', FORM_ID, { expectedRevision: 5, status: 'published' }),
       ).rejects.toBeInstanceOf(ConflictException);
     });
+    it('BE-03 full lifecycle (DB 202612040001 + 202612040002): edit published form in place -> retire -> un-retire -> verify status, revision, and active version snapshot consistency', async () => {
+      let currentRevision = 2;
+      let currentStatus: 'published' | 'retired' = 'published';
+      let currentTitle = { en: 'Published v1' };
+      const versions: Array<{ version: number; title: Record<string, string>; template_revision: number }> = [
+        { version: 1, title: { en: 'Published v1' }, template_revision: 2 },
+      ];
+
+      const rpc = jest.fn(async (fn: string, args: Record<string, unknown>) => {
+        if (fn === 'form_save_draft') {
+          if (currentStatus === 'retired') {
+            throw new PostgrestError(400, '23514', 'form_status_transition_not_allowed');
+          }
+          if (args.p_expected_revision !== currentRevision) {
+            throw new PostgrestError(409, 'P0409', 'form_revision_conflict');
+          }
+          currentRevision += 1;
+          currentTitle = args.p_title as { en: string };
+          versions.unshift({ version: versions.length + 1, title: currentTitle, template_revision: currentRevision });
+          return currentRevision;
+        }
+        if (fn === 'form_set_status') {
+          if (args.p_expected_revision !== currentRevision) {
+            throw new PostgrestError(409, 'P0409', 'form_revision_conflict');
+          }
+          currentRevision += 1;
+          currentStatus = args.p_status as 'published' | 'retired';
+          // DB 202612040002 keeps the newest active version snapshot synced on un-retire
+          if (currentStatus === 'published' && versions[0]) {
+            versions[0] = { ...versions[0], template_revision: currentRevision };
+          }
+          return null;
+        }
+        if (fn === 'form_version_get') {
+          return versions.find((v) => v.version === args.p_version) ?? null;
+        }
+        return null;
+      });
+      const select = jest.fn(async (view: string) => {
+        if (view === 'v_forms') {
+          return [{ id: FORM_ID, status: currentStatus, revision: currentRevision, title: currentTitle }];
+        }
+        if (view === 'v_form_versions') {
+          return versions;
+        }
+        return [];
+      });
+      const svc = new FormsService({ rpc, select } as unknown as PostgrestService);
+
+      // 1. Edit published form in place
+      const editedRev = await svc.save('tok-author', FORM_ID, {
+        expectedRevision: 2,
+        title: { en: 'Edited In-Place v2' },
+        category: 'Safety',
+        definition: { sections: [], questions: [] },
+        languages: ['en'],
+      });
+      expect(editedRev).toBe(3);
+
+      // 2. Retire the edited published form
+      await svc.setStatus('tok-manager', FORM_ID, {
+        expectedRevision: 3,
+        status: 'retired',
+        reason: 'Retiring edited published form',
+      });
+      const afterRetire = await svc.get('tok-author', FORM_ID);
+      expect(afterRetire).toMatchObject({ status: 'retired', revision: 4 });
+
+      // 3. Editing while retired is refused with 409
+      await expect(
+        svc.save('tok-author', FORM_ID, {
+          expectedRevision: 4,
+          title: { en: 'Illegal edit while retired' },
+          category: 'Safety',
+          definition: { sections: [], questions: [] },
+        }),
+      ).rejects.toBeInstanceOf(ConflictException);
+
+      // 4. Un-retire via POST /v1/forms/:id/status -> published (DB 202612040002)
+      await svc.setStatus('tok-manager', FORM_ID, {
+        expectedRevision: 4,
+        status: 'published',
+      });
+
+      // 5. Verify returned status, revision, and active version snapshot consistency
+      const afterUnretire = await svc.get('tok-author', FORM_ID);
+      expect(afterUnretire).toEqual({
+        id: FORM_ID,
+        status: 'published',
+        revision: 5,
+        title: { en: 'Edited In-Place v2' },
+      });
+      const versionList = await svc.versions('tok-author', FORM_ID);
+      expect(versionList).toHaveLength(2);
+      const activeSnap = await svc.version('tok-author', FORM_ID, 2);
+      expect(activeSnap).toEqual({
+        version: 2,
+        title: { en: 'Edited In-Place v2' },
+        template_revision: 5,
+      });
+    });
   });
 
   describe('Evidence: DB 084/090 evidence_object_changed mapping and GET /v1/evidence/:id status polling', () => {

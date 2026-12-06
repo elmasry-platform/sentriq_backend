@@ -137,19 +137,20 @@ export const LOCK_RETRY_WAIT_MS = 250;
 export class PostgrestService {
   constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {}
 
-  private headers(accessToken: string): Record<string, string> {
+  private headers(accessToken: string, profile = 'api'): Record<string, string> {
     return {
       apikey: this.config.supabaseAnonKey,
       authorization: `Bearer ${accessToken}`,
-      'Accept-Profile': 'api',
-      'Content-Profile': 'api',
+      'Accept-Profile': profile,
+      'Content-Profile': profile,
     };
   }
 
-  async select<T>(resource: string, query: Record<string, string>, accessToken: string): Promise<T> {
+  /** `profile` picks the PostgREST schema (Accept-Profile). It defaults to `api`, the schema every other read uses. */
+  async select<T>(resource: string, query: Record<string, string>, accessToken: string, profile = 'api'): Promise<T> {
     const params = new URLSearchParams(query);
     const res = await this.timed(() => fetch(`${this.config.supabaseUrl}/rest/v1/${resource}?${params.toString()}`, {
-      headers: this.headers(accessToken),
+      headers: this.headers(accessToken, profile),
       signal: AbortSignal.timeout(DB_CALL_TIMEOUT_MS),
     }));
     if (!res.ok) {

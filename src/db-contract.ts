@@ -34,6 +34,15 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_invoker',
     classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'grant_verified', 'real_route_verified'],
   },
+  v_sites: {
+    kind: 'view',
+    caller: 'backend',
+    migration: 'earlier (M0001)',
+    status: 'on_test',
+    requiredGrant: 'authenticated',
+    securityModel: 'security_invoker',
+    classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'grant_verified', 'mock_tested_only'],
+  },
   list_my_entitlements: {
     kind: 'rpc',
     caller: 'backend',

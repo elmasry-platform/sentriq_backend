@@ -6,6 +6,7 @@ with expected(kind, caller, name, expected_args, required_grant, expected_securi
   values
     -- IAM / Capabilities (Backend)
     ('view', 'backend', 'v_memberships',                    null, 'authenticated',           'security_invoker', 'earlier'),
+    ('view', 'backend', 'v_sites',                          null, 'authenticated',           'security_invoker', 'earlier (M0001)'),
     ('rpc',  'backend', 'list_my_entitlements',             'p_tenant_id', 'authenticated',  'security_definer', 'earlier'),
     ('rpc',  'backend', 'authorize',                        'p_tenant_id,p_permission_key,p_action,p_site_id,p_org_unit_id,p_task_kind,p_task_id', 'authenticated', 'security_definer', 'earlier'),
     ('rpc',  'backend', 'can_list_inspections',             'p_tenant_id,p_site_id', 'authenticated',  'security_definer', '093'),
