@@ -10,11 +10,13 @@ export interface SiteRow {
 
 /**
  * The PostgREST schema and relation the sites are read from.
- * `core` is where core.sites lives; the read carries the caller's own token, so the
- * existing row-level policy on core.sites decides which sites come back.
+ * `api.v_sites` is the read view the portal already exposes (security_invoker, so the
+ * row-level policy on core.sites still decides what comes back). The read carries the
+ * caller's own token, so visibility stays with the database and this route needs no
+ * schema exposure beyond the `api` one the app already uses.
  */
-export const SITES_PROFILE = 'core';
-export const SITES_RELATION = 'sites';
+export const SITES_PROFILE = 'api';
+export const SITES_RELATION = 'v_sites';
 /** Only these four columns leave the database: the UI needs a name and a code, not the whole row. */
 export const SITE_COLUMNS = 'id,name,code,status';
 
@@ -33,7 +35,7 @@ export class SitesService {
     try {
       rows = await this.postgrest.select<SiteRow[]>(
         SITES_RELATION,
-        { tenant_id: `eq.${tenantId}`, select: SITE_COLUMNS, order: 'name.asc' },
+        { workspaceId: `eq.${tenantId}`, select: SITE_COLUMNS, order: 'name.asc' },
         accessToken,
         SITES_PROFILE,
       );

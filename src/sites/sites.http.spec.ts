@@ -16,15 +16,15 @@ describe('SitesService', () => {
     const postgrest = {
       select: async (resource: string, query: Record<string, string>, token: string, profile: string) => {
         calls.push({ resource, query, token, profile });
-        return [{ id: 's1', name: 'QA Site 2', code: 'QA-S2', status: 'active', tenant_id: T, created_at: 'x' }];
+        return [{ id: 's1', name: 'QA Site 2', code: 'QA-S2', status: 'active', workspaceId: T, city: 'Cairo' }];
       },
     } as unknown as PostgrestService;
     const out = await new SitesService(postgrest).list('tok', T);
     expect(calls).toHaveLength(1);
-    expect(calls[0].resource).toBe('sites');
-    expect(calls[0].profile).toBe('core');
+    expect(calls[0].resource).toBe('v_sites');
+    expect(calls[0].profile).toBe('api');
     expect(calls[0].token).toBe('tok');
-    expect(calls[0].query).toEqual({ tenant_id: `eq.${T}`, select: 'id,name,code,status', order: 'name.asc' });
+    expect(calls[0].query).toEqual({ workspaceId: `eq.${T}`, select: 'id,name,code,status', order: 'name.asc' });
     expect(out).toEqual([{ id: 's1', name: 'QA Site 2', code: 'QA-S2', status: 'active' }]);
   });
 
@@ -55,7 +55,7 @@ describe('GET /v1/sites over HTTP (sent to DB (mock))', () => {
     jest.spyOn(globalThis, 'fetch').mockImplementation((url: unknown, init?: { headers?: Record<string, string> }) => {
       const u = String(url);
       if (u.includes('/auth/v1/user')) return Promise.resolve(authResponse);
-      if (u.includes('/rest/v1/sites')) {
+      if (u.includes('/rest/v1/v_sites')) {
         seen.push({ url: u, headers: (init?.headers ?? {}) as Record<string, string> });
         const body = JSON.stringify([
           { id: '2f42ca82-3c8d-45ac-8565-1eeb13e44ae3', name: 'QA Site 2', code: 'QA-S2', status: 'active' },
@@ -70,7 +70,7 @@ describe('GET /v1/sites over HTTP (sent to DB (mock))', () => {
 
   const get = (qs: string) => request(app.getHttpServer()).get(`/v1/sites${qs}`).set('Authorization', 'Bearer tok');
 
-  it('returns the named sites for the tenant, read with the caller token in the core schema', async () => {
+  it('returns the named sites for the tenant, read with the caller token through api.v_sites', async () => {
     const res = await get(`?tenantId=${T}`);
     expect(res.status).toBe(200);
     expect(res.body).toEqual([
@@ -79,12 +79,12 @@ describe('GET /v1/sites over HTTP (sent to DB (mock))', () => {
     ]);
     expect(seen).toHaveLength(1);
     const url = new URL(seen[0].url);
-    expect(url.pathname).toBe('/rest/v1/sites');
-    expect(url.searchParams.get('tenant_id')).toBe(`eq.${T}`);
+    expect(url.pathname).toBe('/rest/v1/v_sites');
+    expect(url.searchParams.get('workspaceId')).toBe(`eq.${T}`);
     expect(url.searchParams.get('select')).toBe('id,name,code,status');
     expect(url.searchParams.get('order')).toBe('name.asc');
     expect(seen[0].headers.authorization).toBe('Bearer tok');
-    expect(seen[0].headers['Accept-Profile']).toBe('core');
+    expect(seen[0].headers['Accept-Profile']).toBe('api');
   });
 
   it('refuses a missing or malformed tenantId with 400 invalid_tenant_id before any database call', async () => {
