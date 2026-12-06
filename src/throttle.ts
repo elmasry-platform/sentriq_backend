@@ -192,8 +192,10 @@ export class DistributedThrottlerStorage implements ThrottlerStorage, OnApplicat
   }
 
   /**
-   * Redis failed. The request is never passed while a counter may still exist: the counter is deleted and the deletion verified
-   * before the in-memory limiter takes over. A connection that never reached Redis cannot have created a counter at all.
+   * Handles Redis failures according to what the error proves:
+   * - Unreachable before any command ran (`isUnreachable`): falls back to the in-memory limiter.
+   * - Ambiguous outcome (command may have executed): fails closed (`isBlocked: true`) and never deletes the shared counter,
+   *   which expires on its own via its atomic Lua `PEXPIRE` TTL.
    */
   private async onRedisFailure(
     redisKey: string,
