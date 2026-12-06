@@ -18,9 +18,10 @@ import type { ThrottlerStorageRecord } from '@nestjs/throttler/dist/throttler-st
  * Failure policy, applied the same way to both buckets:
  * - Redis definitely unreachable before any command ran (connection refused, DNS failure, client-side rejection): no counter can
  *   exist, so both buckets use the in-memory limiter and a warning says distributed protection is degraded.
- * - The command may have run (timeout, HTTP error, error reply, malformed reply): the script guarantees the counter it created has
- *   an expiry, and the counter is deleted with a verified DEL before the in-memory limiter takes over.
- * - The outcome stays uncertain and the counter cannot be verified as gone: the request is rejected, never passed.
+ * - The command may have run (timeout, dropped connection, HTTP error, error reply, malformed reply): the request is rejected and
+ *   the counter is left untouched. It is never deleted. The counter key is shared by every request in the same bucket, so a
+ *   delete would erase increments those other requests have already counted, which is exactly the wrong thing to do while Redis
+ *   is unhealthy. The counter carries a TTL from the script, so it expires on its own.
  *
  * Operational cost: an authenticated request runs two EVAL calls in sequence (ip bucket, then session bucket) and an
  * unauthenticated one runs a single EVAL. Each call carries the script body (about 300 bytes) and costs one Redis round trip;
@@ -211,41 +212,14 @@ export class DistributedThrottlerStorage implements ThrottlerStorage, OnApplicat
       return this.localFallback.increment(key, ttl, limit, blockDuration, throttlerName);
     }
 
-    const cleared = await this.removeCounter(redisKey);
-
-    if (cleared) {
-      this.log.warn(
-        `distributed rate limiting is degraded for ${redisKey} (${errText(err)}); the counter was cleared; using the in-memory limiter`,
-      );
-      return this.localFallback.increment(key, ttl, limit, blockDuration, throttlerName);
-    }
-
+    // The command may have run. The counter key is shared with every other request in this bucket, so it is left alone: a delete
+    // would erase increments those requests already counted. The script gave it a TTL, so it expires by itself, and this one
+    // request is rejected rather than passed.
     this.log.warn(
-      `rate-limit counter ${redisKey} could not be verified as cleared after a Redis failure (${errText(err)}); ` +
-        'rejecting the request instead of passing it',
+      `rate-limit bucket ${throttlerName} rejected a request for ${redisKey}: the outcome was uncertain (${errText(err)}); ` +
+        'the counter is left to expire on its own and the request is not passed',
     );
     return failClosedRecord(ttl, blockDuration);
-  }
-
-  /** Deletes a counter and reports whether the deletion was verified, never assuming success. */
-  private async removeCounter(redisKey: string): Promise<boolean> {
-    try {
-      const [reply] = await this.pipeline([['DEL', redisKey]]);
-      if (reply?.error) {
-        this.log.warn(`rate-limit DEL failed for ${redisKey}: ${reply.error}`);
-        return false;
-      }
-      const deleted: unknown = reply?.result;
-      if (typeof deleted !== 'number' || !Number.isInteger(deleted) || deleted < 0) {
-        this.log.warn(`rate-limit DEL returned no valid deleted-count for ${redisKey}; the deletion is unverified`);
-        return false;
-      }
-      // 0 is a verified absence: the counter was already gone.
-      return true;
-    } catch (err) {
-      this.log.warn(`rate-limit DEL threw for ${redisKey}: ${errText(err)}`);
-      return false;
-    }
   }
 
   /** Runs one Redis REST pipeline and refuses any reply that is not a well-formed result per command. */
