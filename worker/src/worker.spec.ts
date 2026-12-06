@@ -6,7 +6,8 @@ import { acquireLock } from './lock';
 import { decideMode, loadConfig } from './config';
 import { scrub } from './log';
 import { ALLOWED_RPCS, callRpc, DbClient, safeDbName } from './rpc';
-import { ALERT_PENDING_MINUTES, runOnce, RunOptions } from './run';
+import { ALERT_PENDING_MINUTES, fullObjectBytes, runOnce, RunOptions } from './run';
+import { createScanner, MalwareScanner } from './scanner';
 import { EVIDENCE_BUCKET, HttpStorage, normEtag, QUARANTINE_BUCKET, StorageClient } from './storage';
 
 const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -15,7 +16,9 @@ const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9, 9]);
 const PDF = Uint8Array.from(asc('%PDF-1.7 hello'));
 const HEIC = Uint8Array.from([0, 0, 0, 24, ...asc('ftyp'), ...asc('heic'), 0, 0, 0, 0, ...asc('mif1'), ...asc('heic')]);
-const opts = (o: Partial<RunOptions> = {}): RunOptions => ({ apply: false, limit: 20, objectTimeoutMs: 1000, deadlineMs: 60000, ...o });
+/** Layer 2 is mandatory now: every run in this file gets a scanner, and the tests that need another verdict pass their own. */
+const cleanScanner = { async scan() { return { verdict: 'clean' as const }; } };
+const opts = (o: Partial<RunOptions> = {}): RunOptions => ({ apply: false, limit: 20, objectTimeoutMs: 1000, deadlineMs: 60000, scanner: cleanScanner, ...o });
 const row = (n: number, bytes: Uint8Array, mime: string, extra: Record<string, unknown> = {}) => ({ evidenceId: U(n), tenantId: U(900), storageKey: `t/${n}/file`, fileName: 'x', mimeType: mime, sizeBytes: bytes.length, objectId: U(500 + n), objectEtag: `etag${n}`, ...extra });
 
 interface World { pending?: unknown; quarantine?: unknown; cleanup?: unknown; failReport?: Record<string, string>; }
@@ -65,11 +68,27 @@ describe('Worker draft (mocked only: no database, no Storage, no TEST)', () => {
   });
 
   it('config: only the worker role may log in, TLS required, errors never contain a value, other env is ignored', () => {
-    const ok = { WORKER_DATABASE_URL: 'postgresql://sentriq_evidence_worker.abcd:SECRETPW@h.pooler.supabase.com:5432/postgres', WORKER_SUPABASE_URL: 'https://abcd.supabase.co', WORKER_STORAGE_TOKEN: 'TOKENVALUE', SUPABASE_SERVICE_ROLE_KEY: 'IGNORED' };
-    expect(loadConfig(ok)).toEqual({ databaseUrl: ok.WORKER_DATABASE_URL, supabaseUrl: ok.WORKER_SUPABASE_URL, storageToken: 'TOKENVALUE' });
-    expect(Object.keys(loadConfig(ok)).sort()).toEqual(['databaseUrl', 'storageToken', 'supabaseUrl']);
-    const bads: Array<Partial<typeof ok>> = [{ WORKER_DATABASE_URL: 'postgresql://postgres.abcd:SECRETPW@h/db' }, { WORKER_DATABASE_URL: 'postgresql://service_role:SECRETPW@h/db' }, { WORKER_DATABASE_URL: 'postgresql://sentriq_evidence_worker:SECRETPW@h/db?sslmode=disable' }, { WORKER_DATABASE_URL: 'mysql://sentriq_evidence_worker:SECRETPW@h/db' }, { WORKER_DATABASE_URL: 'not a url SECRETPW' }, { WORKER_DATABASE_URL: '' }, { WORKER_STORAGE_TOKEN: '' }, { WORKER_SUPABASE_URL: 'https://evil.example.com' }];
+    const ok = { WORKER_DATABASE_URL: 'postgresql://sentriq_evidence_worker_login.abcd:SECRETPW@h.pooler.supabase.com:5432/postgres', WORKER_SUPABASE_URL: 'https://abcd.supabase.co', WORKER_STORAGE_TOKEN: 'TOKENVALUE', WORKER_CLAMAV_HOST: 'clamav.internal', SUPABASE_SERVICE_ROLE_KEY: 'IGNORED' };
+    expect(loadConfig(ok)).toEqual({ databaseUrl: ok.WORKER_DATABASE_URL, supabaseUrl: ok.WORKER_SUPABASE_URL, storageToken: 'TOKENVALUE', clamavHost: 'clamav.internal', clamavPort: 3310 });
+    expect(Object.keys(loadConfig(ok)).sort()).toEqual(['clamavHost', 'clamavPort', 'databaseUrl', 'storageToken', 'supabaseUrl']);
+    const bads: Array<Record<string, string>> = [{ WORKER_DATABASE_URL: 'postgresql://postgres.abcd:SECRETPW@h/db' }, { WORKER_DATABASE_URL: 'postgresql://sentriq_evidence_worker_login_x:SECRETPW@h/db' }, { WORKER_DATABASE_URL: 'postgresql://service_role:SECRETPW@h/db' }, { WORKER_DATABASE_URL: 'postgresql://sentriq_evidence_worker:SECRETPW@h/db?sslmode=disable' }, { WORKER_DATABASE_URL: 'mysql://sentriq_evidence_worker:SECRETPW@h/db' }, { WORKER_DATABASE_URL: 'not a url SECRETPW' }, { WORKER_DATABASE_URL: '' }, { WORKER_STORAGE_TOKEN: '' }, { WORKER_SUPABASE_URL: 'https://evil.example.com' }];
     for (const b of bads) { let msg = ''; try { loadConfig({ ...ok, ...b }); } catch (e) { msg = (e as Error).message; } expect(msg).not.toBe(''); expect(msg).not.toMatch(/SECRETPW|TOKENVALUE/); }
+    // Layer 2 is mandatory: no scanner, two scanners, a scanner option without its scanner, and an HTTP scanner without a token are all refused.
+    const scannerCases: Array<[Record<string, string>, string]> = [
+      [{ WORKER_CLAMAV_HOST: '' }, 'config_missing:WORKER_SCANNER'],
+      [{ WORKER_SCANNER_URL: 'https://scanner.example.com/scan', WORKER_SCANNER_TOKEN: 'S' }, 'config_conflict:two_scanners_configured'],
+      [{ WORKER_CLAMAV_HOST: '', WORKER_CLAMAV_PORT: '3310', WORKER_SCANNER_URL: 'https://scanner.example.com/scan', WORKER_SCANNER_TOKEN: 'S' }, 'config_invalid:WORKER_CLAMAV_PORT_without_WORKER_CLAMAV_HOST'],
+      [{ WORKER_SCANNER_TOKEN: 'S' }, 'config_invalid:WORKER_SCANNER_TOKEN_without_WORKER_SCANNER_URL'],
+      [{ WORKER_CLAMAV_HOST: '', WORKER_SCANNER_URL: 'https://scanner.example.com/scan' }, 'config_missing:WORKER_SCANNER_TOKEN'],
+      [{ WORKER_CLAMAV_HOST: 'not a host SECRETPW' }, 'config_invalid:WORKER_CLAMAV_HOST'],
+    ];
+    for (const [b, want] of scannerCases) {
+      let msg = ''; try { loadConfig({ ...ok, ...b }); } catch (e) { msg = (e as Error).message; }
+      expect(msg).toBe(want);
+      expect(msg).not.toMatch(/SECRETPW|TOKENVALUE/);
+    }
+    // There is no default scanner: createScanner refuses a configuration it cannot build one from.
+    expect(() => createScanner({ databaseUrl: 'x', supabaseUrl: 'https://abcd.supabase.co', storageToken: 'T' })).toThrow('scanner_not_configured');
   });
 
   it('mode: dry-run is the default; --apply needs WORKER_APPLY=yes; any other argument is refused', () => {
@@ -197,8 +216,59 @@ describe('Worker draft (mocked only: no database, no Storage, no TEST)', () => {
     const g = jest.fn().mockResolvedValue({ ok: false, status: 401, headers: new Headers() });
     await expect(new HttpStorage('https://abcd.supabase.co', 'TOK', g as never).read(EVIDENCE_BUCKET, 'k', AbortSignal.timeout(1000))).rejects.toThrow('storage_token_refused');
     // (5) TLS settings inside the URL are refused (node-pg would let them override the code's ssl option)
-    const env = { WORKER_DATABASE_URL: 'postgresql://sentriq_evidence_worker:PW@h/db', WORKER_SUPABASE_URL: 'https://abcd.supabase.co', WORKER_STORAGE_TOKEN: 'T' };
+    const env = { WORKER_DATABASE_URL: 'postgresql://sentriq_evidence_worker:PW@h/db', WORKER_SUPABASE_URL: 'https://abcd.supabase.co', WORKER_STORAGE_TOKEN: 'T', WORKER_CLAMAV_HOST: 'clamav.internal' };
     expect(() => loadConfig(env)).not.toThrow();
     for (const q of ['sslmode=require', 'sslmode=no-verify', 'ssl=false', 'sslrootcert=x']) expect(() => loadConfig({ ...env, WORKER_DATABASE_URL: `${env.WORKER_DATABASE_URL}?${q}` })).toThrow('config_refused:tls_set_in_url');
+  });
+
+  it('a run with no scanner refuses before any RPC and reports nothing: header validation alone can never produce clean', async () => {
+    const w = mkDb({ pending: [row(1, JPEG, 'image/jpeg')] }); const s = mkStorage({ 't/1/file': JPEG }); const l = sink();
+    await expect(runOnce(w.db, s.st, l.log, { ...opts({ apply: true }), scanner: undefined as unknown as MalwareScanner })).rejects.toThrow('scanner_not_configured');
+    expect(w.calls).toEqual([]);
+    expect(s.log).toEqual([]);
+    expect(l.events).toContainEqual(['refused', { reason: 'scanner_not_configured' }]);
+    // a scanner object that is not a scanner (no scan method) is refused the same way
+    await expect(runOnce(w.db, s.st, sink().log, { ...opts(), scanner: {} as unknown as MalwareScanner })).rejects.toThrow('scanner_not_configured');
+    expect(w.calls).toEqual([]);
+  });
+
+  it('a scanner that errors or times out never yields a clean report, in dry-run and in apply', async () => {
+    for (const reason of ['scanner_unreachable', 'scanner_timeout', 'scanner_ambiguous_verdict', 'scanner_protocol_error']) {
+      for (const apply of [false, true]) {
+        const w = mkDb({ pending: [row(1, JPEG, 'image/jpeg')] }); const s = mkStorage({ 't/1/file': JPEG });
+        const scanner = { async scan() { return { verdict: 'error' as const, reason }; } };
+        const sum = await runOnce(w.db, s.st, sink().log, opts({ apply, scanner }));
+        expect(sum).toMatchObject({ typeVerified: 0, scanErrors: 1, errors: 1 });
+        expect(sum.alerts).toEqual(expect.arrayContaining(['scanner_failed', 'errors']));
+        expect(w.names()).not.toContain('evidence_worker_report_scan');
+      }
+    }
+  });
+
+  it('an infected verdict in apply reports infected (never clean) and the file is not left clean anywhere', async () => {
+    const w = mkDb({ pending: [row(1, JPEG, 'image/jpeg')] }); const s = mkStorage({ 't/1/file': JPEG });
+    const scanner = { async scan() { return { verdict: 'infected' as const, signature: 'Eicar-Test-Signature' }; } };
+    const sum = await runOnce(w.db, s.st, sink().log, opts({ apply: true, scanner }));
+    expect(sum).toMatchObject({ typeVerified: 0, infectedDetected: 1, errors: 0 });
+    const reports = w.calls.filter((c) => c.text.includes('report_scan'));
+    expect(reports).toHaveLength(1);
+    expect(reports[0].params[2]).toBe('infected');
+  });
+
+  it('the scanner input is the whole object: no bytes is an error, never a 4 KB prefix that could be reported clean', async () => {
+    // The guard on its own: it returns the full buffer or throws. It has no fallback to the header prefix.
+    expect(fullObjectBytes({ bytes: JPEG })).toBe(JPEG);
+    expect(() => fullObjectBytes({})).toThrow('object_bytes_unavailable');
+    expect(() => fullObjectBytes({ bytes: undefined })).toThrow('object_bytes_unavailable');
+    expect(() => fullObjectBytes({ bytes: new Uint8Array(0) })).toThrow('object_bytes_unavailable');
+    // Wiring: runOnce collects the whole object (collectBytes is always true), so the guard is unconditional before the
+    // scan and a throw from it lands in the per-file catch as scan_failed. The loop cannot reach a report_scan('clean')
+    // without a scan, and the scanner-error test above already proves that a failed scan writes no report at all.
+    const w = mkDb({ pending: [row(1, JPEG, 'image/jpeg')] });
+    const sum = await runOnce(w.db, mkStorage({ 't/1/file': JPEG }).st, sink().log, opts({ apply: true }));
+    expect(sum.typeVerified).toBe(1);
+    const reports = w.calls.filter((c) => c.text.includes('report_scan'));
+    expect(reports).toHaveLength(1);
+    expect(reports[0].params[2]).toBe('clean');
   });
 });

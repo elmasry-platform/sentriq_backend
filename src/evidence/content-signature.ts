@@ -2,7 +2,8 @@
  * HEADER CHECK ONLY. These functions look at the first bytes of a stored object and say whether they match the format the file name claims.
  * - It is NOT a virus scan and does not prove the whole file is valid, complete or harmless (a file can start like a JPEG and carry anything after it).
  * - It is NOT enforceable by the Backend alone: api.evidence_confirm is executable by authenticated users, so a client can skip the Backend. The real gate is the DB scan path
- *   (scan_state clean, scan_detected_mime), written only by api.evidence_report_scan, which is service_role only. The Backend has no service key and cannot record "clean".
+ *   (a clean row in hse.evidence_scan_results), written only by api.evidence_worker_report_scan, which is executable by sentriq_evidence_worker only (084). The Backend has no
+ *   service key and cannot record "clean".
  * Pure functions: no I/O, no throwing on bad input (bad input gives null / false). Fail closed: anything not positively recognised is a mismatch.
  */
 export type DetectedKind = 'jpeg' | 'png' | 'pdf';
