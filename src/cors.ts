@@ -28,7 +28,7 @@ export function enablePortalCors(app: INestApplication): void {
   app.enableCors({
     origin: (origin, callback) => { callback(null, isAllowedOrigin(origin)); },
     allowedHeaders: ['authorization', 'content-type'],
-    methods: ['GET', 'POST', 'PUT', 'OPTIONS'], // PUT: PUT /v1/forms/:id (save draft) is called from the browser
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'OPTIONS'], // PUT: PUT /v1/forms/:id (save draft) and PATCH /v1/actions/:id are called from the browser
     exposedHeaders: ['x-next-cursor'],
     maxAge: 600,
   });
