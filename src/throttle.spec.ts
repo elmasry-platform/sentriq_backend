@@ -87,62 +87,75 @@ describe('throttling: per IP and per session (local fallback + distributed Redis
       await appB.close();
     }
   });
-
-  it('when Redis is unreachable the ip bucket degrades to the in-memory limiter and the session bucket fails closed', async () => {
-    const unreachable = (async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); }) as unknown as typeof fetch;
-    const storage = new DistributedThrottlerStorage({ redisUrl: 'https://redis.example.upstash.io', redisToken: 'tok-redis', fetchFn: unreachable });
-    const app = await boot({ ip: { ttl: 60_000, limit: 2 }, token: { ttl: 60_000, limit: 100 } }, storage);
-    try {
-      expect((await get(app as never, undefined, '10.0.0.7')).status).toBe(200);
-      expect((await get(app as never, undefined, '10.0.0.7')).status).toBe(200);
-      expect((await get(app as never, undefined, '10.0.0.7')).status).toBe(429);
-      expect((await get(app as never, 'degraded-tok', '10.0.0.8')).status).toBe(429);
-    } finally {
-      await app.close();
-    }
-  });
 });
 
-describe('throttling: atomic counter script, verified cleanup, and fail-closed decisions', () => {
-  type EvalMode = 'ok' | 'error-reply' | 'no-ttl' | 'http-500' | 'timeout' | 'unreachable' | 'malformed';
+describe('throttling: atomic counter script, failure classification, and verified cleanup', () => {
+  type EvalMode =
+    | 'ok' | 'error-reply' | 'no-ttl' | 'string-count' | 'float-count' | 'null-ttl'
+    | 'http-500' | 'malformed' | 'timeout' | 'conn-refused' | 'dns' | 'bad-port'
+    | 'aggregate-refused' | 'aggregate-mixed' | 'apply-then-throw';
   type DelMode = 'ok' | 'error-reply' | 'throw' | 'malformed';
   type Mode = { eval?: EvalMode; del?: DelMode };
 
-  /** A Redis REST stand-in that models the script and can fail at every point the real endpoint can. */
+  // The shapes Node 22 / undici actually throws, captured from real requests (see the PR description).
+  const refused = () => Object.assign(new TypeError('fetch failed'), {
+    cause: Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:6379'), { code: 'ECONNREFUSED', errno: -111, syscall: 'connect' }),
+  });
+  const dnsFailure = () => Object.assign(new TypeError('fetch failed'), {
+    cause: Object.assign(new Error('getaddrinfo ENOTFOUND redis.invalid'), { code: 'ENOTFOUND', errno: -3008, syscall: 'getaddrinfo' }),
+  });
+  const badPort = () => Object.assign(new TypeError('fetch failed'), { cause: new Error('bad port') });
+  const aggregate = (codes: string[]) => Object.assign(new TypeError('fetch failed'), {
+    cause: new AggregateError(codes.map((code) => Object.assign(new Error(`connect ${code}`), { code }))),
+  });
+
   const makeRedisFake = (mode: Mode) => {
     const store = new Map<string, { count: number; pttl: number }>();
     const commands: string[][] = [];
+    const state = { sawUnexpired: false };
+    const put = (key: string, count: number, pttl: number) => {
+      if (pttl <= 0) state.sawUnexpired = true;
+      store.set(key, { count, pttl });
+    };
     const fetchFn = (async (_url: unknown, init?: RequestInit) => {
       const cmds = JSON.parse(String(init?.body ?? '[]')) as string[][];
       commands.push(...cmds);
       if (cmds[0][0] === 'EVAL') {
         const m = mode.eval ?? 'ok';
         const key = cmds[0][3];
-        if (m === 'unreachable') throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
+        const ttl = Number(cmds[0][4]);
+        if (m === 'conn-refused') throw refused();
+        if (m === 'dns') throw dnsFailure();
+        if (m === 'bad-port') throw badPort();
+        if (m === 'aggregate-refused') throw aggregate(['ECONNREFUSED', 'ECONNREFUSED']);
+        if (m === 'aggregate-mixed') throw aggregate(['ECONNREFUSED', 'ETIMEDOUT']);
         if (m === 'timeout') throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
         if (m === 'http-500') return { ok: false, status: 500, json: async () => ({}) } as unknown as Response;
         if (m === 'malformed') return reply({ not: 'a pipeline result' });
         if (m === 'error-reply') return reply([{ error: 'ERR script failed' }]);
         const cur = store.get(key) ?? { count: 0, pttl: -1 };
-        cur.count += 1;
-        if (m === 'no-ttl') { store.set(key, cur); return reply([{ result: [cur.count, -1] }]); }
-        if (cur.pttl < 0) cur.pttl = Number(cmds[0][4]);
-        store.set(key, cur);
-        return reply([{ result: [cur.count, cur.pttl] }]);
+        const count = cur.count + 1;
+        const pttl = cur.pttl < 0 ? ttl : cur.pttl;
+        put(key, count, m === 'no-ttl' ? -1 : pttl);
+        if (m === 'apply-then-throw') throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+        if (m === 'string-count') return reply([{ result: [String(count), pttl] }]);
+        if (m === 'float-count') return reply([{ result: [count + 0.5, pttl] }]);
+        if (m === 'null-ttl') return reply([{ result: [count, null] }]);
+        return reply([{ result: [count, m === 'no-ttl' ? -1 : pttl] }]);
       }
       if (cmds[0][0] === 'DEL') {
         const m = mode.del ?? 'ok';
         if (m === 'throw') throw new Error('DEL transport failed');
         if (m === 'error-reply') return reply([{ error: 'ERR del failed' }]);
         if (m === 'malformed') return reply([{ result: null }]);
-        const deleted = store.delete(cmds[0][1]);
-        return reply([{ result: deleted ? 1 : 0 }]);
+        return reply([{ result: store.delete(cmds[0][1]) ? 1 : 0 }]);
       }
       return reply([{ result: null }]);
     }) as unknown as typeof fetch;
     return {
       fetchFn,
       store,
+      state,
       commands,
       evals: () => commands.filter(([c]) => c === 'EVAL').length,
       delCalls: () => commands.filter(([c]) => c === 'DEL').length,
@@ -179,59 +192,96 @@ describe('throttling: atomic counter script, verified cleanup, and fail-closed d
       expect(fake.commands.every(([c]) => c === 'EVAL')).toBe(true);
       expect([...fake.store.values()].every((v) => v.pttl === 60_000)).toBe(true);
       expect(fake.keysWithoutExpiry()).toEqual([]);
+      expect(fake.state.sawUnexpired).toBe(false);
       expect(warnings).toEqual([]);
     } finally {
       await app.close();
     }
   });
 
-  it('a count returned without a TTL is a failure: the counter is deleted and the session bucket rejects', async () => {
-    const fake = makeRedisFake({ eval: 'no-ttl' });
+  it.each([
+    ['a count with no TTL', 'no-ttl', 'invalid TTL'],
+    ['a string count', 'string-count', 'invalid count'],
+    ['a fractional count', 'float-count', 'invalid count'],
+    ['a null TTL', 'null-ttl', 'invalid TTL'],
+  ] as Array<[string, EvalMode, string]>)('a malformed script reply is rejected, never coerced: %s', async (_label, mode, expected) => {
+    const fake = makeRedisFake({ eval: mode });
     const app = await bootWith(fake);
     try {
-      expect((await get(app as never, 'no-ttl-tok')).status).toBe(429);
+      expect((await get(app as never, 'malformed-tok')).status).toBe(200);
       expect(fake.delCalls()).toBeGreaterThan(0);
       expect(fake.keysWithoutExpiry()).toEqual([]);
-      expect(warnings.join('\n')).toContain('left the counter without an expiry');
+      expect(warnings.join('\n')).toContain(expected);
+      expect(warnings.join('\n')).toContain('the counter was cleared');
     } finally {
       await app.close();
     }
   });
 
-  it('a script error reply rejects the session bucket and the counter is cleared', async () => {
-    const fake = makeRedisFake({ eval: 'error-reply' });
+  it('a connection refused before any command ran degrades BOTH buckets with no cleanup and no rejection', async () => {
+    const fake = makeRedisFake({ eval: 'conn-refused' });
     const app = await bootWith(fake);
     try {
-      expect((await get(app as never, 'err-tok')).status).toBe(429);
-      expect(fake.delCalls()).toBeGreaterThan(0);
-      expect(fake.store.size).toBe(0);
-      expect(warnings.join('\n')).toContain('rate-limit script failed');
+      expect((await get(app as never, 'refused-tok')).status).toBe(200);
+      expect((await get(app as never, 'refused-tok')).status).toBe(200);
+      expect((await get(app as never, 'refused-tok')).status).toBe(429); // the in-memory limiter still enforces the limit
+      expect(fake.delCalls()).toBe(0);
+      expect(warnings.join('\n')).toContain('Redis was unreachable before any command ran');
+      expect(warnings.join('\n')).toContain('using the in-memory limiter for every bucket');
     } finally {
       await app.close();
     }
   });
 
-  it('an HTTP error from Redis degrades the ip bucket to the in-memory limiter and rejects the session bucket', async () => {
-    const fake = makeRedisFake({ eval: 'http-500' });
-    const app = await bootWith(fake, { ip: { ttl: 60_000, limit: 2 }, token: { ttl: 60_000, limit: 100 } });
+  it('a DNS failure before any command ran degrades both buckets with no cleanup', async () => {
+    const fake = makeRedisFake({ eval: 'dns' });
+    const app = await bootWith(fake);
     try {
-      expect((await get(app as never, undefined, '10.0.0.11')).status).toBe(200);
-      expect((await get(app as never, undefined, '10.0.0.11')).status).toBe(200);
-      expect((await get(app as never, undefined, '10.0.0.11')).status).toBe(429);
-      expect((await get(app as never, 'http500-tok', '10.0.0.12')).status).toBe(429);
-      expect(warnings.join('\n')).toContain('pipeline returned HTTP 500');
-      expect(warnings.join('\n')).toContain('distributed rate limiting is degraded');
-      expect(fake.keysWithoutExpiry()).toEqual([]);
+      expect((await get(app as never, 'dns-tok')).status).toBe(200);
+      expect(fake.delCalls()).toBe(0);
+      expect(warnings.join('\n')).toContain('unreachable before any command ran');
     } finally {
       await app.close();
     }
   });
 
-  it('a timeout is not treated as harmless: the counter is cleared and the session bucket rejects', async () => {
+  it('a blocked port is a client-side rejection, so no counter is created and no cleanup runs', async () => {
+    const fake = makeRedisFake({ eval: 'bad-port' });
+    const app = await bootWith(fake);
+    try {
+      expect((await get(app as never, 'badport-tok')).status).toBe(200);
+      expect(fake.delCalls()).toBe(0);
+      expect(warnings.join('\n')).toContain('unreachable before any command ran');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('an aggregate of refused connections counts as unreachable, while a mixed aggregate does not', async () => {
+    const refusedAll = makeRedisFake({ eval: 'aggregate-refused' });
+    const appA = await bootWith(refusedAll);
+    try {
+      expect((await get(appA as never, 'agg-tok')).status).toBe(200);
+      expect(refusedAll.delCalls()).toBe(0);
+    } finally {
+      await appA.close();
+    }
+    const mixed = makeRedisFake({ eval: 'aggregate-mixed' });
+    const appB = await bootWith(mixed);
+    try {
+      expect((await get(appB as never, 'agg-mixed-tok')).status).toBe(200);
+      expect(mixed.delCalls()).toBeGreaterThan(0);
+      expect(warnings.join('\n')).toContain('the counter was cleared');
+    } finally {
+      await appB.close();
+    }
+  });
+
+  it('a timeout may have run the command, so the counter is cleared before the limiter degrades', async () => {
     const fake = makeRedisFake({ eval: 'timeout' });
     const app = await bootWith(fake);
     try {
-      expect((await get(app as never, 'timeout-tok')).status).toBe(429);
+      expect((await get(app as never, 'timeout-tok')).status).toBe(200);
       expect(fake.delCalls()).toBeGreaterThan(0);
       expect(fake.store.size).toBe(0);
       expect(warnings.join('\n')).toContain('the counter was cleared');
@@ -240,49 +290,70 @@ describe('throttling: atomic counter script, verified cleanup, and fail-closed d
     }
   });
 
-  it('an unreachable Redis cannot have created a counter, so no cleanup is attempted', async () => {
-    const fake = makeRedisFake({ eval: 'unreachable' });
+  it('a lost reply after the script ran leaves a counter WITH a TTL, and the cleanup removes it', async () => {
+    const fake = makeRedisFake({ eval: 'apply-then-throw' });
     const app = await bootWith(fake);
     try {
-      expect((await get(app as never, 'down-tok')).status).toBe(429);
-      expect(fake.delCalls()).toBe(0);
-      expect(warnings.join('\n')).toContain('Redis is unreachable');
+      expect((await get(app as never, 'lost-reply-tok')).status).toBe(200);
+      // the script set the expiry in the same atomic execution as the INCR, so even a lost reply never left an unexpired counter
+      expect(fake.state.sawUnexpired).toBe(false);
+      expect(fake.keysWithoutExpiry()).toEqual([]);
+      expect(fake.delCalls()).toBeGreaterThan(0);
+      expect(fake.store.size).toBe(0);
     } finally {
       await app.close();
     }
   });
 
-  it('a DEL error is not treated as a successful cleanup: the request does not silently pass', async () => {
-    const fake = makeRedisFake({ eval: 'timeout', del: 'error-reply' });
+  it('a script error reply clears the counter and degrades to the in-memory limiter', async () => {
+    const fake = makeRedisFake({ eval: 'error-reply' });
     const app = await bootWith(fake);
     try {
-      expect((await get(app as never, undefined, '10.0.0.21')).status).toBe(429);
-      expect((await get(app as never, undefined, '10.0.0.21')).status).toBe(429);
-      expect(warnings.join('\n')).toContain('DEL failed');
-      expect(warnings.join('\n')).toContain('could not be verified as cleared');
+      expect((await get(app as never, 'err-tok')).status).toBe(200);
+      expect(fake.delCalls()).toBeGreaterThan(0);
+      expect(fake.store.size).toBe(0);
+      expect(warnings.join('\n')).toContain('rate-limit script failed');
     } finally {
       await app.close();
     }
   });
 
-  it('a DEL that throws is not treated as a successful cleanup: the request does not silently pass', async () => {
-    const fake = makeRedisFake({ eval: 'timeout', del: 'throw' });
+  it('an HTTP 500 from Redis clears the counter and degrades to the in-memory limiter', async () => {
+    const fake = makeRedisFake({ eval: 'http-500' });
     const app = await bootWith(fake);
     try {
-      expect((await get(app as never, undefined, '10.0.0.22')).status).toBe(429);
-      expect(warnings.join('\n')).toContain('DEL threw');
-      expect(warnings.join('\n')).toContain('could not be verified as cleared');
+      expect((await get(app as never, 'http500-tok')).status).toBe(200);
+      expect(fake.delCalls()).toBeGreaterThan(0);
+      expect(warnings.join('\n')).toContain('pipeline returned HTTP 500');
+      expect(warnings.join('\n')).toContain('distributed rate limiting is degraded');
     } finally {
       await app.close();
     }
   });
 
-  it('a malformed DEL reply is not treated as a successful cleanup: the request does not silently pass', async () => {
-    const fake = makeRedisFake({ eval: 'timeout', del: 'malformed' });
+  it('a malformed pipeline payload clears the counter and degrades to the in-memory limiter', async () => {
+    const fake = makeRedisFake({ eval: 'malformed' });
     const app = await bootWith(fake);
     try {
-      expect((await get(app as never, undefined, '10.0.0.23')).status).toBe(429);
-      expect(warnings.join('\n')).toContain('no deleted-count');
+      expect((await get(app as never, 'malformed-payload-tok')).status).toBe(200);
+      expect(fake.delCalls()).toBeGreaterThan(0);
+      expect(warnings.join('\n')).toContain('unexpected payload');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it.each([
+    ['an error reply', 'error-reply', 'DEL failed'],
+    ['a throw', 'throw', 'DEL threw'],
+    ['a malformed reply', 'malformed', 'no valid deleted-count'],
+  ] as Array<[string, DelMode, string]>)('a DEL that returns %s is not a successful cleanup: the request is rejected', async (_label, del, expected) => {
+    const fake = makeRedisFake({ eval: 'timeout', del });
+    const app = await bootWith(fake);
+    try {
+      expect((await get(app as never, 'del-tok')).status).toBe(429);
+      expect((await get(app as never, 'del-tok')).status).toBe(429);
+      expect(warnings.join('\n')).toContain(expected);
       expect(warnings.join('\n')).toContain('could not be verified as cleared');
     } finally {
       await app.close();
