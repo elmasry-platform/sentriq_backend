@@ -39,6 +39,11 @@ jobs:
       - name: Static DB contract check
         run: node scripts/check-db-contract.mjs --static
 
+      - name: Install Redis (for the real-Redis throttle tests)
+        run: |
+          sudo apt-get update -qq || true
+          sudo apt-get install -y -qq redis-server || echo "redis-server unavailable; the real-Redis throttle tests will skip"
+
       - name: Unit & HTTP pipeline tests (mocked Supabase)
         run: npm test -- --ci --runInBand
 
