@@ -21,12 +21,14 @@ import { SchedulesService } from './schedules/schedules.service';
 import { SchedulesController } from './schedules/schedules.controller';
 import { ReviewsService } from './reviews/reviews.service';
 import { ReviewsController } from './reviews/reviews.controller';
+import { SitesService } from './sites/sites.service';
+import { SitesController } from './sites/sites.controller';
 
 @Module({
   imports: [ConfigModule, ThrottlerModule.forRoot(throttlerOptions())],
-  controllers: [HealthController, CapabilitiesController, FormsController, InspectionsController, EvidenceController, SchedulesController, ReviewsController],
+  controllers: [HealthController, CapabilitiesController, FormsController, InspectionsController, EvidenceController, SchedulesController, ReviewsController, SitesController],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
-    IdentityService, SupabaseAuthGuard, PostgrestService, CapabilitiesService, FormsService, InspectionSyncService, InspectionReadService, StorageService, EvidenceService, SchedulesService, ReviewsService],
+    IdentityService, SupabaseAuthGuard, PostgrestService, CapabilitiesService, FormsService, InspectionSyncService, InspectionReadService, StorageService, EvidenceService, SchedulesService, ReviewsService, SitesService],
 })
 export class AppModule {}
