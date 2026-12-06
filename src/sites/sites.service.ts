@@ -34,7 +34,7 @@ export class SitesService {
     let rows: SiteRow[];
     try {
       rows = await this.postgrest.select<SiteRow[]>(
-        SITES_RELATION,
+        'v_sites',
         { workspaceId: `eq.${tenantId}`, select: SITE_COLUMNS, order: 'name.asc' },
         accessToken,
         SITES_PROFILE,
