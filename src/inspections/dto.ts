@@ -30,8 +30,11 @@ export class SyncOpDto {
   @ValidateIf((o: SyncOpDto) => o.type === undefined) @IsIn(SYNC_OP_TYPES as unknown as string[]) op?: (typeof SYNC_OP_TYPES)[number];
   /** Client-generated inspection id. */
   @IsUUID() inspectionId!: string;
-  /** Generic payload for start/answers/attach_evidence/submit. The findings op carries its fields on the op itself. */
-  @ValidateIf((o: SyncOpDto) => (o.op ?? o.type) !== 'findings') @IsObject() payload?: Record<string, unknown>;
+  /** Generic payload for start/answers/attach_evidence/submit. The findings op carries its fields on the op itself.
+   *  OPTIONAL: the op's fields may be sent flat instead (DE's start-op doc lists templateId, siteId and title on the op with
+   *  no payload, and toDbOp merges `payload ?? {}` under the flat keys), so an absent payload is valid.
+   *  A payload that IS present on a non-findings op must still be an object: string, array, number, boolean or null is refused. */
+  @ValidateIf((o: SyncOpDto) => (o.op ?? o.type) !== 'findings' && o.payload !== undefined) @IsObject() payload?: Record<string, unknown>;
   @IsOptional() @IsObject() clientMeta?: Record<string, unknown>;
   /** Device clock (ISO 8601 WITH Z or offset) when the op was sent. Forwarded as is; the DB strips it before computing the payload hash. */
   @IsOptional() @Matches(ISO_WITH_OFFSET, { message: 'deviceNowAtSend must be ISO 8601 with Z or an offset' }) deviceNowAtSend?: string;
