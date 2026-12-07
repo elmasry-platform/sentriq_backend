@@ -34,6 +34,15 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_invoker',
     classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'grant_verified', 'real_route_verified'],
   },
+  v_sites: {
+    kind: 'view',
+    caller: 'backend',
+    migration: 'earlier (M0001)',
+    status: 'on_test',
+    requiredGrant: 'authenticated',
+    securityModel: 'security_invoker',
+    classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'grant_verified', 'mock_tested_only'],
+  },
   list_my_entitlements: {
     kind: 'rpc',
     caller: 'backend',
@@ -271,17 +280,17 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_invoker',
     classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'grant_verified', 'mock_tested_only', 'not_proven'],
   },
-  inspection_reopen: {
-    kind: 'rpc',
-    caller: 'backend',
-    migration: 'none in 060-070 (route answers 501, no call made)',
-    status: 'pending',
-    requiredGrant: 'none_called',
-    securityModel: 'unverified',
-    classifications: ['mock_tested_only', 'not_proven'],
-  },
 
   // Evidence (Backend — 068, 081, 083, 084, 090)
+  v_evidence: {
+    kind: 'view',
+    caller: 'backend',
+    migration: '081',
+    status: 'on_test',
+    requiredGrant: 'authenticated',
+    securityModel: 'security_invoker',
+    classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'grant_verified', 'mock_tested_only'],
+  },
   evidence_discard: {
     kind: 'rpc',
     caller: 'backend',

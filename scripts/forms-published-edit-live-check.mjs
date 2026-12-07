@@ -8,7 +8,10 @@
 //   - GET /v1/forms/:id/versions has one more row and its snapshot is the new content,
 //   - no submit/approve round trip and no second person are needed for that edit path,
 //   - the draft path, submit, return-to-draft and approve keep working exactly as before,
-//   - a retired form still refuses the edit.
+//   - a retired form still refuses the edit,
+//   - retiring the edited published form and un-retiring it via POST /v1/forms/:id/status (status: 'published',
+//     DB migration 202612040002) succeeds, increments revision, preserves the active version snapshot, and allows
+//     subsequent in-place edits without regression.
 //
 // This script writes to the target it is pointed at. It creates its own fixture form (draft -> edit -> submit ->
 // return -> submit -> approve by a second account -> published) so no existing form is disturbed, and it prints
@@ -160,7 +163,66 @@ try {
   record({ step: 'read-final', request: { method: 'GET', path: `/v1/forms/${id}` }, response: final });
   check('form still published after the second edit', final.body?.status === 'published', `status=${final.body?.status} revision=${final.body?.revision}`);
 
-  // 5. retired forms stay non-editable
+  // 5. BE-03 (DB migration 202612040002): retire the edited published form -> verify edit refusal -> un-retire to published -> verify active version consistency -> edit in place again
+  const retireBody = { expectedRevision: final.body.revision, status: 'retired', reason: 'retire after in-place edit live check' };
+  const retireRes = await call(author, 'POST', `/v1/forms/${id}/status`, retireBody);
+  record({ step: 'retire-edited-published', request: { method: 'POST', path: `/v1/forms/${id}/status`, body: retireBody }, response: retireRes });
+  check('retire edited published form answers 204', retireRes.status === 204, `status=${retireRes.status}`);
+
+  const afterRetire = await call(author, 'GET', `/v1/forms/${id}`);
+  record({ step: 'read-after-retire', request: { method: 'GET', path: `/v1/forms/${id}` }, response: afterRetire });
+  check('form status is retired and revision incremented', afterRetire.body?.status === 'retired' && afterRetire.body?.revision === final.body.revision + 1,
+    `status=${afterRetire.body?.status} revision=${afterRetire.body?.revision}`);
+
+  const refusedOnRetired = await call(author, 'PUT', `/v1/forms/${id}`, {
+    expectedRevision: afterRetire.body.revision,
+    title: { en: 'should be refused while retired' },
+    category: 'QA',
+    definition: def('should be refused while retired'),
+    languages: ['en'],
+  });
+  record({ step: 'edit-while-retired', request: { method: 'PUT', path: `/v1/forms/${id}`, body: { expectedRevision: afterRetire.body.revision } }, response: refusedOnRetired });
+  check('retired fixture refuses in-place edit with 409', refusedOnRetired.status === 409, `status=${refusedOnRetired.status} code=${refusedOnRetired.body?.code}`);
+
+  const unretireBody = { expectedRevision: afterRetire.body.revision, status: 'published' };
+  const unretireRes = await call(author, 'POST', `/v1/forms/${id}/status`, unretireBody);
+  record({ step: 'unretire-edited-form', request: { method: 'POST', path: `/v1/forms/${id}/status`, body: unretireBody }, response: unretireRes });
+  check('un-retire after published edit in place answers 204 (DB 202612040002)', unretireRes.status === 204, `status=${unretireRes.status} code=${unretireRes.body?.code}`);
+
+  const afterUnretire = await call(author, 'GET', `/v1/forms/${id}`);
+  record({ step: 'read-after-unretire', request: { method: 'GET', path: `/v1/forms/${id}` }, response: afterUnretire });
+  check('un-retired form is published and revision incremented', afterUnretire.body?.status === 'published' && afterUnretire.body?.revision === afterRetire.body.revision + 1,
+    `status=${afterUnretire.body?.status} revision=${afterUnretire.body?.revision}`);
+  check('un-retired form serves the latest edited content (v3)', afterUnretire.body?.title?.en === secondBody.title.en,
+    `title=${afterUnretire.body?.title?.en}`);
+
+  const versionsAfterUnretire = await call(author, 'GET', `/v1/forms/${id}/versions`);
+  record({ step: 'versions-after-unretire', request: { method: 'GET', path: `/v1/forms/${id}/versions` }, response: versionsAfterUnretire });
+  const unretiredList = Array.isArray(versionsAfterUnretire.body) ? versionsAfterUnretire.body : [];
+  const unretiredNewest = unretiredList[0];
+  const unretiredSnap = unretiredNewest ? await call(author, 'GET', `/v1/forms/${id}/versions/${unretiredNewest.version}`) : { status: 0, body: null };
+  record({ step: 'snapshot-after-unretire', request: { method: 'GET', path: `/v1/forms/${id}/versions/${unretiredNewest?.version}` }, response: unretiredSnap });
+  check('active version snapshot matches edited v3 content after un-retire',
+    unretiredSnap.body?.title?.en === secondBody.title.en,
+    `version=${unretiredNewest?.version} snapshot.title=${unretiredSnap.body?.title?.en} template_revision=${unretiredSnap.body?.template_revision}`);
+
+  // Non-regression: edit in place again (v4) after un-retire
+  const postUnretireEditBody = {
+    ...secondBody,
+    expectedRevision: afterUnretire.body.revision,
+    title: { en: `QA edit-in-place ${stamp} v4-after-unretire` },
+    definition: def(`edit-in-place ${stamp} v4-after-unretire`),
+  };
+  const postUnretirePut = await call(author, 'PUT', `/v1/forms/${id}`, postUnretireEditBody);
+  record({ step: 'edit-after-unretire', request: { method: 'PUT', path: `/v1/forms/${id}`, body: postUnretireEditBody }, response: postUnretirePut });
+  check('in-place edit after un-retire answers 200 (non-regression)', postUnretirePut.status === 200, `status=${postUnretirePut.status}`);
+  const finalStateAfterUnretire = await call(author, 'GET', `/v1/forms/${id}`);
+  record({ step: 'read-after-post-unretire-edit', request: { method: 'GET', path: `/v1/forms/${id}` }, response: finalStateAfterUnretire });
+  check('form stays published with v4 content after post-unretire edit',
+    finalStateAfterUnretire.body?.status === 'published' && finalStateAfterUnretire.body?.title?.en === postUnretireEditBody.title.en,
+    `status=${finalStateAfterUnretire.body?.status} revision=${finalStateAfterUnretire.body?.revision}`);
+
+  // 6. optional external retired form check
   if (env.RETIRED_FORM_ID) {
     const retired = await call(author, 'GET', `/v1/forms/${env.RETIRED_FORM_ID}`);
     record({ step: 'read-retired', request: { method: 'GET', path: `/v1/forms/${env.RETIRED_FORM_ID}` }, response: retired });
@@ -177,7 +239,7 @@ try {
   }
 
   const finalVersions = await call(author, 'GET', `/v1/forms/${id}/versions`);
-  record({ step: 'fixture', formId: id, tenantId, finalState: { status: final.body?.status, revision: final.body?.revision, updatedAt: final.body?.updatedAt, versions: finalVersions.body?.length } });
+  record({ step: 'fixture', formId: id, tenantId, finalState: { status: finalStateAfterUnretire.body?.status, revision: finalStateAfterUnretire.body?.revision, updatedAt: finalStateAfterUnretire.body?.updatedAt, versions: finalVersions.body?.length } });
 } catch (e) {
   console.error(`ERROR ${e.message}`);
   results.push({ check: 'run', ok: false, detail: e.message });
