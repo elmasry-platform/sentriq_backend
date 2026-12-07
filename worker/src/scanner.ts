@@ -149,6 +149,63 @@ export function parseHttpScanResponse(body: unknown): ScanResult {
   return { verdict: 'infected', signature: safeSignature(hasSignature ? (b.signature as string) : '') };
 }
 
+async function readBoundedResponseText(
+  res: Response,
+  maxBytes: number,
+  signal: AbortSignal,
+): Promise<{ ok: true; text: string } | { ok: false; reason: 'scanner_response_too_large' | 'scanner_timeout' | 'scanner_bad_json' }> {
+  const declaredRaw = res.headers?.get?.('content-length');
+  if (declaredRaw !== null && declaredRaw !== undefined && declaredRaw.trim() !== '') {
+    const declared = Number(declaredRaw);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      await res.body?.cancel?.().catch(() => undefined);
+      return { ok: false, reason: 'scanner_response_too_large' };
+    }
+  }
+
+  if (res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && value.byteLength > 0) {
+          totalBytes += value.byteLength;
+          if (totalBytes > maxBytes) {
+            await reader.cancel().catch(() => undefined);
+            return { ok: false, reason: 'scanner_response_too_large' };
+          }
+          chunks.push(value);
+        }
+      }
+      return { ok: true, text: Buffer.concat(chunks).toString('utf8') };
+    } catch {
+      await reader.cancel().catch(() => undefined);
+      return { ok: false, reason: signal.aborted ? 'scanner_timeout' : 'scanner_bad_json' };
+    }
+  }
+
+  // Fallback for lightweight unit mocks that omit res.body.
+  try {
+    let raw: string;
+    if (typeof (res as { text?: unknown }).text === 'function') {
+      raw = await res.text();
+    } else if (typeof (res as { json?: unknown }).json === 'function') {
+      raw = JSON.stringify(await res.json());
+    } else {
+      return { ok: false, reason: 'scanner_bad_json' };
+    }
+    if (Buffer.byteLength(raw, 'utf8') > maxBytes) {
+      return { ok: false, reason: 'scanner_response_too_large' };
+    }
+    return { ok: true, text: raw };
+  } catch {
+    return { ok: false, reason: signal.aborted ? 'scanner_timeout' : 'scanner_bad_json' };
+  }
+}
+
 /**
  * External HTTP malware-scanning service client.
  * Sends the binary object via POST with Bearer token authentication and fails closed on any non-200 or invalid JSON response.
@@ -175,11 +232,11 @@ export class HttpMalwareScanner implements MalwareScanner {
       return { verdict: 'error', reason: signal.aborted ? 'scanner_timeout' : 'scanner_unreachable' };
     }
     if (!res.ok) return { verdict: 'error', reason: `scanner_http_${res.status}` };
-    const declared = Number(res.headers?.get?.('content-length'));
-    if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) return { verdict: 'error', reason: 'scanner_response_too_large' };
+    const read = await readBoundedResponseText(res, MAX_RESPONSE_BYTES, signal);
+    if (!read.ok) return { verdict: 'error', reason: read.reason };
     let body: unknown;
     try {
-      body = await res.json();
+      body = JSON.parse(read.text);
     } catch {
       return { verdict: 'error', reason: signal.aborted ? 'scanner_timeout' : 'scanner_bad_json' };
     }

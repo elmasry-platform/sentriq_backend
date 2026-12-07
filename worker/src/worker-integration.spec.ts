@@ -711,6 +711,38 @@ describe('BE-01: Evidence Worker Real HTTP Storage & TCP ClamAV Integration', ()
       throw Object.assign(new Error('aborted'), { name: 'AbortError' });
     }) as never);
     expect(await hanging.scan(CLEAN_JPEG, controller.signal)).toEqual({ verdict: 'error', reason: 'scanner_timeout' });
+
+    // Real HTTP server sending Transfer-Encoding: chunked (no Content-Length) > 4 KB must fail closed early without buffering full response.
+    let chunksSent = 0;
+    const oversizedChunked = http.createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' }); // no content-length => Transfer-Encoding: chunked
+      const pad = 'x'.repeat(2048);
+      res.write(`{"verdict":"clean","pad":"${pad}`);
+      chunksSent += 1;
+      const timer = setInterval(() => {
+        if (chunksSent >= 10 || res.destroyed) {
+          clearInterval(timer);
+          if (!res.destroyed) res.end();
+          return;
+        }
+        chunksSent += 1;
+        res.write(pad);
+      }, 15);
+      res.on('close', () => clearInterval(timer));
+    });
+    await new Promise<void>((resolve) => oversizedChunked.listen(0, '127.0.0.1', resolve));
+    const chunkPort = (oversizedChunked.address() as AddressInfo).port;
+    try {
+      const res = await new HttpMalwareScanner(`http://127.0.0.1:${chunkPort}/scan`, 'SCAN_TOK').scan(
+        CLEAN_JPEG,
+        AbortSignal.timeout(2000),
+      );
+      expect(res).toEqual({ verdict: 'error', reason: 'scanner_response_too_large' });
+      expect(chunksSent).toBeLessThan(10);
+    } finally {
+      oversizedChunked.closeAllConnections?.();
+      await new Promise<void>((resolve) => oversizedChunked.close(() => resolve()));
+    }
   });
 
   it('ClamAV scanner: a scanner that never answers times out, and an oversized reply is refused instead of parsed', async () => {

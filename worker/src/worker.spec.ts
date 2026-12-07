@@ -7,7 +7,7 @@ import { decideMode, loadConfig } from './config';
 import { scrub } from './log';
 import { ALLOWED_RPCS, callRpc, DbClient, safeDbName } from './rpc';
 import { ALERT_PENDING_MINUTES, fullObjectBytes, runOnce, RunOptions } from './run';
-import { createScanner, MalwareScanner } from './scanner';
+import { createScanner, HttpMalwareScanner, MalwareScanner } from './scanner';
 import { EVIDENCE_BUCKET, HttpStorage, normEtag, QUARANTINE_BUCKET, StorageClient } from './storage';
 
 const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -270,5 +270,32 @@ describe('Worker draft (mocked only: no database, no Storage, no TEST)', () => {
     const reports = w.calls.filter((c) => c.text.includes('report_scan'));
     expect(reports).toHaveLength(1);
     expect(reports[0].params[2]).toBe('clean');
+  });
+
+  it('HttpMalwareScanner bounds chunked ReadableStream bodies without Content-Length and cancels reader on overflow (F-BE-06)', async () => {
+    let canceled = false;
+    let pulled = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        controller.enqueue(new Uint8Array(600).fill(97)); // 2 chunks = 1200 B > 1024 B limit
+      },
+      cancel() {
+        canceled = true;
+      },
+    });
+    const fetchImpl = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers(), // no content-length
+      body: stream,
+    });
+    const res = await new HttpMalwareScanner('https://scanner.internal/scan', 'TOK', fetchImpl as never).scan(
+      JPEG,
+      AbortSignal.timeout(1000),
+    );
+    expect(res).toEqual({ verdict: 'error', reason: 'scanner_response_too_large' });
+    expect(canceled).toBe(true);
+    expect(pulled).toBeLessThanOrEqual(3);
   });
 });
