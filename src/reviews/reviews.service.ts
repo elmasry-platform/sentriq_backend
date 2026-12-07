@@ -1,11 +1,11 @@
 import { parseEvidenceRefs, parseUnchangedQuestionIds } from '../common/db-detail';
-import { NotImplementedException, BadGatewayException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { BadGatewayException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { PostgrestError, PostgrestService, BusyException, DatabaseTimeoutException, isDbTimeout, isLockTimeout, normalizePostgrestError } from '../supabase/postgrest.service';
-import { ReassignDto, ReopenDto, ResubmitDto, ReviewDecisionDto } from './dto';
+import { ReassignDto, ResubmitDto, ReviewDecisionDto } from './dto';
 
 /**
- * Review chain, resubmission and reopen are enforced in the DB (DE, M04): stage order, submitter cannot review own inspection,
- * hybrid return routing computed from STORED answers, history rows. Expected RPCs: inspection_review_decide, inspection_resubmit, inspection_reopen.
+ * Review chain and resubmission are enforced in the DB (DE, M04): stage order, submitter cannot review own inspection,
+ * hybrid return routing computed from STORED answers, history rows. Expected RPCs: inspection_review_decide, inspection_resubmit, inspection_reassign.
  */
 @Injectable()
 export class ReviewsService {
@@ -27,7 +27,6 @@ export class ReviewsService {
     if (m === 'inspector_unchanged') return new ConflictException({ code: m });
     if (['inspector_not_in_tenant', 'inspector_no_site_access'].includes(m)) return new UnprocessableEntityException({ code: m });
     if (['flag_unknown_question', 'flags_only_on_return', 'reason_too_short'].includes(m)) return new UnprocessableEntityException({ code: m });
-    // inspection_resubmit / inspection_reopen: names not in the DB contract yet (reopen has no DB function), kept as spec only.
     // DB 075 draft (DE stack25): send refused when no independent final_reviewer exists (SY001, the api layer gives 22023 with this name).
     // DB 076 draft (DE decision, final hash pending): evidence ids in a photo/file answer. Same company and inspection, not superseded or rejected / the same id in two questions. HTTP 422 is the Backend's choice.
     if (m === 'evidence_ref_invalid' || m === 'evidence_ref_duplicate') return this.evidenceRefs(m, e.details);
@@ -66,10 +65,5 @@ export class ReviewsService {
   /** api.inspection_reassign(p_id, p_expected_revision, p_membership_id) -> {inspectionId, inspectorMembershipId, revision}. DB 062, not on TEST. */
   reassign(token: string, id: string, d: ReassignDto) {
     return this.run(this.pg.rpc('inspection_reassign', { p_id: id, p_expected_revision: d.expectedRevision, p_membership_id: d.membershipId }, token));
-  }
-  /** No api.inspection_reopen exists in DB 060 to 070: answer 501 without calling the DB. Restore the RPC call (p_id, p_expected_revision, p_reason) when DE ships and the signature is verified on TEST. */
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the 501 stub keeps the verified RPC signature for when DE ships it
-  reopen(_token: string, _id: string, _d: ReopenDto): Promise<never> {
-    return Promise.reject(new NotImplementedException({ code: 'reopen_not_available' }));
   }
 }

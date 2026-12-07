@@ -1,7 +1,7 @@
 import { isUUID } from 'class-validator';
-import { BadGatewayException, PayloadTooLargeException, BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger } from '@nestjs/common';
+import { BadGatewayException, PayloadTooLargeException, BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, UnprocessableEntityException } from '@nestjs/common';
 import { PostgrestError, PostgrestService, BusyException, DatabaseTimeoutException, SyncCapException, isDbTimeout, isLockTimeout, normalizePostgrestError } from '../supabase/postgrest.service';
-import { SyncBatchDto, SyncOpDto } from './dto';
+import { MAX_FINDING_PHOTO_REFS, SyncBatchDto, SyncOpDto } from './dto';
 
 /** The DB refuses p_ops text above 1,048,576 bytes (after the tenantId is added to each op). We stop at 900 KB, before any DB call: the client can fix it by sending fewer ops. */
 export const SYNC_MAX_BYTES = 900_000;
@@ -143,7 +143,34 @@ export function toDbOp(batchTenantId: string, o: SyncOpDto): Record<string, unkn
     let v = flat[k];
     if (v === undefined) continue;
     if (k === 'answers' && Array.isArray(v)) v = v.map((i) => pick(i, ANSWER_KEYS));
-    if (k === 'findings' && Array.isArray(v)) v = v.map((i) => pick(i, FINDING_KEYS));
+    if (k === 'findings' && Array.isArray(v)) {
+      v = v.map((item) => {
+        const picked = pick(item, FINDING_KEYS) as Record<string, unknown> | unknown;
+        if (picked && typeof picked === 'object' && !Array.isArray(picked)) {
+          const findingObj = picked as Record<string, unknown>;
+          const refs = findingObj.photoRefs;
+          if (refs !== undefined) {
+            if (!Array.isArray(refs) || refs.length > MAX_FINDING_PHOTO_REFS || !refs.every((r) => typeof r === 'string' && isUUID(r))) {
+              throw new BadRequestException({ code: 'invalid_evidence_ref', field: 'photoRefs', clientOpId: o.clientOpId });
+            }
+            const seenRefs = new Set<string>();
+            for (const ref of refs as string[]) {
+              const normRef = ref.toLowerCase();
+              if (seenRefs.has(normRef)) {
+                throw new UnprocessableEntityException({
+                  code: 'evidence_ref_duplicate',
+                  clientOpId: o.clientOpId,
+                  findingId: typeof findingObj.id === 'string' ? findingObj.id : undefined,
+                  evidenceId: ref,
+                });
+              }
+              seenRefs.add(normRef);
+            }
+          }
+        }
+        return picked;
+      });
+    }
     out[k] = v;
   }
   const env: Record<string, unknown> = { clientOpId: o.clientOpId, op: kind, tenantId: batchTenantId, inspectionId: o.inspectionId };
@@ -164,6 +191,110 @@ export class InspectionSyncService {
   private readonly log = new Logger(InspectionSyncService.name);
   constructor(private readonly pg: PostgrestService) {}
 
+  /**
+   * BE-04 (Option A): Verifies that every `photoRefs` UUID on a finding references a real evidence record
+   * owned by the same tenant and compatible with the inspection/finding context, in ONE batched PostgREST
+   * `select` on `api.v_evidence` under the caller's token. Rejects missing/invisible, cross-tenant,
+   * rejected/superseded, unauthorized, or context-mismatched evidence before `api.inspection_sync` runs.
+   */
+  private async verifyFindingPhotoRefs(token: string, tenantId: string, pOps: Array<Record<string, unknown>>): Promise<void> {
+    const refs: Array<{ clientOpId: string; inspectionId: string; findingId?: string; evidenceId: string; normId: string }> = [];
+    for (const op of pOps) {
+      if (op.op !== 'findings' || !Array.isArray(op.findings)) continue;
+      const clientOpId = String(op.clientOpId ?? '');
+      const inspectionId = String(op.inspectionId ?? '');
+      for (const f of op.findings) {
+        if (!f || typeof f !== 'object') continue;
+        const finding = f as Record<string, unknown>;
+        const findingId = typeof finding.id === 'string' ? finding.id : undefined;
+        const photoRefs = finding.photoRefs;
+        if (!Array.isArray(photoRefs) || photoRefs.length === 0) continue;
+        for (const rawRef of photoRefs) {
+          const evidenceId = String(rawRef);
+          refs.push({ clientOpId, inspectionId, findingId, evidenceId, normId: evidenceId.toLowerCase() });
+        }
+      }
+    }
+    if (refs.length === 0) return;
+
+    const distinctIds = [...new Set(refs.map((r) => r.normId))];
+    const firstRef = refs[0];
+    let rows: Array<Record<string, unknown>>;
+    try {
+      const res = await this.pg.select<Array<Record<string, unknown>>>(
+        'v_evidence',
+        {
+          workspaceId: `eq.${tenantId}`,
+          id: `in.(${distinctIds.join(',')})`,
+          select: 'id,workspaceId,status,linkedRecordType,linkedRecordId',
+        },
+        token,
+      );
+      rows = Array.isArray(res) ? res : [];
+    } catch (rawError) {
+      const e = normalizePostgrestError(rawError);
+      if (e instanceof HttpException) throw e;
+      if (!(e instanceof PostgrestError)) throw e instanceof Error ? e : new Error('unknown_error');
+      if (isLockTimeout(e)) throw new BusyException();
+      if (e.code === '42501' || e.status === 401 || e.status === 403) {
+        throw new ForbiddenException({
+          code: 'evidence_ownership_denied',
+          clientOpId: firstRef.clientOpId,
+          findingId: firstRef.findingId,
+          evidenceId: firstRef.evidenceId,
+        });
+      }
+      if (isDbTimeout(e)) throw new DatabaseTimeoutException(false);
+      throw new BadGatewayException('database_error');
+    }
+
+    const byId = new Map<string, Record<string, unknown>>();
+    for (const row of rows) {
+      if (row && typeof row === 'object' && typeof row.id === 'string') {
+        byId.set(row.id.toLowerCase(), row);
+      }
+    }
+
+    for (const ref of refs) {
+      const { clientOpId, inspectionId, findingId, evidenceId, normId } = ref;
+      const row = byId.get(normId);
+      if (!row) {
+        throw new UnprocessableEntityException({ code: 'evidence_ref_invalid', clientOpId, findingId, evidenceId });
+      }
+      if (typeof row.workspaceId !== 'string' || row.workspaceId.toLowerCase() !== tenantId.toLowerCase()) {
+        throw new UnprocessableEntityException({
+          code: 'evidence_ref_invalid',
+          reason: 'tenant_mismatch',
+          clientOpId,
+          findingId,
+          evidenceId,
+        });
+      }
+      if (row.status !== 'pending' && row.status !== 'confirmed') {
+        throw new UnprocessableEntityException({
+          code: 'evidence_ref_invalid',
+          reason: 'evidence_rejected',
+          clientOpId,
+          findingId,
+          evidenceId,
+        });
+      }
+      const linkedType = typeof row.linkedRecordType === 'string' ? row.linkedRecordType : undefined;
+      const linkedId = typeof row.linkedRecordId === 'string' ? row.linkedRecordId : undefined;
+      const matchesInspection = linkedType === 'inspection' && Boolean(linkedId) && linkedId!.toLowerCase() === inspectionId.toLowerCase();
+      const matchesFinding = linkedType === 'finding' && Boolean(findingId) && Boolean(linkedId) && linkedId!.toLowerCase() === findingId!.toLowerCase();
+      if (!matchesInspection && !matchesFinding) {
+        throw new UnprocessableEntityException({
+          code: 'evidence_ref_invalid',
+          reason: 'context_mismatch',
+          clientOpId,
+          findingId,
+          evidenceId,
+        });
+      }
+    }
+  }
+
   async sync(token: string, dto: SyncBatchDto): Promise<{ results: SyncResult[] }> {
     const ids = new Set(dto.ops.map((o) => o.clientOpId));
     // Two ops with the same clientOpId in one batch cannot be told apart in the answer (results are matched by id): refuse the whole batch before any DB call.
@@ -175,6 +306,7 @@ export class InspectionSyncService {
     }
     const pOps = dto.ops.map((o) => toDbOp(dto.tenantId, o));
     if (Buffer.byteLength(JSON.stringify(pOps), 'utf8') > SYNC_MAX_BYTES) throw new PayloadTooLargeException({ code: 'payload_too_large' });
+    await this.verifyFindingPhotoRefs(token, dto.tenantId, pOps);
     let raw: unknown;
     try {
       raw = await this.pg.rpc('inspection_sync', { p_ops: pOps }, token);

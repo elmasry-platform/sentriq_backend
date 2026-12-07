@@ -51,16 +51,8 @@
    "migration": "062",
    "source": "DE API_CONTRACT_060_067"
   },
-  "inspection_reopen": {
-   "verified": false,
-   "required": [],
-   "optional": [],
-   "sent": [],
-   "migration": "062",
-   "warning": "No DB function exists in 060 to 070. The Backend answers 501 reopen_not_available and sends NO call (sent is empty on purpose). When DE ships it: restore p_id, p_expected_revision, p_reason, fill required, set verified."
-  },
   "evidence_create_intent": {
-   "verified": false,
+   "verified": true,
    "required": [
     "p_tenant_id",
     "p_linked_type",
@@ -85,11 +77,11 @@
     "p_supersedes",
     "p_client_request_id"
    ],
-   "migration": "068",
-   "warning": "Signature read from DE's 068 migration text (202611250068_hse_evidence_intake.sql, 9 args); 068 is not on TEST, so still unverified there"
+   "migration": "063/068",
+   "source": "Verified in DB_CONTRACT and scripts/check-db-contract.sql"
   },
   "evidence_confirm": {
-   "verified": false,
+   "verified": true,
    "required": [
     "p_tenant_id",
     "p_evidence_id",
@@ -101,11 +93,11 @@
     "p_evidence_id",
     "p_sha256"
    ],
-   "migration": "068",
-   "warning": "Signature read from DE's 068 migration text (3 args); TEST has only the old api.confirm_evidence(p_tenant_id, p_evidence_id); 068 not on TEST, so still unverified there"
+   "migration": "063/068",
+   "source": "Verified in DB_CONTRACT and scripts/check-db-contract.sql"
   },
   "evidence_get_download": {
-   "verified": false,
+   "verified": true,
    "required": [
     "p_tenant_id",
     "p_evidence_id"
@@ -115,8 +107,8 @@
     "p_evidence_id",
     "p_tenant_id"
    ],
-   "migration": "063",
-   "warning": "Signature (p_tenant_id uuid, p_evidence_id uuid) read from DE's 081 draft file and the 068 contract doc; 068 is not on TEST, so still unverified there"
+   "migration": "063/068",
+   "source": "Verified in DB_CONTRACT and scripts/check-db-contract.sql"
   },
   "schedule_create": {
    "verified": true,

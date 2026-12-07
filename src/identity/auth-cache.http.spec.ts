@@ -15,11 +15,11 @@ const ok = (status: number) => jest.fn().mockResolvedValue({ ok: status < 300, s
 
 describe('auth guard with the optional token cache over HTTP (Supabase Auth mocked: nothing touches a database)', () => {
   afterEach(() => jest.restoreAllMocks());
-  it('off (default): two requests, two Supabase Auth calls', async () => {
+  it('off by default (authCacheSeconds omitted): two requests, two Supabase Auth calls', async () => {
     const f = jest.spyOn(globalThis, 'fetch').mockImplementation(ok(200)); const app = await boot();
     try { for (let i = 0; i < 2; i++) expect((await request(app.getHttpServer()).get('/p').set('Authorization', 'Bearer t1')).status).toBe(200); expect(f).toHaveBeenCalledTimes(2); } finally { await app.close(); }
   });
-  it('on: two requests with the same token make one Supabase Auth call; a missing or rejected token is still 401', async () => {
+  it('on when an explicit TTL is set (15s here): two requests with the same token make one Supabase Auth call; a missing or rejected token is still 401', async () => {
     const f = jest.spyOn(globalThis, 'fetch').mockImplementation(ok(200)); const app = await boot(15);
     try {
       for (let i = 0; i < 2; i++) expect((await request(app.getHttpServer()).get('/p').set('Authorization', 'Bearer t1')).status).toBe(200);
@@ -29,9 +29,10 @@ describe('auth guard with the optional token cache over HTTP (Supabase Auth mock
       expect((await request(app.getHttpServer()).get('/p').set('Authorization', 'Bearer other')).status).toBe(401);
     } finally { await app.close(); }
   });
-  it('env: AUTH_CACHE_TTL_SECONDS defaults to 0 and must be 0 to 60', () => {
+  it('env: AUTH_CACHE_TTL_SECONDS defaults to 0 (off) and must be 0 to 60', () => {
     const base = { SUPABASE_URL: 'https://ref.supabase.co', SUPABASE_ANON_KEY: 'k' };
     expect(validateEnv(base).authCacheSeconds).toBe(0);
+    expect(validateEnv({ ...base, AUTH_CACHE_TTL_SECONDS: '0' }).authCacheSeconds).toBe(0);
     expect(validateEnv({ ...base, AUTH_CACHE_TTL_SECONDS: '30' }).authCacheSeconds).toBe(30);
     for (const bad of ['-1', '61', 'x', '1.5e1']) expect(() => validateEnv({ ...base, AUTH_CACHE_TTL_SECONDS: bad })).toThrow();
   });

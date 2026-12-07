@@ -27,18 +27,20 @@ UI finding -> sync finding:
 | title | title | 1 to 200 characters |
 | description (required in the UI) | description | optional on the server, up to 4000 |
 | priority | priority | low, medium, high, critical (same names) |
-| photos[] (objects with name, size, status) | photoRefs: string[] | at most 10 per finding; see below |
-| photoName (old records) | photoRefs[0] | only if photos is empty |
+| photos[] (uploaded evidence records) | photoRefs: Uuid[] | at most 10 evidence UUIDs per finding; see below |
 | deleted flags | removeFindingIds | uuids of findings removed on the device |
 A finding on a question hidden by a rule is rejected `validation_failed` with error code `finding_on_hidden_question` (and `question_id`), unless that question id is listed in `confirmHiddenQuestionIds`.
 
-## photoRefs (DE's answer)
-- `photoRefs` are plain text labels, 1 to 200 characters each, at most 10 per finding, stored in hse.findings.photo_refs.
-- They are NOT checked for tenant, inspection or evidence ownership, and are NOT a download key. They prove nothing about a photo.
-- Server proof of a photo is an hse.evidence_files row linked to the finding through evidence_create_intent (DB 068, being built, not on TEST).
-- Working rule (DE's 068 design, pending Mohamed's confirmation): nothing joins photoRefs to evidence. The app matches a label to evidence by the client label stored in the evidence `original_name`. So the UI sends the same label in photoRefs that it uses as the file name when it creates the evidence intent.
-- Until 068 exists the UI sends labels only, keeps blobs and upload status on the device, and must not show a photo as "uploaded" on the strength of a photoRef.
-- The backend DTO also refuses a label outside 1 to 200 characters (400) before it reaches the DB.
+## photoRefs (BE-04 Option A — Evidence ID references)
+- `photoRefs` are **evidence record UUIDs** (`@IsUUID('all', { each: true })`), at most 10 per finding, referencing real `hse.evidence_files` records created through `POST /v1/evidence/intents`.
+- Arbitrary strings, unvalidated filenames, or file paths are rejected at the DTO and `toDbOp` boundary with HTTP `400` (`code: 'invalid_evidence_ref', field: 'photoRefs'`).
+- Duplicate evidence UUIDs within the same finding are rejected before any DB call with HTTP `422` (`code: 'evidence_ref_duplicate'`).
+- Before calling `api.inspection_sync`, the Backend verifies all referenced `evidenceId` values in a single batched read against `api.v_evidence` (`workspaceId=eq.<tenantId>&id=in.(...)`) using the caller's bearer token:
+  - Missing or RLS-invisible evidence is rejected with HTTP `422` (`code: 'evidence_ref_invalid'`).
+  - Cross-tenant evidence is rejected with HTTP `422` (`code: 'evidence_ref_invalid', reason: 'tenant_mismatch'`).
+  - Evidence the caller is not permitted to query (`403` / `42501`) is rejected with HTTP `403` (`code: 'evidence_ownership_denied'`).
+  - Evidence whose `status` is not `'pending'` or `'confirmed'` (e.g. `'rejected'`, `'superseded'`) is rejected with HTTP `422` (`code: 'evidence_ref_invalid', reason: 'evidence_rejected'`).
+  - Evidence whose `linkedRecordType`/`linkedRecordId` does not match the finding or parent inspection is rejected with HTTP `422` (`code: 'evidence_ref_invalid', reason: 'context_mismatch'`).
 
 ## Limits clients meet (Backend limits are the ones that apply)
 - Per request: at most 100 ops and, per findings op, at most 100 findings and 100 removals (Backend). The DB allows 200 of each, so the Backend limit is hit first; send smaller batches.
@@ -47,4 +49,4 @@ A finding on a question hidden by a rule is rejected `validation_failed` with er
 - Errors: 409 `inspection_revision_conflict` (whole request), 503 `busy_retry` with Retry-After 1 (retry once after a second), per-op rejections inside a 200.
 
 ## Not in this doc
-reopen, schedules and evidence routes (spec only), the reply and return-rule fields (come with DB 062 api.inspection_resubmit(uuid,integer,text)).
+schedules and evidence routes, the reply and return-rule fields (come with DB 062 api.inspection_resubmit(uuid,integer,text)).
