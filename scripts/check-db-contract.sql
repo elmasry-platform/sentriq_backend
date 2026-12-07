@@ -37,6 +37,7 @@ with expected(kind, caller, name, expected_args, required_grant, expected_securi
     ('rpc',  'backend', 'inspection_reassign',              'p_id,p_expected_revision,p_membership_id', 'authenticated', 'security_definer', '062 (M04)'),
 
     -- Evidence (Backend)
+    ('view', 'backend', 'v_evidence',                       null, 'authenticated',           'security_invoker', '081'),
     ('rpc',  'backend', 'evidence_create_intent',           'p_tenant_id,p_linked_type,p_linked_id,p_file_name,p_mime_type,p_size_bytes,p_original_sha256,p_supersedes,p_client_request_id', 'authenticated', 'security_definer', '063 (M05)'),
     ('rpc',  'backend', 'evidence_confirm',                 'p_tenant_id,p_evidence_id,p_sha256', 'authenticated', 'security_definer', '063 (M05)'),
     ('rpc',  'backend', 'evidence_get_status',              'p_tenant_id,p_evidence_id', 'authenticated', 'security_definer', '084'),

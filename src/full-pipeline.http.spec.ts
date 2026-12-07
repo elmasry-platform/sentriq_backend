@@ -392,6 +392,38 @@ describe('full pipeline (real AppModule, mocked network)', () => {
       rest = () => pgErr('42501', 'not_authenticated', 403); expect((await post('/v1/inspections/sync', { tenantId: T, ops })).status).toBe(403);
       rest = () => pgErr('55P03', 'lock timeout'); expect((await post('/v1/inspections/sync', { tenantId: T, ops })).status).toBe(503);
     });
+    it('finding photoRefs: batches one GET /rest/v1/v_evidence read with caller token and rejects context mismatch before inspection_sync', async () => {
+      const EV_1 = '99999999-1111-4111-8111-111111111111';
+      const FINDING_1 = '99999999-2222-4222-8222-222222222222';
+      rest = (u) => {
+        if (u.includes('/rest/v1/v_evidence')) {
+          return {
+            status: 200,
+            body: [{ id: EV_1, workspaceId: T, status: 'confirmed', linkedRecordType: 'finding', linkedRecordId: FINDING_1 }],
+          };
+        }
+        return { status: 200, body: { results: [{ clientOpId: V, status: 'applied', revision: 2 }] } };
+      };
+      const ok = await post('/v1/inspections/sync', {
+        tenantId: T,
+        ops: [{ clientOpId: V, op: 'findings', inspectionId: S, expectedRevision: 1, findings: [{ id: FINDING_1, title: 'Leak', priority: 'high', photoRefs: [EV_1] }] }],
+      });
+      expect(ok.status).toBe(200);
+      expect(restCalls().map((c) => new URL(c.url).pathname)).toEqual(['/rest/v1/v_evidence', '/rest/v1/rpc/inspection_sync']);
+
+      rest = () => ({ status: 200, body: [{ id: EV_1, workspaceId: T, status: 'superseded', linkedRecordType: 'finding', linkedRecordId: FINDING_1 }] });
+      const bad = await post('/v1/inspections/sync', {
+        tenantId: T,
+        ops: [{ clientOpId: V, op: 'findings', inspectionId: S, expectedRevision: 1, findings: [{ id: FINDING_1, title: 'Leak', priority: 'high', photoRefs: [EV_1] }] }],
+      });
+      expect(bad.status).toBe(422);
+      expect(bad.body).toMatchObject({ code: 'evidence_ref_invalid', reason: 'evidence_rejected', evidenceId: EV_1 });
+      expect(restCalls().map((c) => new URL(c.url).pathname)).toEqual([
+        '/rest/v1/v_evidence',
+        '/rest/v1/rpc/inspection_sync',
+        '/rest/v1/v_evidence',
+      ]);
+    });
   });
 
   describe('401 body on writes and unknown query params on routes that read single params', () => {

@@ -35,11 +35,12 @@ A finding on a question hidden by a rule is rejected `validation_failed` with er
 - `photoRefs` are **evidence record UUIDs** (`@IsUUID('all', { each: true })`), at most 10 per finding, referencing real `hse.evidence_files` records created through `POST /v1/evidence/intents`.
 - Arbitrary strings, unvalidated filenames, or file paths are rejected at the DTO and `toDbOp` boundary with HTTP `400` (`code: 'invalid_evidence_ref', field: 'photoRefs'`).
 - Duplicate evidence UUIDs within the same finding are rejected before any DB call with HTTP `422` (`code: 'evidence_ref_duplicate'`).
-- Before calling `api.inspection_sync`, the Backend verifies every referenced `evidenceId` via `api.evidence_get_status(p_tenant_id, p_evidence_id)` using the caller's bearer token:
-  - Cross-tenant or non-existent evidence is rejected with HTTP `422` (`code: 'evidence_ref_invalid'`).
-  - Evidence the caller is not permitted to access is rejected with HTTP `403` (`code: 'evidence_ownership_denied'`).
-  - Evidence that was rejected by Magic Bytes or malware scanning (`status: 'rejected'` or `scanState: 'infected' | 'type_rejected'`) is rejected with HTTP `422` (`code: 'evidence_ref_invalid', reason: 'evidence_rejected'`).
-  - Evidence linked to a different inspection or finding is rejected with HTTP `422` (`code: 'evidence_ref_invalid', reason: 'context_mismatch'`).
+- Before calling `api.inspection_sync`, the Backend verifies all referenced `evidenceId` values in a single batched read against `api.v_evidence` (`workspaceId=eq.<tenantId>&id=in.(...)`) using the caller's bearer token:
+  - Missing or RLS-invisible evidence is rejected with HTTP `422` (`code: 'evidence_ref_invalid'`).
+  - Cross-tenant evidence is rejected with HTTP `422` (`code: 'evidence_ref_invalid', reason: 'tenant_mismatch'`).
+  - Evidence the caller is not permitted to query (`403` / `42501`) is rejected with HTTP `403` (`code: 'evidence_ownership_denied'`).
+  - Evidence whose `status` is not `'pending'` or `'confirmed'` (e.g. `'rejected'`, `'superseded'`) is rejected with HTTP `422` (`code: 'evidence_ref_invalid', reason: 'evidence_rejected'`).
+  - Evidence whose `linkedRecordType`/`linkedRecordId` does not match the finding or parent inspection is rejected with HTTP `422` (`code: 'evidence_ref_invalid', reason: 'context_mismatch'`).
 
 ## Limits clients meet (Backend limits are the ones that apply)
 - Per request: at most 100 ops and, per findings op, at most 100 findings and 100 removals (Backend). The DB allows 200 of each, so the Backend limit is hit first; send smaller batches.

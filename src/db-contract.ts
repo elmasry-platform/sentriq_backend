@@ -282,6 +282,15 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
   },
 
   // Evidence (Backend — 068, 081, 083, 084, 090)
+  v_evidence: {
+    kind: 'view',
+    caller: 'backend',
+    migration: '081',
+    status: 'on_test',
+    requiredGrant: 'authenticated',
+    securityModel: 'security_invoker',
+    classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'grant_verified', 'mock_tested_only'],
+  },
   evidence_discard: {
     kind: 'rpc',
     caller: 'backend',
