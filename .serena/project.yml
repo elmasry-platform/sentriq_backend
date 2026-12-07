@@ -1,0 +1,15 @@
+project_name: sentriq_backend
+encoding: utf-8
+ignore_all_files_in_gitignore: true
+languages:
+  - typescript
+read_only: false
+ignored_paths:
+  - "**/node_modules/**"
+  - "**/dist/**"
+  - "**/dist-worker/**"
+initial_prompt: |
+  SENTRIQ Production NestJS API & Evidence Worker (`elmasry-platform/sentriq_backend`).
+  Read `mem:core` first.
+  Forwards caller JWT to PostgREST (`api` schema) with zero service_role bypass in API handlers.
+  Every view/RPC call MUST use literal strings matching `src/db-contract.ts` and `scripts/check-db-contract.sql`.
