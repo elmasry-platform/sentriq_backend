@@ -31,7 +31,7 @@ interface EvidenceRecord {
   sizeBytes: number;
   objectId: string;
   objectEtag: string;
-  status: 'confirmed' | 'rejected';
+  status: 'pending' | 'confirmed' | 'rejected';
   scanState: 'not_scanned' | 'clean' | 'infected' | 'type_rejected';
   quarantined: boolean;
   deleted: boolean;
@@ -236,7 +236,7 @@ function createStatefulDb(
       if (text.includes('api.evidence_worker_pending_scans(')) {
         const limit = Number(params[0]);
         const list = [...records.values()]
-          .filter((r) => r.status === 'confirmed' && r.scanState === 'not_scanned' && !r.deleted)
+          .filter((r) => r.status === 'pending' && r.scanState === 'not_scanned' && !r.expired && !r.deleted)
           .slice(0, limit)
           .map((r) => ({
             evidenceId: r.evidenceId,
@@ -256,21 +256,23 @@ function createStatefulDb(
           string, string, 'clean' | 'infected' | 'type_rejected', string | null, number | null, string | null, string | null, string | null,
         ];
         const rec = records.get(evidenceId);
-        if (!rec || rec.tenantId !== tenantId || rec.scanState !== 'not_scanned') {
-          throw Object.assign(new Error('evidence_not_pending'), { code: '22023' });
-        }
-        if (state === 'clean' || state === 'infected') {
+        // Same order as api.evidence_worker_report_scan: not found, then the state rules, then the Storage re-check for a clean result.
+        if (!rec || rec.tenantId !== tenantId) throw Object.assign(new Error('evidence_not_found'), { code: '22023' });
+        if (rec.status === 'rejected' && state === 'clean') throw Object.assign(new Error('evidence_not_pending'), { code: '22023' });
+        if (state === 'clean') {
+          if (rec.status !== 'pending') throw Object.assign(new Error('evidence_not_pending'), { code: '22023' });
+          if (rec.scanState !== 'not_scanned') throw Object.assign(new Error('evidence_infected'), { code: '22023' });
+          if (Number(sizeBytes) !== rec.sizeBytes) throw Object.assign(new Error('evidence_size_mismatch'), { code: '22023' });
+          if (detectedMime !== rec.mimeType) throw Object.assign(new Error('evidence_content_mismatch'), { code: '22023' });
           const live = buckets.get(EVIDENCE_BUCKET)?.get(rec.storageKey);
           if (!live || live.objectId !== objectId || live.etag !== objectEtag) {
             throw Object.assign(new Error('evidence_object_changed'), { code: '22023' });
           }
-          rec.scanState = state;
+          rec.scanState = 'clean';
           rec.sha256 = sha256;
           rec.detectedMime = detectedMime;
-          rec.sizeBytes = Number(sizeBytes);
-          if (state === 'infected') rec.status = 'rejected';
-        } else if (state === 'type_rejected') {
-          rec.scanState = 'type_rejected';
+        } else if (state === 'infected' || state === 'type_rejected') {
+          rec.scanState = state;
           rec.status = 'rejected';
         }
         return { rows: [{ r: null }] };
@@ -392,7 +394,7 @@ describe('BE-01: Evidence Worker Real HTTP Storage & TCP ClamAV Integration', ()
         sizeBytes: bytes.length,
         objectId,
         objectEtag,
-        status: 'confirmed',
+        status: 'pending',
         scanState: 'not_scanned',
         quarantined: false,
         deleted: false,
@@ -446,7 +448,7 @@ describe('BE-01: Evidence Worker Real HTTP Storage & TCP ClamAV Integration', ()
     // 1 & 2: Clean files transitioned from not_scanned -> clean and remained in sentriq-hse-evidence
     expect(records.get(cleanJpeg.evidenceId)).toMatchObject({
       scanState: 'clean',
-      status: 'confirmed',
+      status: 'pending',
       sha256: createHash('sha256').update(CLEAN_JPEG).digest('hex'),
       detectedMime: 'image/jpeg',
       quarantined: false,
@@ -456,7 +458,7 @@ describe('BE-01: Evidence Worker Real HTTP Storage & TCP ClamAV Integration', ()
 
     expect(records.get(cleanPdf.evidenceId)).toMatchObject({
       scanState: 'clean',
-      status: 'confirmed',
+      status: 'pending',
       sha256: createHash('sha256').update(CLEAN_PDF).digest('hex'),
       detectedMime: 'application/pdf',
     });
@@ -528,7 +530,7 @@ describe('BE-01: Evidence Worker Real HTTP Storage & TCP ClamAV Integration', ()
       sizeBytes: CLEAN_JPEG.length,
       objectId: U(510),
       objectEtag: 'etag-10',
-      status: 'confirmed',
+      status: 'pending',
       scanState: 'not_scanned',
       quarantined: false,
       deleted: false,
@@ -596,7 +598,7 @@ describe('BE-01: Evidence Worker Real HTTP Storage & TCP ClamAV Integration', ()
       sizeBytes: INFECTED_JPEG.length,
       objectId: U(520),
       objectEtag: 'etag-20',
-      status: 'confirmed',
+      status: 'pending',
       scanState: 'not_scanned',
       quarantined: false,
       deleted: false,
@@ -643,8 +645,9 @@ describe('BE-01: Evidence Worker Real HTTP Storage & TCP ClamAV Integration', ()
     expect(storageServer.buckets.get(QUARANTINE_BUCKET)?.has(storageKey)).toBe(true);
   });
 
-  it('supports external HttpMalwareScanner and validates scanner configuration in loadConfig', async () => {
+  it('parses the ClamAV reply strictly: one verdict line only, nothing else is clean', async () => {
     expect(parseClamAvResponse('stream: OK')).toEqual({ verdict: 'clean' });
+    expect(parseClamAvResponse('stream: OK\0')).toEqual({ verdict: 'clean' });
     expect(parseClamAvResponse('stream: Win.Test.EICAR_HDB-1 FOUND')).toEqual({
       verdict: 'infected',
       signature: 'Win.Test.EICAR_HDB-1',
@@ -653,52 +656,158 @@ describe('BE-01: Evidence Worker Real HTTP Storage & TCP ClamAV Integration', ()
       verdict: 'error',
       reason: 'scanner_protocol_error',
     });
+    // Two verdicts in one reply, an empty reply, and an unknown reply are all errors, never clean.
+    expect(parseClamAvResponse('stream: OK\nstream: Eicar FOUND')).toEqual({ verdict: 'error', reason: 'scanner_protocol_error' });
+    expect(parseClamAvResponse('stream: OK\r\nstream: OK')).toEqual({ verdict: 'error', reason: 'scanner_protocol_error' });
+    expect(parseClamAvResponse('')).toEqual({ verdict: 'error', reason: 'scanner_empty_response' });
+    expect(parseClamAvResponse('OK')).toEqual({ verdict: 'error', reason: 'scanner_protocol_error' });
+    expect(parseClamAvResponse('stream: OKAY')).toEqual({ verdict: 'error', reason: 'scanner_protocol_error' });
+  });
 
-    const httpClean = new HttpMalwareScanner(
-      'https://scanner.internal/scan',
-      'SCAN_TOK',
-      jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ verdict: 'clean' }) }) as never,
-    );
-    expect(await httpClean.scan(CLEAN_JPEG, AbortSignal.timeout(1000))).toEqual({ verdict: 'clean' });
+  it('HTTP scanner: only one unambiguous verdict is clean; contradictions, malformed bodies and failures are errors', async () => {
+    const scanWith = async (reply: unknown, opts: { status?: number; headers?: Headers; reject?: Error } = {}) => {
+      const fetchImpl = jest.fn().mockImplementation(async (_url: string, init: { signal: AbortSignal }) => {
+        if (opts.reject) throw opts.reject;
+        if (init.signal.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+        return { ok: (opts.status ?? 200) < 400, status: opts.status ?? 200, headers: opts.headers ?? new Headers(), json: async () => reply };
+      });
+      return new HttpMalwareScanner('https://scanner.internal/scan', 'SCAN_TOK', fetchImpl as never).scan(CLEAN_JPEG, AbortSignal.timeout(1000));
+    };
+    // genuine verdicts
+    expect(await scanWith({ verdict: 'clean' })).toEqual({ verdict: 'clean' });
+    expect(await scanWith({ clean: true })).toEqual({ verdict: 'clean' });
+    expect(await scanWith({ verdict: 'clean', clean: true })).toEqual({ verdict: 'clean' });
+    expect(await scanWith({ verdict: 'infected', signature: 'Eicar-Test' })).toEqual({ verdict: 'infected', signature: 'Eicar-Test' });
+    expect(await scanWith({ clean: false })).toEqual({ verdict: 'infected', signature: 'malware_detected' });
+    expect(await scanWith({ verdict: 'infected', clean: false, signature: 'Eicar-Test' })).toEqual({ verdict: 'infected', signature: 'Eicar-Test' });
+    // contradictory or ambiguous: an error, never clean (the ordering bug this fixes: verdict clean + clean false used to return clean)
+    expect(await scanWith({ verdict: 'clean', clean: false })).toEqual({ verdict: 'error', reason: 'scanner_ambiguous_verdict' });
+    expect(await scanWith({ verdict: 'infected', clean: true })).toEqual({ verdict: 'error', reason: 'scanner_ambiguous_verdict' });
+    expect(await scanWith({ verdict: 'clean', signature: 'Eicar-Test' })).toEqual({ verdict: 'error', reason: 'scanner_ambiguous_verdict' });
+    expect(await scanWith({ verdict: 'clean', clean: false, signature: 'Eicar-Test' })).toEqual({ verdict: 'error', reason: 'scanner_ambiguous_verdict' });
+    // malformed bodies
+    expect(await scanWith({ verdict: 'unknown' })).toEqual({ verdict: 'error', reason: 'scanner_bad_response' });
+    expect(await scanWith({ clean: 'yes' })).toEqual({ verdict: 'error', reason: 'scanner_bad_response' });
+    expect(await scanWith({ verdict: 1 })).toEqual({ verdict: 'error', reason: 'scanner_bad_response' });
+    expect(await scanWith({ signature: 'Eicar-Test' })).toEqual({ verdict: 'error', reason: 'scanner_bad_response' });
+    expect(await scanWith({})).toEqual({ verdict: 'error', reason: 'scanner_bad_response' });
+    expect(await scanWith(null)).toEqual({ verdict: 'error', reason: 'scanner_bad_response' });
+    expect(await scanWith([])).toEqual({ verdict: 'error', reason: 'scanner_bad_response' });
+    expect(await scanWith('clean')).toEqual({ verdict: 'error', reason: 'scanner_bad_response' });
+    expect(await scanWith({ verdict: 'infected', signature: { nested: true } })).toEqual({ verdict: 'error', reason: 'scanner_bad_response' });
+    // transport and HTTP failures
+    expect(await scanWith({}, { status: 500 })).toEqual({ verdict: 'error', reason: 'scanner_http_500' });
+    expect(await scanWith({}, { status: 401 })).toEqual({ verdict: 'error', reason: 'scanner_http_401' });
+    expect(await scanWith({}, { reject: new TypeError('fetch failed') })).toEqual({ verdict: 'error', reason: 'scanner_unreachable' });
+    expect(await scanWith({}, { headers: new Headers({ 'content-length': '999999' }) })).toEqual({ verdict: 'error', reason: 'scanner_response_too_large' });
+    // a body that is not JSON at all
+    const badJson = new HttpMalwareScanner('https://scanner.internal/scan', 'SCAN_TOK', jest.fn().mockResolvedValue({
+      ok: true, status: 200, headers: new Headers(), json: async () => { throw new SyntaxError('Unexpected token'); },
+    }) as never);
+    expect(await badJson.scan(CLEAN_JPEG, AbortSignal.timeout(1000))).toEqual({ verdict: 'error', reason: 'scanner_bad_json' });
+    // an aborted request is a timeout, not an unreachable scanner
+    const controller = new AbortController(); controller.abort();
+    const hanging = new HttpMalwareScanner('https://scanner.internal/scan', 'SCAN_TOK', jest.fn().mockImplementation(async () => {
+      throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+    }) as never);
+    expect(await hanging.scan(CLEAN_JPEG, controller.signal)).toEqual({ verdict: 'error', reason: 'scanner_timeout' });
 
-    const httpInfected = new HttpMalwareScanner(
-      'https://scanner.internal/scan',
-      'SCAN_TOK',
-      jest.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => ({ verdict: 'infected', signature: 'Eicar-Test' }),
-      }) as never,
-    );
-    expect(await httpInfected.scan(INFECTED_JPEG, AbortSignal.timeout(1000))).toEqual({
-      verdict: 'infected',
-      signature: 'Eicar-Test',
+    // Real HTTP server sending Transfer-Encoding: chunked (no Content-Length) > 4 KB must fail closed early without buffering full response.
+    let chunksSent = 0;
+    const oversizedChunked = http.createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' }); // no content-length => Transfer-Encoding: chunked
+      const pad = 'x'.repeat(2048);
+      res.write(`{"verdict":"clean","pad":"${pad}`);
+      chunksSent += 1;
+      const timer = setInterval(() => {
+        if (chunksSent >= 10 || res.destroyed) {
+          clearInterval(timer);
+          if (!res.destroyed) res.end();
+          return;
+        }
+        chunksSent += 1;
+        res.write(pad);
+      }, 15);
+      res.on('close', () => clearInterval(timer));
     });
+    await new Promise<void>((resolve) => oversizedChunked.listen(0, '127.0.0.1', resolve));
+    const chunkPort = (oversizedChunked.address() as AddressInfo).port;
+    try {
+      const res = await new HttpMalwareScanner(`http://127.0.0.1:${chunkPort}/scan`, 'SCAN_TOK').scan(
+        CLEAN_JPEG,
+        AbortSignal.timeout(2000),
+      );
+      expect(res).toEqual({ verdict: 'error', reason: 'scanner_response_too_large' });
+      expect(chunksSent).toBeLessThan(10);
+    } finally {
+      oversizedChunked.closeAllConnections?.();
+      await new Promise<void>((resolve) => oversizedChunked.close(() => resolve()));
+    }
+  });
 
-    const httpError = new HttpMalwareScanner(
-      'https://scanner.internal/scan',
-      'SCAN_TOK',
-      jest.fn().mockResolvedValue({ ok: false, status: 503 }) as never,
-    );
-    expect(await httpError.scan(CLEAN_JPEG, AbortSignal.timeout(1000))).toEqual({
-      verdict: 'error',
-      reason: 'scanner_http_503',
+  it('ClamAV scanner: a scanner that never answers times out, and an oversized reply is refused instead of parsed', async () => {
+    // A TCP listener that accepts the stream and never replies: the abort signal must end the scan as a timeout.
+    const silent = net.createServer((socket) => { socket.on('data', () => undefined); });
+    await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve));
+    const silentPort = (silent.address() as AddressInfo).port;
+    try {
+      const res = await new ClamAvScanner('127.0.0.1', silentPort).scan(CLEAN_JPEG, AbortSignal.timeout(150));
+      expect(res).toEqual({ verdict: 'error', reason: 'scanner_timeout' });
+    } finally {
+      await new Promise<void>((resolve) => silent.close(() => resolve()));
+    }
+    // A reply larger than the protocol allows is not a verdict this client understands.
+    const flood = net.createServer((socket) => {
+      socket.on('data', () => socket.write('stream: OK ' + 'x'.repeat(4096)));
     });
+    await new Promise<void>((resolve) => flood.listen(0, '127.0.0.1', resolve));
+    const floodPort = (flood.address() as AddressInfo).port;
+    try {
+      const res = await new ClamAvScanner('127.0.0.1', floodPort).scan(CLEAN_JPEG, AbortSignal.timeout(2000));
+      expect(res).toEqual({ verdict: 'error', reason: 'scanner_response_too_large' });
+    } finally {
+      await new Promise<void>((resolve) => flood.close(() => resolve()));
+    }
+  });
 
+  it('loadConfig and createScanner: the scanner is mandatory, exactly one may be configured, and there is no default endpoint', () => {
     const baseEnv = {
       WORKER_DATABASE_URL: 'postgresql://sentriq_evidence_worker:PW@db.example.com:5432/postgres',
       WORKER_SUPABASE_URL: 'https://abcd.supabase.co',
       WORKER_STORAGE_TOKEN: 'TOK',
     };
+    // no scanner at all: the worker refuses to start instead of falling back to a localhost daemon that is not there
+    expect(() => loadConfig(baseEnv)).toThrow('config_missing:WORKER_SCANNER');
     const cfgClam = loadConfig({ ...baseEnv, WORKER_CLAMAV_HOST: 'clamav.internal', WORKER_CLAMAV_PORT: '3310' });
-    expect(cfgClam.clamavHost).toBe('clamav.internal');
-    expect(cfgClam.clamavPort).toBe(3310);
+    expect(cfgClam).toMatchObject({ clamavHost: 'clamav.internal', clamavPort: 3310 });
     expect(createScanner(cfgClam)).toBeInstanceOf(ClamAvScanner);
-
+    expect(loadConfig({ ...baseEnv, WORKER_CLAMAV_HOST: 'clamav.internal' }).clamavPort).toBe(3310);
     const cfgHttp = loadConfig({ ...baseEnv, WORKER_SCANNER_URL: 'https://scanner.example.com/v1/scan', WORKER_SCANNER_TOKEN: 'S_TOK' });
     expect(createScanner(cfgHttp)).toBeInstanceOf(HttpMalwareScanner);
+    expect(() => loadConfig({ ...baseEnv, WORKER_CLAMAV_HOST: 'clamav.internal', WORKER_SCANNER_URL: 'https://scanner.example.com/v1/scan', WORKER_SCANNER_TOKEN: 'S_TOK' })).toThrow('config_conflict:two_scanners_configured');
+    expect(() => loadConfig({ ...baseEnv, WORKER_CLAMAV_HOST: 'clamav.internal', WORKER_CLAMAV_PORT: '99999' })).toThrow('config_invalid:WORKER_CLAMAV_PORT');
+    expect(() => loadConfig({ ...baseEnv, WORKER_SCANNER_URL: 'ftp://bad.host', WORKER_SCANNER_TOKEN: 'S_TOK' })).toThrow('config_invalid:WORKER_SCANNER_URL');
+    expect(() => loadConfig({ ...baseEnv, WORKER_SCANNER_URL: 'https://scanner.example.com/v1/scan' })).toThrow('config_missing:WORKER_SCANNER_TOKEN');
+  });
 
-    expect(() => loadConfig({ ...baseEnv, WORKER_CLAMAV_PORT: '99999' })).toThrow('config_invalid:WORKER_CLAMAV_PORT');
-    expect(() => loadConfig({ ...baseEnv, WORKER_SCANNER_URL: 'ftp://bad.host' })).toThrow('config_invalid:WORKER_SCANNER_URL');
+  it('an applied run with no scanner is refused before any database or Storage call', async () => {
+    const records = new Map<string, EvidenceRecord>();
+    const evidenceId = U(30);
+    const storageKey = `${U(900)}/${evidenceId}/photo.jpg`;
+    storageServer.putObject(EVIDENCE_BUCKET, storageKey, CLEAN_JPEG, 'etag-30', U(530));
+    records.set(evidenceId, {
+      evidenceId, tenantId: U(900), storageKey, fileName: 'photo.jpg', mimeType: 'image/jpeg', sizeBytes: CLEAN_JPEG.length,
+      objectId: U(530), objectEtag: 'etag-30', status: 'pending', scanState: 'not_scanned', quarantined: false, deleted: false, sha256: null, detectedMime: null,
+    });
+    const db = createStatefulDb(records, storageServer.buckets);
+    const queries: string[] = [];
+    const spyDb: DbClient = { query: (t, p) => { queries.push(t); return db.query(t, p); }, end: () => db.end() };
+    const storage = new HttpStorage(storageServer.baseUrl, 'WORKER_TOKEN_1');
+    await expect(runOnce(spyDb, storage, () => undefined, {
+      apply: true, limit: 20, objectTimeoutMs: 5000, deadlineMs: 30000, scanner: undefined as never,
+    })).rejects.toThrow('scanner_not_configured');
+    expect(queries).toEqual([]);
+    expect(storageServer.requests).toEqual([]);
+    expect(records.get(evidenceId)?.scanState).toBe('not_scanned');
   });
 });
