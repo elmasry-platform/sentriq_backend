@@ -283,9 +283,9 @@ describe('full pipeline (real AppModule, mocked network)', () => {
       rest = () => ({ status: 500, body: { message: 'boom' } });
       const r = await get(`/v1/schedules?tenantId=${T}`); expect(r.status).toBe(502); expect(r.text).not.toContain('boom');
     });
-    it('reopen is 501 reopen_not_available and makes NO DB call', async () => {
+    it('POST /v1/inspections/:id/reopen is removed (404 Not Found) and makes NO DB call', async () => {
       const r = await post(`/v1/inspections/${T}/reopen`, { expectedRevision: 1, reason: 'needs another look' });
-      expect(r.status).toBe(501); expect(r.body).toMatchObject({ code: 'reopen_not_available' }); expect(restCalls()).toHaveLength(0);
+      expect(r.status).toBe(404); expect(restCalls()).toHaveLength(0);
     });
   });
 
@@ -391,6 +391,38 @@ describe('full pipeline (real AppModule, mocked network)', () => {
       for (const m of ['ops_not_an_array', 'too_many_ops']) { rest = () => pgErr('22023', m); const r = await post('/v1/inspections/sync', { tenantId: T, ops }); expect(r.status).toBe(502); expect(r.text).not.toContain(m); }
       rest = () => pgErr('42501', 'not_authenticated', 403); expect((await post('/v1/inspections/sync', { tenantId: T, ops })).status).toBe(403);
       rest = () => pgErr('55P03', 'lock timeout'); expect((await post('/v1/inspections/sync', { tenantId: T, ops })).status).toBe(503);
+    });
+    it('finding photoRefs: batches one GET /rest/v1/v_evidence read with caller token and rejects context mismatch before inspection_sync', async () => {
+      const EV_1 = '99999999-1111-4111-8111-111111111111';
+      const FINDING_1 = '99999999-2222-4222-8222-222222222222';
+      rest = (u) => {
+        if (u.includes('/rest/v1/v_evidence')) {
+          return {
+            status: 200,
+            body: [{ id: EV_1, workspaceId: T, status: 'confirmed', linkedRecordType: 'finding', linkedRecordId: FINDING_1 }],
+          };
+        }
+        return { status: 200, body: { results: [{ clientOpId: V, status: 'applied', revision: 2 }] } };
+      };
+      const ok = await post('/v1/inspections/sync', {
+        tenantId: T,
+        ops: [{ clientOpId: V, op: 'findings', inspectionId: S, expectedRevision: 1, findings: [{ id: FINDING_1, title: 'Leak', priority: 'high', photoRefs: [EV_1] }] }],
+      });
+      expect(ok.status).toBe(200);
+      expect(restCalls().map((c) => new URL(c.url).pathname)).toEqual(['/rest/v1/v_evidence', '/rest/v1/rpc/inspection_sync']);
+
+      rest = () => ({ status: 200, body: [{ id: EV_1, workspaceId: T, status: 'superseded', linkedRecordType: 'finding', linkedRecordId: FINDING_1 }] });
+      const bad = await post('/v1/inspections/sync', {
+        tenantId: T,
+        ops: [{ clientOpId: V, op: 'findings', inspectionId: S, expectedRevision: 1, findings: [{ id: FINDING_1, title: 'Leak', priority: 'high', photoRefs: [EV_1] }] }],
+      });
+      expect(bad.status).toBe(422);
+      expect(bad.body).toMatchObject({ code: 'evidence_ref_invalid', reason: 'evidence_rejected', evidenceId: EV_1 });
+      expect(restCalls().map((c) => new URL(c.url).pathname)).toEqual([
+        '/rest/v1/v_evidence',
+        '/rest/v1/rpc/inspection_sync',
+        '/rest/v1/v_evidence',
+      ]);
     });
   });
 

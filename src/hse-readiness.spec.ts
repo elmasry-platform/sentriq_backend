@@ -283,7 +283,7 @@ describe('HSE Readiness Remediation Regression Suite (mocked unit tests, no live
     });
   });
 
-  describe('Inspections: mine=true membership scoping and POST /:id/reopen 501 contract', () => {
+  describe('Inspections: mine=true membership scoping and BE-02 dead reopen removal', () => {
     it('mine=true derives inspectorMembershipId from api.v_memberships using verified token user.id and short-circuits when absent', async () => {
       const rpcSingle = jest.fn().mockResolvedValue(true);
       const select = jest
@@ -313,16 +313,11 @@ describe('HSE Readiness Remediation Regression Suite (mocked unit tests, no live
       expect(selectEmpty).toHaveBeenCalledTimes(1);
     });
 
-    it('POST /v1/inspections/:id/reopen stays 501 reopen_not_available without calling PostgREST', async () => {
-      const rpc = jest.fn();
-      const ctrl = new ReviewsController(new ReviewsService({ rpc } as unknown as PostgrestService));
-      const err = (await Promise.resolve()
-        .then(() => ctrl.reopen({ accessToken: 'tok' } as never, INSP_ID, { expectedRevision: 1, reason: 'Need fix' }))
-        .catch((e) => e)) as HttpException;
-      expect(err).toBeInstanceOf(HttpException);
-      expect(err.getStatus()).toBe(501);
-      expect(err.getResponse()).toEqual({ code: 'reopen_not_available' });
-      expect(rpc).not.toHaveBeenCalled();
+    it('POST /v1/inspections/:id/reopen is completely removed from ReviewsController and ReviewsService (BE-02)', () => {
+      const svc = new ReviewsService({ rpc: jest.fn() } as unknown as PostgrestService);
+      const ctrl = new ReviewsController(svc);
+      expect('reopen' in svc).toBe(false);
+      expect('reopen' in ctrl).toBe(false);
     });
   });
 

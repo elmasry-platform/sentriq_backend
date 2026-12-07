@@ -174,4 +174,30 @@ describe('dashboard and reports over HTTP (DB mocked)', () => {
     expect(res.status).toBe(403);
     expect(res.headers['content-disposition']).toBeUndefined();
   });
+
+  it('neutralizes CSV formula injection cells across =, +, -, @, tab, and space-prefixed formulas (F-BE-08)', async () => {
+    const evilRows = [
+      { ...findingDbRow, id: 'f-eq', title: '=CMD("calc")', answer: '+1+1', site: '-2+3', inspection_title: '@SUM(A1)' },
+      { ...findingDbRow, id: 'f-ws', title: '\t=1+1', answer: ' =2+2', site: ' \r\n+3', inspection_title: 'Normal title' },
+    ];
+    const pg = { rpcSingle: async () => evilRows } as unknown as PostgrestService;
+    const csv = await new ReportsService(pg).findingsCsv('tok', { tenantId: T });
+    expect(csv).toContain("'-2+3");
+    expect(csv).toContain("'@SUM(A1)");
+    expect(csv).toContain("'=CMD(\"\"calc\"\")");
+    expect(csv).toContain("'+1+1");
+    expect(csv).toContain("'\t=1+1");
+    expect(csv).toContain("' =2+2");
+    expect(csv).toContain('Normal title');
+  });
+
+  it('rethrows non-PostgrestError failures cleanly instead of masking bugs as 502 (F-BE-09)', async () => {
+    const bugPg = {
+      rpcSingle: async () => {
+        throw new TypeError('internal_serialization_bug');
+      },
+    } as unknown as PostgrestService;
+    await expect(new DashboardService(bugPg).summary('tok', T)).rejects.toBeInstanceOf(TypeError);
+    await expect(new ReportsService(bugPg).findings('tok', { tenantId: T })).rejects.toBeInstanceOf(TypeError);
+  });
 });

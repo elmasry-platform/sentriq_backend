@@ -54,7 +54,7 @@ export class ActionsService {
   private readonly logger = new Logger(ActionsService.name);
   constructor(private readonly pg: PostgrestService) {}
 
-  async list(accessToken: string, q: ListActionsQuery): Promise<ActionRow[]> {
+  async list(accessToken: string, q: ListActionsQuery, userId?: string): Promise<ActionRow[]> {
     const query: Record<string, string> = {
       workspaceId: `eq.${q.tenantId}`,
       select: '*',
@@ -68,16 +68,16 @@ export class ActionsService {
     // mine=true narrows to the caller's own assignments; the owner column is the membership id, so the
     // caller's membership is resolved first. RLS still decides whether the row is visible at all.
     if (q.mine === 'true') {
-      const membershipId = await this.myMembershipId(accessToken, q.tenantId);
+      const membershipId = await this.myMembershipId(accessToken, q.tenantId, userId);
       if (!membershipId) return [];
       query.ownerMembershipId = `eq.${membershipId}`;
     }
-    const rows = await this.run(this.pg.select<ActionRow[]>(ACTIONS_VIEW, query, accessToken));
+    const rows = await this.run(this.pg.select<ActionRow[]>('v_actions', query, accessToken));
     return Array.isArray(rows) ? rows : [];
   }
 
   async get(accessToken: string, tenantId: string, id: string): Promise<ActionRow> {
-    const rows = await this.run(this.pg.select<ActionRow[]>(ACTIONS_VIEW, { workspaceId: `eq.${tenantId}`, id: `eq.${id}`, select: '*', limit: '1' }, accessToken));
+    const rows = await this.run(this.pg.select<ActionRow[]>('v_actions', { workspaceId: `eq.${tenantId}`, id: `eq.${id}`, select: '*', limit: '1' }, accessToken));
     const row = Array.isArray(rows) ? rows[0] : undefined;
     // An action the caller may not read and an action that does not exist give the same answer, on purpose.
     if (!row) throw new NotFoundException({ code: 'action_not_found' });
@@ -85,7 +85,7 @@ export class ActionsService {
   }
 
   async updates(accessToken: string, tenantId: string, id: string): Promise<ActionUpdateRow[]> {
-    const rows = await this.run(this.pg.select<ActionUpdateRow[]>(ACTION_UPDATES_VIEW, { workspaceId: `eq.${tenantId}`, actionId: `eq.${id}`, select: '*', order: 'at.asc' }, accessToken));
+    const rows = await this.run(this.pg.select<ActionUpdateRow[]>('v_action_updates', { workspaceId: `eq.${tenantId}`, actionId: `eq.${id}`, select: '*', order: 'at.asc' }, accessToken));
     return Array.isArray(rows) ? rows : [];
   }
 
@@ -126,9 +126,16 @@ export class ActionsService {
     return { id: commentId };
   }
 
-  /** The caller's own membership in this tenant, read through the same view the portal uses. Null when there is none. */
-  private async myMembershipId(accessToken: string, tenantId: string): Promise<string | null> {
-    const me = await this.run(this.pg.select<{ membershipId?: string }[]>('v_memberships', { workspaceId: `eq.${tenantId}`, select: 'membershipId', limit: '1' }, accessToken));
+  /** The caller's own active membership in this tenant, scoped strictly to userId so multi-member views never resolve another member. */
+  private async myMembershipId(accessToken: string, tenantId: string, userId?: string): Promise<string | null> {
+    if (!userId) return null;
+    const me = await this.run(
+      this.pg.select<{ membershipId?: string }[]>(
+        'v_memberships',
+        { id: `eq.${userId}`, workspaceId: `eq.${tenantId}`, status: 'eq.active', select: 'membershipId', limit: '1' },
+        accessToken,
+      ),
+    );
     return Array.isArray(me) && me[0]?.membershipId ? me[0].membershipId : null;
   }
 

@@ -43,7 +43,7 @@ export class FindingsService {
     };
     if (q.inspectionId) query.inspectionId = `eq.${q.inspectionId}`;
     if (q.status) query.status = `eq.${q.status}`;
-    const rows = await this.run(this.pg.select<FindingRow[]>(FINDINGS_VIEW, query, accessToken));
+    const rows = await this.run(this.pg.select<FindingRow[]>('v_findings', query, accessToken));
     return Array.isArray(rows) ? rows : [];
   }
 

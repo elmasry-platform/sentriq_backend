@@ -21,16 +21,17 @@ describe('sync DTO (after 067)', () => {
   it('accepts a findings op in the DB 067 shape (op, expectedRevision, findings, removeFindingIds, confirmHiddenQuestionIds)', async () => {
     expect(await check([{ clientOpId: U, op: 'findings', inspectionId: I, expectedRevision: 2, findings: [fnd], removeFindingIds: [F], confirmHiddenQuestionIds: ['q1'] }])).toHaveLength(0);
   });
-  it('rejects bad findings: no id, empty or long title, bad priority, 11 photoRefs, long description, missing findings array', async () => {
+  it('rejects bad findings: no id, empty or long title, bad priority, 11 photoRefs, non-UUID photoRefs, long description, missing findings array', async () => {
     const bad = (f: Record<string, unknown>) => check([{ clientOpId: U, op: 'findings', inspectionId: I, findings: [{ ...fnd, ...f }] }]);
     expect(await bad({ id: 'x' })).not.toHaveLength(0);
     expect(await bad({ title: '' })).not.toHaveLength(0);
     expect(await bad({ title: 'a'.repeat(201) })).not.toHaveLength(0);
     expect(await bad({ priority: 'urgent' })).not.toHaveLength(0);
-    expect(await bad({ photoRefs: Array.from({ length: 11 }, () => 'p') })).not.toHaveLength(0);
+    expect(await bad({ photoRefs: Array.from({ length: 11 }, (_, idx) => `eeeeeeee-eeee-4eee-8eee-${String(idx).padStart(12, '0')}`) })).not.toHaveLength(0);
     expect(await bad({ photoRefs: [''] })).not.toHaveLength(0);
-    expect(await bad({ photoRefs: ['a'.repeat(201)] })).not.toHaveLength(0);
-    expect(await bad({ photoRefs: ['a'.repeat(200), 'b.jpg'] })).toHaveLength(0);
+    expect(await bad({ photoRefs: ['a'.repeat(200), 'b.jpg'] })).not.toHaveLength(0);
+    expect(await bad({ photoRefs: ['../../etc/passwd'] })).not.toHaveLength(0);
+    expect(await bad({ photoRefs: [U, T] })).toHaveLength(0);
     expect(await bad({ description: 'a'.repeat(4001) })).not.toHaveLength(0);
     expect(await check([{ clientOpId: U, op: 'findings', inspectionId: I }])).not.toHaveLength(0);
   });

@@ -50,7 +50,7 @@ describe('ActionsService', () => {
     expect(calls[0].offset).toBe('20');
   });
 
-  it('mine=true narrows to the caller own membership and answers an empty list when the caller has none', async () => {
+  it('mine=true narrows to the caller own active membership via userId, and fails closed without one', async () => {
     const queries: Array<{ resource: string; query: Record<string, string> }> = [];
     const pg = {
       select: async (resource: string, query: Record<string, string>) => {
@@ -59,11 +59,20 @@ describe('ActionsService', () => {
         return [row];
       },
     } as unknown as PostgrestService;
-    await new ActionsService(pg).list('tok', { tenantId: T, mine: 'true' });
+    await new ActionsService(pg).list('tok', { tenantId: T, mine: 'true' }, U);
+    expect(queries[0]).toEqual({
+      resource: 'v_memberships',
+      query: { id: `eq.${U}`, workspaceId: `eq.${T}`, status: 'eq.active', select: 'membershipId', limit: '1' },
+    });
     expect(queries[1].query.ownerMembershipId).toBe(`eq.${M}`);
 
+    // Without a caller userId, fail closed with [] without touching DB.
+    const uncalled = { select: jest.fn() } as unknown as PostgrestService;
+    expect(await new ActionsService(uncalled).list('tok', { tenantId: T, mine: 'true' })).toEqual([]);
+    expect((uncalled.select as jest.Mock)).not.toHaveBeenCalled();
+
     const none = { select: async () => [] } as unknown as PostgrestService;
-    expect(await new ActionsService(none).list('tok', { tenantId: T, mine: 'true' })).toEqual([]);
+    expect(await new ActionsService(none).list('tok', { tenantId: T, mine: 'true' }, U)).toEqual([]);
   });
 
   it('one action: an unreadable or missing id is the same 404, never an empty body', async () => {
@@ -152,6 +161,28 @@ describe('actions and findings over HTTP (sent to DB (mock))', () => {
     expect(url.searchParams.get('workspaceId')).toBe(`eq.${T}`);
     expect(seen[0].headers.authorization).toBe('Bearer tok');
     expect(seen[0].headers['Accept-Profile']).toBe('api');
+  });
+
+  it('GET /v1/actions?mine=true resolves caller active membership via authUser.id (F-BE-07)', async () => {
+    jest.spyOn(globalThis, 'fetch').mockImplementation((url: unknown, init?: { method?: string; headers?: Record<string, string>; body?: string }) => {
+      const u = String(url);
+      if (u.includes('/auth/v1/user')) return Promise.resolve(authResponse);
+      seen.push({ url: u, method: init?.method ?? 'GET', headers: (init?.headers ?? {}) as Record<string, string>, body: init?.body });
+      if (u.includes('/rest/v1/v_memberships')) return Promise.resolve(json([{ membershipId: M }]));
+      if (u.includes('/rest/v1/v_actions')) return Promise.resolve(json([row]));
+      return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({ message: 'unexpected' }), text: () => Promise.resolve('{}') } as unknown as Response);
+    });
+    const res = await request(app.getHttpServer()).get(`/v1/actions?tenantId=${T}&mine=true`).set('Authorization', 'Bearer tok');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([row]);
+    const memUrl = new URL(seen[0].url);
+    expect(memUrl.pathname).toBe('/rest/v1/v_memberships');
+    expect(memUrl.searchParams.get('id')).toBe(`eq.${U}`);
+    expect(memUrl.searchParams.get('workspaceId')).toBe(`eq.${T}`);
+    expect(memUrl.searchParams.get('status')).toBe('eq.active');
+    const actUrl = new URL(seen[1].url);
+    expect(actUrl.pathname).toBe('/rest/v1/v_actions');
+    expect(actUrl.searchParams.get('ownerMembershipId')).toBe(`eq.${M}`);
   });
 
   it('GET /v1/findings returns a company findings and refuses a malformed tenantId before any database call', async () => {

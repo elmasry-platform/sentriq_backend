@@ -28,12 +28,43 @@ import { ActionsController } from './actions/actions.controller';
 import { DashboardService } from './reports/dashboard.service';
 import { ReportsService } from './reports/reports.service';
 import { DashboardController, ReportsController } from './reports/reports.controller';
+import { SitesService } from './sites/sites.service';
+import { SitesController } from './sites/sites.controller';
 
 @Module({
   imports: [ConfigModule, ThrottlerModule.forRoot(throttlerOptions())],
-  controllers: [HealthController, CapabilitiesController, FormsController, InspectionsController, EvidenceController, SchedulesController, ReviewsController, FindingsController, ActionsController, DashboardController, ReportsController],
+  controllers: [
+    HealthController,
+    CapabilitiesController,
+    FormsController,
+    InspectionsController,
+    EvidenceController,
+    SchedulesController,
+    ReviewsController,
+    SitesController,
+    FindingsController,
+    ActionsController,
+    DashboardController,
+    ReportsController,
+  ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
-    IdentityService, SupabaseAuthGuard, PostgrestService, CapabilitiesService, FormsService, InspectionSyncService, InspectionReadService, StorageService, EvidenceService, SchedulesService, ReviewsService, FindingsService, ActionsService, DashboardService, ReportsService],
+    IdentityService,
+    SupabaseAuthGuard,
+    PostgrestService,
+    CapabilitiesService,
+    FormsService,
+    InspectionSyncService,
+    InspectionReadService,
+    StorageService,
+    EvidenceService,
+    SchedulesService,
+    ReviewsService,
+    SitesService,
+    FindingsService,
+    ActionsService,
+    DashboardService,
+    ReportsService,
+  ],
 })
 export class AppModule {}

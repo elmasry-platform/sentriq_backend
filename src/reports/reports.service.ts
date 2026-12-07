@@ -135,11 +135,10 @@ export class ReportsService {
     } catch (e) {
       const n = normalizePostgrestError(e);
       if (n instanceof HttpException) throw n;
-      if (n instanceof PostgrestError) {
-        if (isDbTimeout(n)) throw new DatabaseTimeoutException(false);
-        if (n.code === '42501' || n.status === 401 || n.status === 403) throw new ForbiddenException({ code: 'forbidden' });
-        this.logger.warn(`database_error code=${n.code ?? n.status}`);
-      }
+      if (!(n instanceof PostgrestError)) throw n instanceof Error ? n : new Error('unknown_error');
+      if (isDbTimeout(n)) throw new DatabaseTimeoutException(false);
+      if (n.code === '42501' || n.status === 401 || n.status === 403) throw new ForbiddenException({ code: 'forbidden' });
+      this.logger.warn(`database_error code=${n.code ?? n.status}`);
       throw new BadGatewayException('database_error');
     }
   }

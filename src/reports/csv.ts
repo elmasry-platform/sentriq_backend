@@ -8,9 +8,12 @@ export interface CsvColumn<T> {
   value: (row: T) => unknown;
 }
 
+const FORMULA_PREFIX = /^(?:[=+\-@\t\r]|[\t\r\n ]+[=+\-@])/;
+
 function cell(v: unknown): string {
   if (v === null || v === undefined) return '';
-  const s = typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v);
+  let s = typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v);
+  if (FORMULA_PREFIX.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

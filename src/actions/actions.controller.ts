@@ -13,7 +13,7 @@ export class ActionsController {
 
   @Get()
   list(@Req() r: AuthenticatedRequest, @Query() q: ListActionsQuery) {
-    return this.s.list(tok(r), q);
+    return this.s.list(tok(r), q, r.authUser?.id);
   }
 
   @Get(':id')

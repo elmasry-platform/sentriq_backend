@@ -34,10 +34,8 @@ describe('DB contract', () => {
 
   it('every callable DB_CONTRACT entry is called in src/ or worker/src/ (no stale entries)', () => {
     for (const [name, entry] of Object.entries(DB_CONTRACT)) {
-      if (entry.requiredGrant === 'none_called') {
-        expect(name).toBe('inspection_reopen');
-        expect(backendCalls.has(name)).toBe(false);
-      } else if (entry.caller === 'backend') {
+      expect(entry.requiredGrant).not.toBe('none_called');
+      if (entry.caller === 'backend') {
         expect(backendCalls.has(name)).toBe(true);
       } else {
         expect(workerCalls.has(name)).toBe(true);
@@ -45,10 +43,17 @@ describe('DB contract', () => {
     }
   });
 
-  it('review decide depends on migration 062 (p_flagged_question_ids), which is applied on TEST', () => {
+  it('review decide depends on migration 062 (p_flagged_question_ids), which is applied on TEST, and only unapplied PR #45 RPCs remain pending', () => {
     expect(DB_CONTRACT['inspection_review_decide']).toMatchObject({ migration: '062 (M04)', status: 'on_test' });
     expect(backendCode).toContain('p_flagged_question_ids');
-    expect(pendingDbObjects().length).toBeGreaterThan(0);
+    expect(pendingDbObjects().sort()).toEqual([
+      'action_comment (202612050004)',
+      'action_create (202612050004)',
+      'action_update (202612050004)',
+      'dashboard_summary (202612050006/0007)',
+      'report_actions (202612050006)',
+      'report_findings (202612050006)',
+    ]);
   });
 
   it('scripts/check-db-contract.sql covers every callable view and RPC in DB_CONTRACT with matching kind, caller, args, and grant', () => {
@@ -64,10 +69,7 @@ describe('DB contract', () => {
         security: m[6],
       });
     }
-    const callableNames = Object.entries(DB_CONTRACT)
-      .filter(([, v]) => v.requiredGrant !== 'none_called')
-      .map(([k]) => k)
-      .sort();
+    const callableNames = Object.keys(DB_CONTRACT).sort();
     expect([...sqlEntries.keys()].sort()).toEqual(callableNames);
     for (const name of callableNames) {
       const entry = DB_CONTRACT[name];
