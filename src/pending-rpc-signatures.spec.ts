@@ -20,7 +20,6 @@ beforeAll(async () => {
   await go(r.decide('t', U, { expectedRevision: 1, decision: 'return', reason: 'r', flaggedQuestionIds: ['q'] } as never));
   await go(r.resubmit('t', U, { expectedRevision: 1, reply: 'x' } as never));
   await go(r.reassign('t', U, { expectedRevision: 1, membershipId: U } as never));
-  await go(r.reopen('t', U, { expectedRevision: 1, reason: 'r' } as never));
   const s = new SchedulesService(pg);
   await go(s.create('t', { tenantId: U, siteId: U, templateId: U, title: 't', frequency: 'daily', startDate: '2026-12-01', timezone: 'Africa/Cairo', dueAfterDays: 1, inspectorMembershipId: U } as never));
   await go(s.cancel('t', U, { expectedRevision: 1, reason: 'r' } as never));

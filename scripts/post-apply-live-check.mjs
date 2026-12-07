@@ -89,7 +89,7 @@ const R = U();
 check('review', 'POST /v1/inspections/:random/review (refused)', await call('POST', `/v1/inspections/${R}/review`, { expectedRevision: 1, decision: 'approve' }), is(404, 403, 409), '404/403/409');
 check('review', 'POST /v1/inspections/:random/resubmit (refused)', await call('POST', `/v1/inspections/${R}/resubmit`, { expectedRevision: 1 }), is(404, 403, 409), '404/403/409');
 check('review', 'POST /v1/inspections/:random/reassign (404 for a non-manager or missing)', await call('POST', `/v1/inspections/${R}/reassign`, { expectedRevision: 1, membershipId: U() }), is(404, 403), '404/403');
-check('review', 'POST /v1/inspections/:random/reopen (no DB function exists: the Backend answers 501)', await call('POST', `/v1/inspections/${R}/reopen`, { expectedRevision: 1, reason: 'live check' }), is(501), '501');
+check('review', 'POST /v1/inspections/:random/reopen (removed dead route: 404)', await call('POST', `/v1/inspections/${R}/reopen`, { expectedRevision: 1, reason: 'live check' }), is(404), '404');
 
 // evidence (DB 063/068; intents is not called)
 check('evidence', 'POST /v1/evidence/:random/confirm (refused)', await call('POST', `/v1/evidence/${U()}/confirm`, { sha256: 'a'.repeat(64) }), is(404, 403, 409, 422), '404/403/409/422');

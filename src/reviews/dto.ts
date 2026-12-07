@@ -15,10 +15,6 @@ export class ResubmitDto {
   /** Written reply, at least 10 characters. The DB requires it only when no answer changed (p_reply default null), so the API does not require it. */
   @IsOptional() @IsString() @MaxLength(2000) reply?: string;
 }
-export class ReopenDto {
-  @AsciiInt() @IsInt() @Min(1) expectedRevision!: number;
-  @IsString() @MinLength(5) @MaxLength(2000) reason!: string;
-}
 export class ReassignDto {
   @AsciiInt() @IsInt() @Min(1) expectedRevision!: number;
   /** A MEMBERSHIP id (not a user id): the new inspector's membership in this company. */

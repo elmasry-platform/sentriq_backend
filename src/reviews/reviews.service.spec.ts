@@ -58,12 +58,9 @@ describe('ReviewsService', () => {
   it('unchanged resubmission without a reply is 422', async () => {
     await expect(mk(err('reply_required_when_unchanged')).resubmit('t', U, { expectedRevision: 1, reply: '' })).rejects.toBeInstanceOf(UnprocessableEntityException);
   });
-  it('reopen: no DB function exists (DB 060 to 070): 501 reopen_not_available and the DB is never called', async () => {
-    const rpc = jest.fn();
-    const e = (await mk(rpc).reopen('tokA', U, { expectedRevision: 1, reason: 'new evidence found' }).catch((x: unknown) => x)) as HttpException;
-    expect(e.getStatus()).toBe(501);
-    expect(e.getResponse()).toEqual({ code: 'reopen_not_available' });
-    expect(rpc).not.toHaveBeenCalled();
+  it('reopen is removed from ReviewsService (BE-02: no dead 501 stub remains)', () => {
+    const svc = mk(jest.fn());
+    expect('reopen' in svc).toBe(false);
   });
   it('resubmit: inspection_not_returned is 409, inspection_not_found 404, reply_required_when_unchanged 422 (not 502)', async () => {
     const run = async (m: string, c: string) => (await mk(err(m, c)).resubmit('t', U, { expectedRevision: 1 }).catch((x: unknown) => x)) as HttpException;
