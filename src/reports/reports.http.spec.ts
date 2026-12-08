@@ -86,6 +86,25 @@ describe('ReportsService', () => {
     expect(lines[1]).toBe('2026-12-06T20:00:00Z,أكتوبر,Monthly walkthrough,"Fire extinguisher, expired","He said ""replace it""",high,open,f1');
   });
 
+  it('neutralises a cell a spreadsheet would run as a formula, and leaves numbers alone', async () => {
+    const rows = [
+      { ...findingDbRow, id: 'f2', title: '=HYPERLINK("http://evil.example","click")', answer: '+1+1' },
+      { ...findingDbRow, id: 'f3', title: '@user mentioned this', answer: '-5' },
+      { ...findingDbRow, id: 'f4', title: '-cmd|calc', answer: '\tTAB' },
+    ];
+    const pg = { rpcSingle: async () => rows } as unknown as PostgrestService;
+    const csv = await new ReportsService(pg).findingsCsv('tok', { tenantId: T });
+    const lines = csv.split('\r\n');
+    // =HYPERLINK(...) contains a comma and quotes, so it is quoted as well as prefixed.
+    expect(lines[1]).toContain(`"'=HYPERLINK(""http://evil.example"",""click"")"`);
+    expect(lines[1]).toContain(`,'+1+1,`);
+    expect(lines[2]).toContain(`'@user mentioned this`);
+    // This build prefixes a leading minus too, so a negative number reads as text rather than a formula.
+    expect(lines[2]).toContain(`,'-5,`);
+    expect(lines[3]).toContain(`'-cmd|calc`);
+    expect(lines[3]).toContain(`'\tTAB`);
+  });
+
   it('writes the actions CSV with the overdue flag as a word a reader understands', async () => {
     const pg = { rpcSingle: async () => [actionDbRow] } as unknown as PostgrestService;
     const csv = await new ReportsService(pg).actionsCsv('tok', { tenantId: T });
