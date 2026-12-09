@@ -99,6 +99,35 @@ describe('ActionsService', () => {
       .rejects.toMatchObject({ status: 403, response: { code: 'action_transition_not_permitted' } });
   });
 
+  it('maps every refusal PR #45 raises, so an authorization failure is never a success and never a conflict', async () => {
+    const fail = (e: Error) => ({ rpcSingle: async () => { throw e; } }) as unknown as PostgrestService;
+    // api.action_update checks permission BEFORE it compares the revision, so a caller without the right
+    // gets 403 and cannot use the difference between 403 and 409 to probe for an action's revision.
+    await expect(new ActionsService(fail(dbErr('insufficient_privilege', '42501'))).update('tok', A, { tenantId: T, expectedRevision: 9 }))
+      .rejects.toMatchObject({ status: 403, response: { code: 'action_transition_not_permitted' } });
+    // A finding on a draft inspection the caller may not read answers exactly like a missing finding.
+    await expect(new ActionsService(fail(dbErr('finding_not_found', '22023'))).create('tok', { tenantId: T, findingId: F, ownerMembershipId: M }))
+      .rejects.toMatchObject({ status: 404, response: { code: 'finding_not_found' } });
+    await expect(new ActionsService(fail(dbErr('action_status_invalid', '22023'))).update('tok', A, { tenantId: T, expectedRevision: 1, status: 'closed' }))
+      .rejects.toMatchObject({ status: 422, response: { code: 'action_status_invalid' } });
+    await expect(new ActionsService(fail(dbErr('action_comment_invalid', '22023'))).comment('tok', A, { tenantId: T, comment: '   ' }))
+      .rejects.toMatchObject({ status: 422, response: { code: 'action_comment_invalid' } });
+    await expect(new ActionsService(fail(dbErr('action_read_not_permitted', '42501'))).comment('tok', A, { tenantId: T, comment: 'note' }))
+      .rejects.toMatchObject({ status: 403, response: { code: 'action_read_not_permitted' } });
+    await expect(new ActionsService(fail(dbErr('not_authenticated', '42501'))).create('tok', { tenantId: T, findingId: F, ownerMembershipId: M }))
+      .rejects.toMatchObject({ status: 403 });
+  });
+
+  it('reads the history rows api.v_action_updates returns, actor name included', async () => {
+    const row = { id: 'u1', workspaceId: T, actionId: A, actorId: U, status: 'open', comment: 'Started', at: '2026-12-06T20:00:00Z', actorMembershipId: M, actorName: 'Mona' };
+    let seen: { resource: string; query: Record<string, string> } | null = null;
+    const pg = { select: async (resource: string, query: Record<string, string>) => { seen = { resource, query }; return [row]; } } as unknown as PostgrestService;
+    const out = await new ActionsService(pg).updates('tok', T, A);
+    expect(seen!.resource).toBe('v_action_updates');
+    expect(seen!.query).toMatchObject({ workspaceId: `eq.${T}`, actionId: `eq.${A}`, order: 'at.asc', select: '*' });
+    expect(out[0]).toMatchObject({ actorName: 'Mona', actorMembershipId: M, status: 'open' });
+  });
+
   it('updates with the revision the caller read and returns the new one', async () => {
     let seen: { fn: string; args: Record<string, unknown> } | null = null;
     const pg = { rpcSingle: async (fn: string, args: Record<string, unknown>) => { seen = { fn, args }; return 2; } } as unknown as PostgrestService;

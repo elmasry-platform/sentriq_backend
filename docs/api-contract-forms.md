@@ -245,6 +245,15 @@ The body is `{code}` (and `message` only where noted). Show the UI text for the 
 | payload_too_large | 413 | same | Too many changes at once. Sync again in smaller parts. | عدد التغييرات كبير دفعة واحدة. زامن مرة أخرى على دفعات أصغر. |
 | tenant_mismatch | 400 | same | This change belongs to a different company. | هذا التغيير يخص شركة أخرى. |
 
+### Findings and corrective actions
+| DB name or Backend code | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
+|---|---|---|---|---|
+| action_not_found / finding_not_found | 404 | same | This item no longer exists, or it belongs to a draft you cannot see. | هذا العنصر لم يعد موجودًا، أو يخص مسودة لا يمكنك رؤيتها. |
+| action_owner_invalid / action_status_invalid / action_comment_invalid | 422 | same | Check the owner, the status and the comment, then try again. | تحقق من المسؤول والحالة والتعليق، ثم حاول مرة أخرى. |
+| action_revision_conflict | 409 | same | Someone else changed this action. Reload it and make your change again. | قام شخص آخر بتعديل هذا الإجراء. أعد تحميله ونفّذ تعديلك مرة أخرى. |
+| action_manage_not_permitted / action_read_not_permitted | 403 | same | You do not have permission to do this on this action. | ليس لديك صلاحية للقيام بذلك على هذا الإجراء. |
+| assigned action fields or transition are restricted / closure reviewers can only approve or return closure | 403 | action_transition_not_permitted | This action is assigned to you, so you can only move it forward or return it, and a closure reviewer can only approve or return the closure. | هذا الإجراء مُسند إليك، لذا يمكنك تحريكه للأمام أو إعادته فقط، ومراجع الإغلاق يمكنه اعتماد الإغلاق أو إعادته فقط. |
+
 ### Forms
 | DB name or Backend code | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
 |---|---|---|---|---|

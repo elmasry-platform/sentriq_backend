@@ -32,6 +32,9 @@ export interface ActionUpdateRow {
   status: string;
   comment: string | null;
   at: string;
+  /** The acting membership and the name the database resolves for it (api.v_action_updates, migration 0005). */
+  actorMembershipId?: string | null;
+  actorName?: string | null;
 }
 
 export const ACTIONS_VIEW = 'v_actions';
