@@ -29,6 +29,8 @@ with expected(kind, caller, name, expected_args, required_grant, expected_securi
     ('view', 'backend', 'v_inspections',                    null, 'authenticated',           'security_invoker', 'earlier (M0001)'),
     ('view', 'backend', 'v_inspection_reviews',             null, 'authenticated',           'security_invoker', 'earlier (M0001)'),
     ('view', 'backend', 'v_findings',                       null, 'authenticated',           'security_invoker', 'earlier (M0001)'),
+    ('view', 'backend', 'v_actions',                        null, 'authenticated',           'security_invoker', '202611190001'),
+    ('view', 'backend', 'v_action_updates',                 null, 'authenticated',           'security_invoker', '202611190001'),
     ('view', 'backend', 'v_review_queue',                   null, 'authenticated',           'security_invoker', '070 (local draft)'),
     ('view', 'backend', 'v_inspection_history',             null, 'authenticated',           'security_invoker', '062 (M04)'),
     ('rpc',  'backend', 'inspection_sync',                  'p_ops', 'authenticated',        'security_invoker', '061 (M03)'),
@@ -60,7 +62,17 @@ with expected(kind, caller, name, expected_args, required_grant, expected_securi
     ('rpc',  'backend', 'schedule_create',                  'p_tenant_id,p_site_id,p_template_id,p_title,p_frequency,p_interval,p_start_date,p_end_date,p_timezone,p_due_after_days,p_inspector_membership_id,p_reviewer_membership_id', 'authenticated', 'security_definer', '069 (local draft)'),
     ('rpc',  'backend', 'schedule_cancel',                  'p_id,p_expected_revision,p_reason', 'authenticated', 'security_definer', '069 (local draft)'),
     ('rpc',  'backend', 'schedule_reassign',                'p_id,p_expected_revision,p_membership_id', 'authenticated', 'security_definer', '069 (local draft)'),
-    ('rpc',  'backend', 'schedule_upgrade',                 'p_id,p_expected_revision', 'authenticated', 'security_definer', '069 (local draft)')
+    ('rpc',  'backend', 'schedule_upgrade',                 'p_id,p_expected_revision', 'authenticated', 'security_definer', '069 (local draft)'),
+
+    -- Findings and corrective actions (Backend)
+    ('rpc',  'backend', 'action_create',                    'p_tenant_id,p_finding_id,p_owner_membership_id,p_title,p_description,p_priority,p_response_due_at,p_plan_due_at,p_closure_due_at', 'authenticated', 'security_definer', '202612050004'),
+    ('rpc',  'backend', 'action_update',                    'p_tenant_id,p_action_id,p_expected_revision,p_status,p_owner_membership_id,p_response_due_at,p_plan_due_at,p_closure_due_at', 'authenticated', 'security_definer', '202612050004'),
+    ('rpc',  'backend', 'action_comment',                   'p_tenant_id,p_action_id,p_comment', 'authenticated', 'security_definer', '202612050004'),
+
+    -- Dashboard and reports (Backend). SECURITY INVOKER, so the caller's own policies decide the numbers.
+    ('rpc',  'backend', 'dashboard_summary',                'p_tenant_id', 'authenticated', 'security_invoker', '202612050006/0007'),
+    ('rpc',  'backend', 'report_findings',                  'p_tenant_id,p_site_id,p_from,p_to', 'authenticated', 'security_invoker', '202612050006'),
+    ('rpc',  'backend', 'report_actions',                   'p_tenant_id,p_site_id,p_from,p_to', 'authenticated', 'security_invoker', '202612050006')
 ),
 found_views as (
   select

@@ -5,13 +5,24 @@ import { ReviewsService } from './reviews/reviews.service';
 import { SchedulesService } from './schedules/schedules.service';
 import { EvidenceService } from './evidence/evidence.service';
 import { InspectionSyncService } from './inspections/sync.service';
+import { ActionsService } from './actions/actions.service';
+import { DashboardService } from './reports/dashboard.service';
+import { ReportsService } from './reports/reports.service';
 
 type Sig = { verified: boolean; required: string[]; optional: string[]; sent: string[] };
 const sigs = JSON.parse(readFileSync(join(__dirname, '../test/fixtures-rpc-signatures-pending.json'), 'utf8')).functions as Record<string, Sig>;
 const U = '11111111-1111-4111-8111-111111111111';
 const rec: Record<string, Record<string, unknown>> = {};
-const rpc = jest.fn(async (fn: string, args: Record<string, unknown>) => { rec[fn] = args; return fn === 'inspection_sync' ? { results: [] } : fn === 'evidence_get_download' ? { storageKey: 'p' } : null; });
-const pg = { rpc, select: jest.fn() } as unknown as PostgrestService;
+const record = async (fn: string, args: Record<string, unknown>) => {
+  rec[fn] = args;
+  if (fn === 'inspection_sync') return { results: [] };
+  if (fn === 'evidence_get_download') return { storageKey: 'p' };
+  return null;
+};
+const rpc = jest.fn(record);
+// The findings, actions, dashboard and report routes go through rpcSingle; both are recorded the same way.
+const rpcSingle = jest.fn(record);
+const pg = { rpc, rpcSingle, select: jest.fn() } as unknown as PostgrestService;
 const storage = { signedDownloadUrl: jest.fn() } as never;
 
 beforeAll(async () => {
@@ -31,6 +42,15 @@ beforeAll(async () => {
   await go(e.download('t', U, U));
   await go(e.discard('t', U, { tenantId: U } as never));
   await go(new InspectionSyncService(pg).sync('t', { tenantId: U, ops: [{ clientOpId: U, type: 'submit', inspectionId: U, payload: {} }] } as never));
+  // PR #45's six functions, exercised through the services that call them.
+  const a = new ActionsService(pg);
+  await go(a.create('t', { tenantId: U, findingId: U, ownerMembershipId: U } as never));
+  await go(a.update('t', U, { tenantId: U, expectedRevision: 1, status: 'in_progress' } as never));
+  await go(a.comment('t', U, { tenantId: U, comment: 'note' } as never));
+  await go(new DashboardService(pg).summary('t', U));
+  const rep = new ReportsService(pg);
+  await go(rep.findings('t', { tenantId: U, siteId: U, from: '2026-11-01T00:00:00Z', to: '2026-12-01T00:00:00Z' }));
+  await go(rep.actions('t', { tenantId: U, siteId: U, from: '2026-11-01T00:00:00Z', to: '2026-12-01T00:00:00Z' }));
 });
 
 describe('RPC argument names match the DB signatures (functions not yet on TEST)', () => {

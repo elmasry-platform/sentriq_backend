@@ -220,6 +220,128 @@
    ],
    "migration": "069",
    "source": "DE 069 draft v3 patch (local, NOT on TEST): 0001-069-scheduling-M07..."
+  },
+  "action_create": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_finding_id",
+    "p_owner_membership_id"
+   ],
+   "optional": [
+    "p_title",
+    "p_description",
+    "p_priority",
+    "p_response_due_at",
+    "p_plan_due_at",
+    "p_closure_due_at"
+   ],
+   "sent": [
+    "p_tenant_id",
+    "p_finding_id",
+    "p_owner_membership_id",
+    "p_title",
+    "p_description",
+    "p_priority",
+    "p_response_due_at",
+    "p_plan_due_at",
+    "p_closure_due_at"
+   ],
+   "migration": "202612050004",
+   "source": "DE PR #45 ca0e5fc 202612050004/0006/0007 (CREATE FUNCTION)"
+  },
+  "action_update": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_action_id",
+    "p_expected_revision"
+   ],
+   "optional": [
+    "p_status",
+    "p_owner_membership_id",
+    "p_response_due_at",
+    "p_plan_due_at",
+    "p_closure_due_at"
+   ],
+   "sent": [
+    "p_tenant_id",
+    "p_action_id",
+    "p_expected_revision",
+    "p_status",
+    "p_owner_membership_id",
+    "p_response_due_at",
+    "p_plan_due_at",
+    "p_closure_due_at"
+   ],
+   "migration": "202612050004",
+   "source": "DE PR #45 ca0e5fc 202612050004/0006/0007 (CREATE FUNCTION)"
+  },
+  "action_comment": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_action_id",
+    "p_comment"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant_id",
+    "p_action_id",
+    "p_comment"
+   ],
+   "migration": "202612050004",
+   "source": "DE PR #45 ca0e5fc 202612050004/0006/0007 (CREATE FUNCTION)"
+  },
+  "dashboard_summary": {
+   "verified": true,
+   "required": [
+    "p_tenant_id"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant_id"
+   ],
+   "migration": "202612050006/0007",
+   "source": "DE PR #45 ca0e5fc 202612050004/0006/0007 (CREATE FUNCTION)"
+  },
+  "report_findings": {
+   "verified": true,
+   "required": [
+    "p_tenant_id"
+   ],
+   "optional": [
+    "p_site_id",
+    "p_from",
+    "p_to"
+   ],
+   "sent": [
+    "p_tenant_id",
+    "p_site_id",
+    "p_from",
+    "p_to"
+   ],
+   "migration": "202612050006",
+   "source": "DE PR #45 ca0e5fc 202612050004/0006/0007 (CREATE FUNCTION)"
+  },
+  "report_actions": {
+   "verified": true,
+   "required": [
+    "p_tenant_id"
+   ],
+   "optional": [
+    "p_site_id",
+    "p_from",
+    "p_to"
+   ],
+   "sent": [
+    "p_tenant_id",
+    "p_site_id",
+    "p_from",
+    "p_to"
+   ],
+   "migration": "202612050006",
+   "source": "DE PR #45 ca0e5fc 202612050004/0006/0007 (CREATE FUNCTION)"
   }
  }
 }
