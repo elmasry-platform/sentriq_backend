@@ -6,13 +6,14 @@ import { stdoutLogger } from './log';
 import { acquireLock } from './lock';
 import { runOnce } from './run';
 import { DbClient } from './rpc';
+import { createScanner } from './scanner';
 import { HttpStorage } from './storage';
 
 /**
  * node worker/main.js [--apply]      (no secret ever goes on the command line)
  * Dry-run is the default. Real changes need BOTH the flag --apply AND the environment variable WORKER_APPLY=yes.
- * Exit codes: 0 ok, 1 failure (config, lock, database, any error), 2 alert raised (backlog or stuck items, deadline), 3 another run holds the lock.
- * The runner (not this file) must provide the environment from Vault. The `pg` package is NOT a dependency of this repo yet: it must be installed where the Worker runs (a new dependency for the Reviewer to accept).
+ * Exit codes: 0 ok, 1 failure (config, lock, database, scanner failure, any error), 2 alert raised (backlog or stuck items, deadline), 3 another run holds the lock.
+ * The runner (not this file) must provide the environment from Vault.
  */
 async function main(): Promise<number> {
   const args = process.argv.slice(2);
@@ -29,7 +30,15 @@ async function main(): Promise<number> {
     const { Client } = require('pg') as { Client: new (c: { connectionString: string; ssl: boolean | { rejectUnauthorized: boolean }; connectionTimeoutMillis: number }) => DbClient & { connect(): Promise<void> } };
     const c = new Client({ connectionString: cfg.databaseUrl, ssl: { rejectUnauthorized: true }, connectionTimeoutMillis: 10000 });
     await c.connect(); db = c;
-    const s = await runOnce(db, new HttpStorage(cfg.supabaseUrl, cfg.storageToken), stdoutLogger, { apply, refusals: fileRefusalStore(process.env.WORKER_STATE_PATH || join(tmpdir(), 'sentriq-evidence-worker-refusals.json')), limit: 20, objectTimeoutMs: 60000, deadlineMs: 5 * 60 * 1000 });
+    const scanner = createScanner(cfg);
+    const s = await runOnce(db, new HttpStorage(cfg.supabaseUrl, cfg.storageToken), stdoutLogger, {
+      apply,
+      scanner,
+      refusals: fileRefusalStore(process.env.WORKER_STATE_PATH || join(tmpdir(), 'sentriq-evidence-worker-refusals.json')),
+      limit: 20,
+      objectTimeoutMs: 60000,
+      deadlineMs: 5 * 60 * 1000,
+    });
     return s.errors > 0 ? 1 : s.alerts.length > 0 ? 2 : 0;
   } catch { stdoutLogger('run_failed', { reason: 'connect_or_run_failure' }); return 1; }
   finally { await db?.end().catch(() => undefined); release(); }
