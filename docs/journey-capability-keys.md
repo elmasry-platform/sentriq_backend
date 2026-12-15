@@ -5,7 +5,9 @@ keys permissions dotted. The database side of this change published the authorit
 adding, and nine existing keys that are reused. This is that list.
 
 `src/common/capability.guard.ts` holds the same table (`CAPABILITY_KEY_MAP`). A route declares the contract's spelling and
-`api.authorize` receives the catalogue key, so a UI slot and a route can never disagree about which permission they mean.
+the database receives the catalogue key, so a UI slot and a route can never disagree about which permission they mean.
+The guard asks `api.effective_permission` for that key first (the company access rules, including the task-scope deny
+rows below) and falls back to `api.authorize` only when no rule row exists; see `docs/journey-db-requirements.md`.
 
 | # | Slot | Dotted key | New or existing | Holders |
 |---|---|---|---|---|

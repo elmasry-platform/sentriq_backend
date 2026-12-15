@@ -279,6 +279,15 @@ Every route added for the new journey answers `{ code, error: { code, message, m
 | code_taken / email_exists / invitation_pending | 409 | same | This code or email is already in use in the active company. | هذا الرمز أو البريد الإلكتروني مستخدم بالفعل في الشركة النشطة. |
 | published_immutable / already_published / already_submitted / inspection_not_in_progress | 409 | same | This record cannot be changed in its current state. | لا يمكن تعديل هذا السجل في حالته الحالية. |
 | entitlement_inactive | 422 | same | This module is not enabled for the active company. | هذه الوحدة غير مفعّلة للشركة النشطة. |
+| site_not_in_tenant / engagement_site_not_found | 400 | same | This site does not belong to the active company. | هذا الموقع لا يخص الشركة النشطة. |
+| org_unit_site_mismatch / engagement_site_org_mismatch | 400 | same | The organizational unit is not linked to this site. | الوحدة التنظيمية غير مرتبطة بهذا الموقع. |
+| due_date_in_past | 400 | same | The due date must be today or later. | يجب أن يكون تاريخ الاستحقاق اليوم أو بعده. |
+| invalid_duration / rationale_required / expiry_in_past | 400 | same | Check the duration, the rationale and the expiry date, then try again. | تحقق من المدة والمبرر وتاريخ الانتهاء، ثم حاول مرة أخرى. |
+| form_not_published / unknown_question / required_answers_missing | 400 | same | This form cannot be used as it is: check that it is published and that every required question is answered. | لا يمكن استخدام هذا النموذج كما هو: تحقق من أنه منشور ومن الإجابة عن كل سؤال إلزامي. |
+| finding_not_found | 404 | same | This finding was not found in the active company. | هذه الملاحظة غير موجودة في الشركة النشطة. |
+| duplicate_action | 409 | same | A corrective action for this finding already exists for this assignee. | يوجد إجراء تصحيحي لهذه الملاحظة لنفس المسؤول بالفعل. |
+| cannot_deactivate_owner | 409 | same | The Platform Owner cannot be deactivated. | لا يمكن تعطيل مالك المنصة. |
+| operator_invitation_required | 409 | same | This address has no account yet. Issue a platform invitation to it first, then add the operator. | لا يوجد حساب لهذا البريد الإلكتروني بعد. أصدر دعوة من المنصة إليه أولاً، ثم أضف المشغّل. |
 
 ### Forms
 | DB name or Backend code | HTTP | Body code | UI text (EN) | UI text (AR, draft) |

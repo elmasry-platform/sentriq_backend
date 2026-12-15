@@ -1,8 +1,8 @@
 # What the new journey API needs from the database PR
 
 The backend in this branch is written against the database objects below. Every one of them is registered in
-`src/db-contract.ts` as `status: 'pending'` and in `scripts/check-db-contract.sql`, so the contract check will flip to
-`on_test` the moment the database PR lands them with these names and argument lists. A rename on either side breaks the
+`src/db-contract.ts` and in `scripts/check-db-contract.sql`. All 48 are now `status: 'on_test'` because the database PR
+creates them with these names and argument lists (see the reconciliation at the end); a rename on either side breaks the
 call with a PostgREST 404 on the function.
 
 Argument names are `p_*`; every function is `security definer`, granted to `authenticated`, and raises the error names in
@@ -33,12 +33,12 @@ Argument names are `p_*`; every function is `security definer`, granted to `auth
 
 | Function | Arguments | Notes |
 |---|---|---|
-| `platform_company_provision` | `p_name, p_name_ar, p_code, p_industry, p_region, p_superadmin_name, p_superadmin_email, p_client_request_id` | returns `{id, code, entitlement_id, invitation_id}`; one transaction: tenant + `hse_core` 365 days + pending invitation 14 days |
+| `platform_company_provision` | `p_name, p_name_ar, p_code, p_industry, p_region, p_superadmin_name, p_superadmin_email, p_client_request_id` | returns `{id, code, entitlementId, invitationId}`; one transaction: tenant + a 365 day entitlement row + a pending invitation for 14 days. The row it writes is keyed `hse_core`, which is **not** the key the HSE check reads (see the database follow-up at the end) |
 | `platform_company_update` | `p_tenant, p_name, p_name_ar, p_industry, p_region, p_profile_complete` | nullable = leave unchanged |
 | `platform_company_status` | `p_tenant, p_status, p_reason` | `reason_required` |
 | `platform_entitlement_patch` | `p_tenant, p_entitlement, p_state, p_duration_days, p_expires_date` | `invalid_duration` |
 | `platform_exception_create` | `p_tenant, p_target_person, p_capability_name, p_rationale, p_expires_date` | `rationale_required`, `expiry_in_past` |
-| `platform_operator_add` | `p_name, p_email` | `owner_only`, `email_exists` |
+| `platform_operator_add` | `p_name, p_email` | three answers: `owner_only`, `email_exists`, and `validation_failed` for an address with no `auth.users` row (answered as `operator_invitation_required`, 409) |
 | `platform_operator_status` | `p_operator, p_status` | `owner_only`, `cannot_deactivate_owner` |
 | `platform_invitation_issue` | `p_recipient_name, p_email, p_tenant, p_role_scope, p_client_request_id` | `company_not_found` |
 | `platform_invitation_set_status` | `p_invitation, p_status` | `invalid_transition` |
@@ -65,63 +65,86 @@ Argument names are `p_*`; every function is `security definer`, granted to `auth
 | `hse_dashboard_overview` | `p_tenant, p_site` | returns the CONTRACT §6 object: `inspections`, `findings`, `actions`, `pipeline`, `interventionQueue`, `charts`, `asOfDate` |
 | `report_rows` | `p_tenant, p_dataset, p_site` | `p_dataset` in `inspections\|findings\|actions`; returns the SPEC S22 column set for that dataset, tenant-filtered and ordered by code |
 
-## Reconciled against the database PR (elmasry-platform/sentriq #47, feat/new-journey-database, ea1e82c)
+## Reconciled against the database PR (elmasry-platform/sentriq #47, `feat/new-journey-database`, head 66d0443)
 
-Read from the 17 migration files, not from the PR summary.
+Read from the 25 migration files on that branch, not from the PR summary. Every object this backend calls is now
+`status: 'on_test'` in `src/db-contract.ts`, `JOURNEY_PENDING_OBJECTS` is empty, and the static contract check passes over
+all 101 objects.
 
-**Verified, signature matches, no longer pending (8):** `hse_dashboard_company_home(p_tenant)`,
-`hse_dashboard_overview(p_tenant, p_site)`, `report_rows(p_tenant, p_dataset, p_site)` and the five views
-`v_company_invitations`, `v_library_templates`, `v_platform_invitations`, `v_record_timeline`,
-`v_superadmin_exceptions`. The dashboard and report field names in those functions are CONTRACT §6 / SPEC S22's own
-(`asOfDate`, `actorInitials`, `closedPct`, `charts[].belowTarget`, the S22 column set), so the shapes agree.
+**Verified: 48 of 48.** The 39 that were pending are present, and each one's argument names were read back from the
+migration source and matched against what this backend sends:
 
-**Still pending (39).** PR #47 as pushed creates none of the platform mutations, none of the company-workspace RPCs
-(`site_create`, `site_update`, `org_unit_*`, `person_*`, `engagement_*`, `set_company_access_rule`,
-`company_invitation_*`) and none of the journey RPCs (`hse_form_from_template`, `hse_form_publish`,
-`hse_inspection_start`, `hse_inspection_save_responses`, `hse_inspection_submit`, `hse_finding_set_status`,
-`hse_action_create`, `hse_action_transition`), and it creates 5 of the 14 views. `grep` for each name in the 17 files
-returns nothing. The PR summary says the argument names are "met as written"; that is true of the eight objects it
-creates, and the rest are still to come, so this backend keeps calling them and the contract check keeps them pending.
+| Migration | Objects |
+|---|---|
+| `202612150018_platform_idempotency` | `platform_company_provision`, `platform_invitation_issue` (both take `p_client_request_id`) |
+| `202612150019_hse_action_transition` | `hse_action_transition` |
+| `202612150021_api_views` | `v_my_tenants`, `v_platform_companies`, `v_platform_operators`, `v_org_units`, `v_people`, `v_engagements`, `v_engagement_notes`, `v_company_access_rules`, `v_company_entitlements`, plus the widened `v_sites` |
+| `202612150022_platform_mutations` | `platform_company_update`, `platform_company_status`, `platform_entitlement_patch`, `platform_exception_create`, `platform_operator_add`, `platform_operator_status`, `platform_invitation_set_status` |
+| `202612150023_company_workspace_rpcs` | `site_create`, `site_update`, `org_unit_create`, `org_unit_update`, `org_unit_set_sites`, `person_create`, `person_set_status`, `engagement_create`, `engagement_update`, `engagement_note_add`, `set_company_access_rule`, `company_invitation_create`, `company_invitation_resend` |
+| `202612150024_journey_rpcs` | `hse_form_from_template`, `hse_form_publish`, `hse_inspection_start`, `hse_inspection_save_responses`, `hse_inspection_submit`, `hse_finding_set_status`, `hse_action_create` |
 
-Three rulings from that PR are applied here:
+The evidence recorded on each entry is `present_in_migration_source` + `signature_verified` + `mock_tested_only`.
+Nothing carries `present_on_test`: nothing has been applied to a hosted project, so no route has run against a real
+database.
 
-1. **`api.assert_tenant_id`, not `api.assert_tenant`.** The backend never called either name directly (it calls
-   `api.authorize`), so no code changed; the naming note lives here so nobody adds `assert_tenant` later.
-2. **Status vocabularies are supersets.** `submitted` and `approved` serialise as `completed` on every inspection
-   response this API returns, mapped once in `src/common/inspection-status.ts` and covered by
-   `src/common/inspection-status.spec.ts`; the database keeps the extra values and the wire contract does not grow them.
-3. **`responses` is the read path, `answers` is write-only.** No route in this backend reads `answers`; the inspection
-   routes return the `responses` array the RPC hands back.
+Argument lists matched without a single change on this side. Three arguments the database defaults are recorded as
+optional in `test/fixtures-rpc-signatures-pending.json`: `set_company_access_rule.p_reason`,
+`hse_finding_set_status.p_revision` and `hse_inspection_start.p_title_en`. The API sends all three anyway.
 
-**`p_client_request_id`** is in the database now (its own idempotency migration: `iam.platform_request_keys` plus the
-argument on both platform create RPCs), so the two argument lists stay exactly as registered, with the argument.
+Two view shapes changed under this backend and were checked column by column: `v_company_access_rules` returns
+`capability_label_ar` (the same catalogue label as `capability_label`, which is what the database has), and `v_sites`
+grew `name_ar, location, location_ar, site_lead_name, org_unit_ids` while keeping `workspaceId`. The mappers read both
+spellings, so no code changed.
 
-## Known gap: the capability guard (recorded, not fixed, on purpose)
+### The capability guard, fixed in this pass
 
-Every route in this change authorizes through `api.authorize`. The new per-person tri-state rules live in
-`iam.company_access_rules`, and the function that evaluates them with SPEC §4.3's precedence is
-`api.effective_permission`.
+`CapabilityGuard` now asks `api.effective_permission` before `api.authorize`:
 
-**Consequence today:** a task-scope deny row is enforced by the journey RPCs that carry their own closure rules
-(`api.hse_action_transition` raises `self_closure_forbidden` and checks the verify capabilities itself), but it is **not
-yet enforced by the guard in front of the read routes**. A caller who api.authorize allows and a deny row refuses can
-still read; they cannot close.
+1. It reads the caller's membership id in the active company from `v_memberships` (once per request) and calls
+   `api.effective_permission(p_person, p_tenant, p_capability, p_scope_type => 'company', p_scope_id => null)`.
+2. An allow row lets the call through. A refusal with `expired`, `task_deny_overrides_broader_allow` or `explicit_deny`
+   stops it, whatever the role model says.
+3. `inherited_deny` means no rule row exists and the role bindings grant nothing, so the guard then asks
+   `api.authorize` with the route's action. That second question is what keeps a read-only role its reads:
+   `effective_permission` asks its inherited path for write access only.
 
-**The condition for calling this done:** no route in the new surface authorizes through `api.authorize` alone while a
-task-scope deny row exists that should stop it.
+So a call passes only when no rule row refuses it **and** the role model grants it, and the change can only narrow what
+`api.authorize` allowed before, never widen it. `src/common/capability-guard.http.spec.ts` proves the case that was
+missing: a task-scope deny row refuses a caller `api.authorize` would have allowed (403, and `api.authorize` is never
+consulted), plus the allow row, the expired rule, the `inherited_deny` fallback, a caller with no membership, and the
+platform routes that have no company rule to consult.
 
-**The fix, in the pass that lands the journey RPCs:** move `CapabilityGuard` to `api.effective_permission` with the
-caller's membership id as its first argument, and prove it with a test where a deny row refuses a caller that
-`api.authorize` would have allowed. It is not done now because it adds a membership read to every request for rules whose
-RPCs do not exist yet.
+The known gap this file used to record is closed: no route in the new surface authorizes through `api.authorize` alone
+while a task-scope deny row exists that should stop it.
 
-## Two open points for the database side
+### Two database facts that change behaviour here
 
-1. **Capability keys.** CONTRACT.md §0.1 spells the keys flat (`manage_structure`, `publish_forms`, …) while the
-   catalogue is dotted (`hse.actions.manage`, …). `src/common/capability.guard.ts` holds the one mapping table
-   (`CAPABILITY_KEY_MAP`) and sends the dotted key where one is known; every key with no dotted equivalent yet
-   (`manage_structure`, `manage_user_lifecycle`, `manage_company_access`, `view_company_entitlements`, `manage_forms`,
-   `publish_forms`, `manage_platform_tenants`, `manage_platform_operators`) is sent as CONTRACT spells it and needs its
-   dotted equivalent from the database PR.
-2. **`p_client_request_id`.** In the database as of its idempotency migration, on both platform create RPCs. The
-   backend sends the caller's `Idempotency-Key` as that argument and requires the header before any write.
+1. **The HSE module key is `hse`, not `hse_core`.** `core.tenant_entitlements` accepts both, but the HSE checks read
+   `hse`, so a company whose only entitlement row says `hse_core` gets no HSE access. `MODULE_KEYS` in
+   `src/platform/dto.ts` now lists the whole vocabulary the database accepts (`hse`, the five journey keys, `core`,
+   `operations`) so the entitlement routes never refuse a key the table holds.
+2. **Effective capability comes only from role bindings or a permission profile.** `private.phase1_permission_allowed`
+   does not read `iam.member_permissions`, so a per-member allow row written there opens nothing; the per-person rules
+   that do count are the `iam.company_access_rules` rows the guard now asks about, and role/profile grants.
+
+### `platform_operator_add` has a third answer
+
+Besides `owner_only` and `email_exists`, the function raises `validation_failed` for an address with no `auth.users`
+row: the database does not create identities, so that operator has to be invited first. The route answers it as its own
+code, `operator_invitation_required` (409), in `src/platform/operators.service.ts` and in the journey error table of
+`docs/api-contract-forms.md`, instead of a generic field error the UI would ask the user to retype.
+
+### The three RPCs the database could not exercise end to end
+
+`hse_inspection_start`, `hse_inspection_save_responses` and `hse_inspection_submit` exist with the right signatures and
+guards, and the database PR says it could not run them end to end (starting an inspection needs a published form, a
+membership and the RLS context of a real caller). Their correctness therefore rests on the signature match, the guards
+written into them and code review, not on an executed run. They are covered here by mocked tests only, and
+`hse_inspection_start` carries one behaviour worth knowing: the insert guard only allows a new inspection to start as
+`draft`, so the function creates the row as `draft` and moves it to `in_progress` in the same transaction.
+
+### Database follow-up, not this PR's to fix
+
+`api.platform_company_provision` writes its entitlement row with `module_key = 'hse_core'`, and the HSE check reads
+`hse`. A company created through that RPC therefore starts with no HSE access until someone adds or renames the row.
+The database side needs to decide which key provisioning writes; the backend does not write entitlement rows at all.

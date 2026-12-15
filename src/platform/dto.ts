@@ -2,8 +2,12 @@ import { Transform } from 'class-transformer';
 import { AsciiDate, AsciiInt } from '../common/ascii-digits';
 import { IsBoolean, IsEmail, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 
-/** SPEC.md §4.4: the five module keys, the three entitlement states, and the tenant code shape (`NSM-01`). */
-export const MODULE_KEYS = ['hse_core', 'contractor_readiness', 'analytics_export', 'hazards_risk', 'incident_mgmt'] as const;
+/**
+ * SPEC.md §4.4's five module keys, the three entitlement states, and the tenant code shape (`NSM-01`). `hse` is the key
+ * the HSE entitlement actually carries in `core.tenant_entitlements` (a row keyed `hse_core` does not open HSE access),
+ * and `core`/`operations` are what the oldest live rows carry; the database accepts all eight, so this list does too.
+ */
+export const MODULE_KEYS = ['hse', 'hse_core', 'contractor_readiness', 'analytics_export', 'hazards_risk', 'incident_mgmt', 'core', 'operations'] as const;
 export const ENTITLEMENT_STATES = ['enabled', 'disabled', 'planned'] as const;
 export const COMPANY_STATUSES = ['active', 'suspended'] as const;
 export const OPERATOR_STATUSES = ['active', 'deactivated'] as const;

@@ -8,6 +8,9 @@ import { SupabaseAuthGuard } from '../src/identity/supabase-auth.guard';
 /** The caller every HTTP spec signs in as; the real guard is replaced so no token is ever verified. */
 export const USER_ID = '11111111-1111-4111-8111-111111111111';
 
+/** The membership the capability guard resolves for USER_ID in the active company unless a spec says otherwise. */
+export const MEMBERSHIP_ID = '44444444-4444-4444-8444-444444444444';
+
 export type RpcCall = { fn: string; args: Record<string, unknown> };
 export type SelectCall = { resource: string; query: Record<string, string>; profile?: string };
 
@@ -51,7 +54,11 @@ export async function buildApp(options: { authorize?: boolean } = {}): Promise<H
     select: jest.fn(async (resource: string, query: Record<string, string>, _token: string, profile?: string): Promise<unknown> => {
       sel.push({ resource, query, profile });
       if (Array.isArray(rows)) return rows;
-      return rows[resource] ?? [];
+      if (rows[resource]) return rows[resource];
+      // The capability guard reads the caller's membership id before it asks the database about a capability; a spec
+      // that does not stage v_memberships still gets the signed-in caller's own membership.
+      if (resource === 'v_memberships') return [{ membershipId: MEMBERSHIP_ID, status: 'active' }];
+      return [];
     }),
   };
 

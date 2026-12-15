@@ -43,6 +43,7 @@ export type ErrorCode =
   | 'invalid_transition'
   | 'code_taken'
   | 'email_exists'
+  | 'operator_invitation_required'
   | 'invitation_pending'
   | 'not_resendable'
   | 'scope_not_grantable'
@@ -103,6 +104,7 @@ export const ERROR_SPECS: Record<ErrorCode, ErrorSpec> = {
   invalid_transition: { status: 409, message: 'This record cannot move to that state from where it is now.', messageAr: 'لا يمكن نقل هذا السجل إلى هذه الحالة من وضعه الحالي.' },
   code_taken: { status: 409, message: 'This code is already used in the active company.', messageAr: 'هذا الرمز مستخدم بالفعل في الشركة النشطة.' },
   email_exists: { status: 409, message: 'This email address is already registered.', messageAr: 'هذا البريد الإلكتروني مسجل بالفعل.' },
+  operator_invitation_required: { status: 409, message: 'This address has no account yet. Issue a platform invitation to it first, then add the operator.', messageAr: 'لا يوجد حساب لهذا البريد الإلكتروني بعد. أصدر دعوة من المنصة إليه أولاً، ثم أضف المشغّل.' },
   invitation_pending: { status: 409, message: 'An invitation for this email address is already pending.', messageAr: 'توجد دعوة معلّقة بالفعل لهذا البريد الإلكتروني.' },
   not_resendable: { status: 409, message: 'Only an expired invitation can be resent.', messageAr: 'لا يمكن إعادة إرسال إلا الدعوة المنتهية.' },
   scope_not_grantable: { status: 409, message: 'This rule cannot be set at that scope.', messageAr: 'لا يمكن ضبط هذه القاعدة على ذلك النطاق.' },

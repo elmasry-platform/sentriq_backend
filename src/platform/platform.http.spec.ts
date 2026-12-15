@@ -104,6 +104,19 @@ describe('the platform control plane (CONTRACT §3)', () => {
     expect(res.body.error.messageAr).toMatch(/[\u0600-\u06FF]/);
   });
 
+  it('an operator address with no account answers the third outcome: the invitation path, not a field error', async () => {
+    h.setRpc((fn) => {
+      if (fn === 'platform_operator_add') {
+        throw new PostgrestError(400, '22023', 'validation_failed', undefined, 'no auth user for that email; issue a platform invitation first');
+      }
+      return null;
+    });
+    const res = await auth(request(h.app.getHttpServer()).post('/v1/platform/operators')).send({ name: 'Salma', email: 'nobody@example.com' });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('operator_invitation_required');
+    expect(res.body.error.messageAr).toContain('دعوة');
+  });
+
   it('an operator status outside active/deactivated is refused', async () => {
     const res = await auth(request(h.app.getHttpServer()).patch(`/v1/platform/operators/${P}/status`)).send({ status: 'paused' });
     expect(res.status).toBe(400);

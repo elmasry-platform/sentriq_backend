@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { apiError } from '../common/api-error';
 import { mapDbError } from '../common/db-errors';
 import { field, pick } from '../common/row';
-import { PostgrestService } from '../supabase/postgrest.service';
+import { normalizePostgrestError, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 import { AddOperatorDto, IssueInvitationDto, ListInvitationsQuery, OperatorStatusDto, PlatformInvitationStatusDto } from './dto';
 
 export interface OperatorDto {
@@ -72,13 +72,25 @@ export class PlatformOperatorsService {
     return rows.map(operatorDto);
   }
 
+  /**
+   * SPEC S29. `api.platform_operator_add` has three answers, not two: `owner_only` for a caller who is not the Platform
+   * Owner, `email_exists` for an address already on the roster, and `validation_failed` for an address with no
+   * `auth.users` row. The database does not create identities, so that third answer is not a field error: the operator
+   * has to be invited first, and the route says so with its own code instead of a generic validation failure.
+   */
   async addOperator(accessToken: string, d: AddOperatorDto): Promise<OperatorDto> {
-    const created = await this.run(
-      this.pg.rpcSingle<Record<string, unknown> | string>('platform_operator_add', {
+    let created: Record<string, unknown> | string | null;
+    try {
+      created = await this.pg.rpcSingle<Record<string, unknown> | string>('platform_operator_add', {
         p_name: d.name.trim(),
         p_email: d.email.trim().toLowerCase(),
-      }, accessToken),
-    );
+      }, accessToken);
+    } catch (e) {
+      // The DTO has already validated the body, so the only `validation_failed` this function raises is that address.
+      const error = normalizePostgrestError(e);
+      if (error instanceof PostgrestError && error.message === 'validation_failed') throw apiError('operator_invitation_required');
+      throw mapDbError(error, this.logger);
+    }
     const id = typeof created === 'string' ? created : field(created, 'id');
     return this.oneOperator(accessToken, id);
   }
