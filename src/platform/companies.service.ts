@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { apiError } from '../common/api-error';
 import { mapDbError } from '../common/db-errors';
 import { keysetFilter, listBody, nextCursor, PageRequest, pageRequest } from '../common/keyset';
-import { field, pick } from '../common/row';
+import { arabicOnly, field, pick } from '../common/row';
 import { PostgrestService } from '../supabase/postgrest.service';
 import { CompanyStatusDto, EntitlementPatchDto, ExceptionDto, ListCompaniesQuery, ProvisionCompanyDto, UpdateCompanyDto } from './dto';
 import { idOrModuleKey } from './identifier';
@@ -78,7 +78,7 @@ export function entitlementDto(row: Record<string, unknown>): EntitlementDto {
     id: field(row, 'id'),
     moduleKey: field(row, 'module_key', 'moduleKey'),
     name: field(row, 'name'),
-    nameAr: field(row, 'name_ar', 'nameAr'),
+    nameAr: arabicOnly(field(row, 'name_ar', 'nameAr'), field(row, 'name')),
     state: field(row, 'state'),
     durationDays: duration === undefined ? null : Number(duration),
     grantedDate: field(row, 'granted_date', 'grantedDate'),
@@ -92,7 +92,7 @@ export function exceptionDto(row: Record<string, unknown>): ExceptionDtoOut {
     targetPersonId: field(row, 'target_person_id', 'targetPersonId'),
     targetPersonName: field(row, 'target_person_name', 'targetPersonName'),
     capabilityName: field(row, 'capability_name', 'capabilityName'),
-    capabilityNameAr: field(row, 'capability_name_ar', 'capabilityNameAr'),
+    capabilityNameAr: arabicOnly(field(row, 'capability_name_ar', 'capabilityNameAr'), field(row, 'capability_name', 'capabilityName')),
     rationale: field(row, 'rationale'),
     expiresDate: field(row, 'expires_date', 'expiresDate'),
     configuredBy: field(row, 'configured_by', 'configuredBy'),

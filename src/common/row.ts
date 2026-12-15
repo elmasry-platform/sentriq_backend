@@ -27,3 +27,13 @@ export function toCamelRow(row: Record<string, unknown>): Record<string, unknown
   for (const [k, v] of Object.entries(row)) out[camelize(k)] = v;
   return out;
 }
+
+/**
+ * An `…Ar` field the database filled with the same text as the English one is not Arabic, and printing it inside an
+ * Arabic sentence is the defect this API refuses to pass on. Report it as absent instead, so the UI takes its own
+ * fallback path deliberately. `api.v_company_access_rules.capability_label_ar` and `api.v_company_entitlements.name_ar`
+ * are the two places the catalogue has no Arabic yet.
+ */
+export function arabicOnly<T>(ar: T, en: T): T | null {
+  return ar === en ? null : ar;
+}

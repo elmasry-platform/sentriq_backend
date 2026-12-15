@@ -4,6 +4,7 @@ import { mapDbError } from '../common/db-errors';
 import { pick } from '../common/row';
 import { PostgrestService } from '../supabase/postgrest.service';
 import { CsvColumn, toCsv } from './csv';
+import { companyHomeView, hseOverviewView } from './display';
 import { REPORT_DATASETS } from './journey.dto';
 
 /** One row of api.report_rows, shaped for CONTRACT §6 and SPEC S22. */
@@ -78,14 +79,17 @@ export const REPORT_COLUMNS: Record<(typeof REPORT_DATASETS)[number], readonly C
   ],
 };
 
-/** SPEC S22's denominator block: the UI prints these next to the numbers, so they are product text, not data. */
+/**
+ * SPEC S22's denominator block: the UI prints these next to the numbers, so they are product text, not data, and every
+ * phrase a person reads carries both languages. `source` stays a table name because it is an identifier, not copy.
+ */
 export const METRIC_DEFINITIONS = [
-  { metricKey: 'cohortCompletionPct', labelEn: 'Inspection completion (cohort)', labelAr: 'نسبة إتمام التفتيش (الدفعة)', numerator: 'inspections completed in the current cohort', denominator: 'inspections scheduled in the current cohort', rounding: 'nearest whole percent', source: 'hse.inspections' },
-  { metricKey: 'overallCompletionPct', labelEn: 'Inspection completion (all records)', labelAr: 'نسبة إتمام التفتيش (كل السجلات)', numerator: 'inspections completed', denominator: 'all inspections', rounding: 'nearest whole percent', source: 'hse.inspections' },
-  { metricKey: 'openFindingsCount', labelEn: 'Open findings', labelAr: 'الملاحظات المفتوحة', numerator: 'findings with status open', denominator: 'not a ratio', rounding: 'count', source: 'hse.findings' },
-  { metricKey: 'overdueActions', labelEn: 'Overdue corrective actions', labelAr: 'الإجراءات التصحيحية المتأخرة', numerator: 'actions past their closure due date and not closed', denominator: 'active actions', rounding: 'count', source: 'hse.corrective_actions' },
-  { metricKey: 'closedPct', labelEn: 'Corrective actions closed', labelAr: 'نسبة الإجراءات المغلقة', numerator: 'actions with status closed', denominator: 'all corrective actions', rounding: 'nearest whole percent', source: 'hse.corrective_actions' },
-  { metricKey: 'supervisorCoveragePct', labelEn: 'Supervisor coverage', labelAr: 'تغطية المشرفين', numerator: 'active engagements with an internal supervisor', denominator: 'active engagements', rounding: 'nearest whole percent, 100 when there are none', source: 'hse.person_engagements' },
+  { metricKey: 'cohortCompletionPct', labelEn: 'Inspection completion (cohort)', labelAr: 'نسبة إتمام التفتيش (الدفعة)', numeratorEn: 'inspections completed in the current cohort', numeratorAr: 'التفتيشات المكتملة في الدفعة الحالية', denominatorEn: 'inspections scheduled in the current cohort', denominatorAr: 'التفتيشات المجدولة في الدفعة الحالية', roundingEn: 'nearest whole percent', roundingAr: 'أقرب نسبة صحيحة', source: 'hse.inspections' },
+  { metricKey: 'overallCompletionPct', labelEn: 'Inspection completion (all records)', labelAr: 'نسبة إتمام التفتيش (كل السجلات)', numeratorEn: 'inspections completed', numeratorAr: 'التفتيشات المكتملة', denominatorEn: 'all inspections', denominatorAr: 'جميع التفتيشات', roundingEn: 'nearest whole percent', roundingAr: 'أقرب نسبة صحيحة', source: 'hse.inspections' },
+  { metricKey: 'openFindingsCount', labelEn: 'Open findings', labelAr: 'الملاحظات المفتوحة', numeratorEn: 'findings with status open', numeratorAr: 'الملاحظات المفتوحة', denominatorEn: 'not a ratio', denominatorAr: 'ليست نسبة', roundingEn: 'count', roundingAr: 'عدد', source: 'hse.findings' },
+  { metricKey: 'overdueActions', labelEn: 'Overdue corrective actions', labelAr: 'الإجراءات التصحيحية المتأخرة', numeratorEn: 'actions past their closure due date and not closed', numeratorAr: 'الإجراءات التي تجاوزت تاريخ استحقاق الإغلاق ولم تُغلق', denominatorEn: 'active actions', denominatorAr: 'الإجراءات النشطة', roundingEn: 'count', roundingAr: 'عدد', source: 'hse.corrective_actions' },
+  { metricKey: 'closedPct', labelEn: 'Corrective actions closed', labelAr: 'نسبة الإجراءات المغلقة', numeratorEn: 'actions with status closed', numeratorAr: 'الإجراءات المغلقة', denominatorEn: 'all corrective actions', denominatorAr: 'جميع الإجراءات التصحيحية', roundingEn: 'nearest whole percent', roundingAr: 'أقرب نسبة صحيحة', source: 'hse.corrective_actions' },
+  { metricKey: 'supervisorCoveragePct', labelEn: 'Supervisor coverage', labelAr: 'تغطية المشرفين', numeratorEn: 'active engagements with an internal supervisor', numeratorAr: 'الارتباطات النشطة التي لها مشرف داخلي', denominatorEn: 'active engagements', denominatorAr: 'الارتباطات النشطة', roundingEn: 'nearest whole percent, 100 when there are none', roundingAr: 'أقرب نسبة صحيحة، و100 عند عدم وجود ارتباطات', source: 'hse.person_engagements' },
 ] as const;
 
 function reportRow(row: Record<string, unknown>): ReportRow {
@@ -131,7 +135,7 @@ export class JourneyReportsService {
   async companyHome(accessToken: string, tenantId: string) {
     const result = await this.run(this.pg.rpcSingle<Record<string, unknown> | null>('hse_dashboard_company_home', { p_tenant: tenantId }, accessToken));
     if (!result || typeof result !== 'object') throw apiError('database_error');
-    return result;
+    return companyHomeView(result);
   }
 
   /** GET /v1/dashboard/hse-overview (SPEC S09): metrics, pipeline, intervention queue and the two charts. */
@@ -140,7 +144,7 @@ export class JourneyReportsService {
       this.pg.rpcSingle<Record<string, unknown> | null>('hse_dashboard_overview', { p_tenant: tenantId, p_site: siteId ?? null }, accessToken),
     );
     if (!result || typeof result !== 'object') throw apiError('database_error');
-    return result;
+    return hseOverviewView(result);
   }
 
   /** GET /v1/reports/definitions: the denominators the UI must print. */

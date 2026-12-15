@@ -291,6 +291,14 @@ Every route added for the new journey answers `{ code, error: { code, message, m
 | person_not_found / entitlement_not_found / operator_not_found / invitation_not_found | 404 | same | Nothing in this company matches the address or the module key you gave. | لا يوجد في هذه الشركة ما يطابق البريد الإلكتروني أو مفتاح الوحدة الذي أدخلته. |
 | ambiguous_person / ambiguous_entitlement / ambiguous_operator / ambiguous_invitation | 409 | same | More than one record matches what you gave. Choose the record by its id. | أكثر من سجل يطابق ما أدخلته. اختر السجل بمعرّفه. |
 
+Display copy: every field a person reads is bilingual (`…En`/`…Ar`) or a stable key with the values to compose it.
+Two shapes changed for that reason and are documented in `docs/journey-display-copy.md`: the HSE overview's
+`interventionQueue[]` sends `dueDate` + `dueBucket` (`overdue`|`today`|`in_days`) + `dueInDays` instead of a formatted
+English `dueLabel`, and Company Home's `activity[]` sends `summaryEn/summaryAr` + `actionEn/actionAr` and no
+`actorName`/`actorInitials` (the database filled those with English action text, not a person). `GET /v1/reports/definitions`
+is bilingual in every field, and the capability and module labels that the catalogue has no Arabic for come back as
+`null` rather than English in an `…Ar` field, so fall back to `capabilityKey` / `moduleKey`.
+
 Two response shapes the runner depends on: `POST /v1/inspections` answers `{id, code, status, responses, revision}` and
 `PUT /v1/inspections/:id/responses` answers `{savedAt, answeredCount, totalCount, revision}`. Start and save both move the
 row's revision and the database functions do not return it, so the routes read it back: send that `revision` with the

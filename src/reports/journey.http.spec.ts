@@ -11,7 +11,7 @@ const companyHome = {
   readiness: { steps: [{ number: '01', key: 'profile', titleEn: 'Company profile', titleAr: 'ملف الشركة', detailEn: 'Complete', detailAr: 'مكتمل', status: 'complete', ctaEn: 'Open', ctaAr: 'فتح', route: '/company/home' }], completedCount: 3, totalCount: 7, percentage: 43 },
   siteRollups: [{ siteId: S, code: 'NSM-PN', name: 'Plant North', orgUnitLinkCount: 2, peopleCount: 18, supervisorCoveragePct: 100, openFindingsCount: 3, cohortInspectionsTotal: 6, cohortInspectionsCompleted: 5, inspectionCompletionPct: 83 }],
   entitlements: [{ moduleKey: 'hse_core', state: 'enabled' }],
-  activity: [{ id: 'a1', timestamp: '2026-12-15T09:38:00Z', actorName: 'Nour Samir', actorInitials: 'NS', category: 'inspection', summaryEn: 'Inspection submitted', summaryAr: 'تم إرسال تفتيش', targetRoute: '/hse/inspections', recordCode: 'INS-2026-101' }],
+  activity: [{ id: 'a1', timestamp: '2026-12-15T09:38:00Z', actorName: 'Inspection submitted', actorInitials: 'IN', category: 'inspection', summaryEn: 'Inspection submitted', summaryAr: 'تم إرسال تفتيش', targetRoute: '/hse/inspections', recordCode: null }],
 };
 
 const hseOverview = {
@@ -38,7 +38,15 @@ describe('the anchor dashboards, the metric definitions and the CSV exports (CON
     expect(res.status).toBe(200);
     expect(res.body.readiness).toMatchObject({ completedCount: 3, totalCount: 7, percentage: 43 });
     expect(res.body.siteRollups[0]).toMatchObject({ code: 'NSM-PN', supervisorCoveragePct: 100 });
-    expect(res.body.activity[0]).toMatchObject({ recordCode: 'INS-2026-101' });
+    // The activity item is bilingual and keyed; the English action text the database puts in actorName is not a person
+    // and does not reach the wire (see docs/journey-display-copy.md).
+    expect(res.body.activity[0]).toEqual({
+      id: 'a1', timestamp: '2026-12-15T09:38:00Z', category: 'inspection',
+      summaryEn: 'Inspection submitted', summaryAr: 'تم إرسال تفتيش',
+      actionEn: 'Inspection submitted', actionAr: 'تم إرسال تفتيش', targetRoute: '/hse/inspections',
+    });
+    expect(res.body.activity[0]).not.toHaveProperty('actorName');
+    expect(res.body.activity[0]).not.toHaveProperty('recordCode');
     expect(h.rpc.find((c) => c.fn === 'hse_dashboard_company_home')?.args).toEqual({ p_tenant: T });
   });
 
@@ -48,6 +56,12 @@ describe('the anchor dashboards, the metric definitions and the CSV exports (CON
     expect(res.status).toBe(200);
     expect(res.body.inspections).toMatchObject({ cohortCompletionPct: 78, targetPct: 90 });
     expect(res.body.charts.completionBySite[0].belowTarget).toBe(true);
+    // The queue item carries a bucket and a day count instead of the database's English sentence, and a resolved date.
+    expect(res.body.interventionQueue[0]).toEqual({
+      type: 'action', code: 'ACT-101', title: 'Replace guard', siteId: S, priority: 'critical',
+      route: '/hse/actions/act-101', dueBucket: 'overdue', dueInDays: -9, dueDate: '2026-12-06',
+    });
+    expect(res.body.interventionQueue[0]).not.toHaveProperty('dueLabel');
     expect(h.rpc[0]).toMatchObject({ fn: 'authorize', args: { p_permission_key: 'hse.dashboard.read', p_action: 'read' } });
     expect(h.rpc.find((c) => c.fn === 'hse_dashboard_overview')?.args).toEqual({ p_tenant: T, p_site: S });
 
@@ -62,9 +76,14 @@ describe('the anchor dashboards, the metric definitions and the CSV exports (CON
     expect(res.status).toBe(200);
     expect(res.body.items).toHaveLength(METRIC_DEFINITIONS.length);
     for (const item of res.body.items) {
-      expect(typeof item.numerator).toBe('string');
-      expect(typeof item.denominator).toBe('string');
-      expect(item.labelAr).toMatch(/[\u0600-\u06FF]/);
+      // Every phrase a person reads is bilingual: nothing is English-only prose.
+      for (const key of ['labelEn', 'labelAr', 'numeratorEn', 'numeratorAr', 'denominatorEn', 'denominatorAr', 'roundingEn', 'roundingAr']) {
+        expect(typeof item[key]).toBe('string');
+      }
+      for (const key of ['labelAr', 'numeratorAr', 'denominatorAr', 'roundingAr']) expect(item[key]).toMatch(/[\u0600-\u06FF]/);
+      expect(item).not.toHaveProperty('numerator');
+      expect(item).not.toHaveProperty('rounding');
+      expect(item.metricKey).toMatch(/^[A-Za-z]+$/);
     }
   });
 
