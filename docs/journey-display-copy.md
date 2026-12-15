@@ -11,33 +11,33 @@ are.
 
 ### 1. The HSE overview's intervention queue (CONTRACT §6 shape change)
 
-`interventionQueue[]` used to carry `dueLabel`, an English sentence the database formats (`Overdue 9d`, `Due today`,
-`Due in 3d`). It now carries:
+`interventionQueue[]` used to carry `dueLabel`, an English sentence the database formatted (`Overdue 9d`, `Due today`,
+`Due in 3d`). The database now sends the facts instead, and the route adds the one derived value:
 
-| Field | Meaning |
-|---|---|
-| `dueDate` | the date it is due, resolved against the dashboard's own `asOfDate`; null when the sentence was not one the API recognises |
-| `dueBucket` | `overdue` \| `today` \| `in_days`; null when unrecognised |
-| `dueInDays` | negative when overdue, 0 today, positive when still ahead; null when unrecognised |
+| Field | Source | Meaning |
+|---|---|---|
+| `dueDate` | database | the date the item is due, resolved against the dashboard's own `asOfDate` |
+| `daysUntilDue` | database | `dueDate` minus that same `asOfDate`: negative when past due, 0 today |
+| `dueBucket` | this API | `overdue` (negative), `today` (0), `in_days` (positive); null when there is no day count |
 
-The UI writes the sentence in the reader's language. `dueLabel` is gone from the wire.
+The bucket is computed in one place (`dueBucketOf` in `src/reports/display.ts`) so every client agrees on what "overdue"
+means, and the UI writes the sentence in the reader's language. `dueLabel` is gone from the wire, and this API no longer
+parses any English text to get a date.
 
-The database still sends the sentence, so `src/reports/display.ts` reads it with three anchored patterns and derives the
-date from `asOfDate`. That is a stopgap, not a design: **the database PR should send `dueDate` itself**, and when it does
-the parse goes away and nothing else changes. An unrecognised sentence yields nulls rather than a guess.
+**Known limit, reported by the database:** an overdue action cannot be staged through the public surface, because action
+create refuses a past due date and the update guard refuses moving a due date backwards. A negative `daysUntilDue` is
+therefore unproven end to end; the negative branch of the bucket is covered by unit tests only.
 
 ### 2. Company Home's activity feed
 
-The database fills `actorName` with the English action text and derives `actorInitials` from that text, so neither field
-is a person. `summaryEn`/`summaryAr` already carry the action bilingually. Each item is now:
+The feed used to fill `actorName` with the English action text and derive `actorInitials` from it, so neither field was a
+person. The database now resolves the actor from `audit.events.actor_person_id` (falling back to the membership, then the
+user id) and sends `actorName`, `actorInitials` and `actorRole`. Each item is:
 
-`{ id, timestamp, category, summaryEn, summaryAr, actionEn, actionAr, targetRoute }`
+`{ id, timestamp, actorName, actorInitials, actorRole, category, summaryEn, summaryAr, targetRoute }`
 
-`actorName`, `actorInitials` and the always-null `recordCode` are dropped. When the database sends no Arabic, `actionAr`
-falls back to the English sentence rather than being invented.
-
-Database follow-up: `audit.events` has `actor_person_id`, so the dashboard could join a real display name and the avatar
-initials. Until it does, this API sends no person field rather than an English sentence in one.
+All three actor fields are null when no person resolves, and this API leaves them null: it never substitutes the action
+text for a name. What happened is the bilingual `summaryEn`/`summaryAr` pair. The always-null `recordCode` is dropped.
 
 ### 3. `GET /v1/reports/definitions`
 
@@ -60,6 +60,7 @@ fall back to the stable key (`capabilityKey`, `moduleKey`, `capabilityName`), wh
 | Response | Why it already satisfies the rule |
 |---|---|
 | Company Home `readiness.steps` | The database sends `titleEn/titleAr`, `detailEn/detailAr`, `ctaEn/ctaAr`, a `status` key (`complete`, `action_needed`, `in_progress`), `key` and `route`. Nothing English-only. The Arabic screen shows English only if the client reads the `…En` fields. |
+| Company Home `activity[].actorRole` | A membership role key (`company_superadmin`, `hse_reviewer`, ...), which the UI names. |
 | Company Home `siteRollups` | Counts, percentages and the site's own `code`/`name`. The sentence a panel shows ("3 sites recorded") is the client's to compose from `peopleCount`, `orgUnitLinkCount` and the other counts; no such sentence exists in this payload. |
 | `charts` | Week starts, counts, site names and `belowTarget`. Labels are the UI's. |
 | `pipeline.stages` | `key` plus `count`. |

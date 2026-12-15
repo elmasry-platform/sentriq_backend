@@ -1,42 +1,55 @@
-import { companyHomeView, dueOf, hseOverviewView } from './display';
+import { companyHomeView, dueBucketOf, hseOverviewView } from './display';
 
 describe('display copy: nothing English-only reaches a screen', () => {
-  it('turns each of the three due sentences into a bucket, a day count and a date', () => {
-    expect(dueOf('Overdue 9d', '2026-12-15')).toEqual({ dueBucket: 'overdue', dueInDays: -9, dueDate: '2026-12-06' });
-    expect(dueOf('Due today', '2026-12-15')).toEqual({ dueBucket: 'today', dueInDays: 0, dueDate: '2026-12-15' });
-    expect(dueOf('Due in 3d', '2026-12-15')).toEqual({ dueBucket: 'in_days', dueInDays: 3, dueDate: '2026-12-18' });
+  it('buckets the day count the database sends, with the boundaries exact', () => {
+    expect(dueBucketOf(-9)).toBe('overdue');
+    expect(dueBucketOf(-1)).toBe('overdue');
+    expect(dueBucketOf(0)).toBe('today');
+    expect(dueBucketOf(1)).toBe('in_days');
+    expect(dueBucketOf(3)).toBe('in_days');
   });
 
-  it('crosses a month boundary without drifting', () => {
-    expect(dueOf('Due in 3d', '2026-12-30')).toMatchObject({ dueDate: '2027-01-02' });
+  it('answers null rather than a guess when there is no day count', () => {
+    expect(dueBucketOf(null)).toBeNull();
+    expect(dueBucketOf(undefined)).toBeNull();
+    expect(dueBucketOf('later')).toBeNull();
   });
 
-  it('answers nulls rather than guessing when the sentence is not one it knows', () => {
-    expect(dueOf('Due whenever', '2026-12-15')).toEqual({ dueBucket: null, dueInDays: null, dueDate: null });
-    expect(dueOf(undefined, '2026-12-15')).toEqual({ dueBucket: null, dueInDays: null, dueDate: null });
-    expect(dueOf('Due in 3d', null)).toMatchObject({ dueBucket: 'in_days', dueInDays: 3, dueDate: null });
-  });
-
-  it('drops the queue item label and keeps every other field', () => {
+  it('passes dueDate and daysUntilDue through and adds the bucket, dropping any label', () => {
     const view = hseOverviewView({
       asOfDate: '2026-12-15',
-      interventionQueue: [{ type: 'action', code: 'ACT-101', dueLabel: 'Due in 3d', route: '/hse/actions/a1' }],
-    }) as { interventionQueue: unknown[] };
-    expect(view.interventionQueue).toEqual([{ type: 'action', code: 'ACT-101', route: '/hse/actions/a1', dueBucket: 'in_days', dueInDays: 3, dueDate: '2026-12-18' }]);
+      interventionQueue: [
+        { type: 'action', code: 'ACT-101', dueDate: '2026-12-06', daysUntilDue: -9, route: '/hse/actions/a1' },
+        { type: 'action', code: 'ACT-102', dueDate: '2026-12-15', daysUntilDue: 0, route: '/hse/actions/a2' },
+        { type: 'action', code: 'ACT-103', dueDate: '2026-12-18', daysUntilDue: 3, route: '/hse/actions/a3', dueLabel: 'stale' },
+      ],
+    }) as { interventionQueue: Record<string, unknown>[] };
+    expect(view.interventionQueue).toEqual([
+      { type: 'action', code: 'ACT-101', dueDate: '2026-12-06', daysUntilDue: -9, route: '/hse/actions/a1', dueBucket: 'overdue' },
+      { type: 'action', code: 'ACT-102', dueDate: '2026-12-15', daysUntilDue: 0, route: '/hse/actions/a2', dueBucket: 'today' },
+      { type: 'action', code: 'ACT-103', dueDate: '2026-12-18', daysUntilDue: 3, route: '/hse/actions/a3', dueBucket: 'in_days' },
+    ]);
   });
 
-  it('sends the activity action in both languages and drops the fields the database mislabels', () => {
+  it('carries the person the database resolved, and nulls when it resolved none', () => {
     const view = companyHomeView({
-      activity: [{ id: 'a1', timestamp: 't', actorName: 'Inspection submitted', actorInitials: 'IN', category: 'inspection', summaryEn: 'Inspection submitted', summaryAr: 'تم إرسال تفتيش', targetRoute: '/hse/inspections', recordCode: null }],
-    }) as { activity: unknown[] };
-    expect(view.activity).toEqual([
-      { id: 'a1', timestamp: 't', category: 'inspection', summaryEn: 'Inspection submitted', summaryAr: 'تم إرسال تفتيش', actionEn: 'Inspection submitted', actionAr: 'تم إرسال تفتيش', targetRoute: '/hse/inspections' },
-    ]);
+      activity: [
+        { id: 'a1', timestamp: 't', actorName: 'Nour Samir', actorInitials: 'NS', actorRole: 'hse_reviewer', category: 'inspection', summaryEn: 'Inspection submitted', summaryAr: 'تم إرسال تفتيش', targetRoute: '/hse/inspections', recordCode: null },
+        { id: 'a2', timestamp: 't', actorName: null, actorInitials: null, actorRole: null, category: 'site', summaryEn: 'Site created', summaryAr: 'تم إنشاء موقع', targetRoute: '/company/sites', recordCode: null },
+      ],
+    }) as { activity: Record<string, unknown>[] };
+    expect(view.activity[0]).toEqual({
+      id: 'a1', timestamp: 't', actorName: 'Nour Samir', actorInitials: 'NS', actorRole: 'hse_reviewer',
+      category: 'inspection', summaryEn: 'Inspection submitted', summaryAr: 'تم إرسال تفتيش', targetRoute: '/hse/inspections',
+    });
+    // No person resolves: the name stays null and the action text is never borrowed as one.
+    expect(view.activity[1]).toMatchObject({ actorName: null, actorInitials: null, actorRole: null, summaryEn: 'Site created' });
+    expect(view.activity[0]).not.toHaveProperty('recordCode');
   });
 
   it('falls back to the English sentence when the database sent no Arabic, rather than inventing one', () => {
     const view = companyHomeView({ activity: [{ id: 'a2', summaryEn: 'Site created' }] }) as { activity: Record<string, unknown>[] };
-    expect(view.activity[0]).toMatchObject({ actionEn: 'Site created', actionAr: 'Site created' });
+    expect(view.activity[0]).toMatchObject({ summaryEn: 'Site created', summaryAr: 'Site created' });
   });
 
   it('leaves the readiness steps alone: they already carry both languages and a state key', () => {

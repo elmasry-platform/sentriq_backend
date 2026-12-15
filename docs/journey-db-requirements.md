@@ -62,7 +62,7 @@ Argument names are `p_*`; every function is `security definer`, granted to `auth
 | `hse_inspection_save_responses` | `p_inspection, p_responses, p_revision` | `inspection_not_in_progress`, `unknown_question`, `stale_revision`; the route adds the new `revision` |
 | `hse_inspection_submit` | `p_inspection, p_responses, p_revision` | returns `{finding_ids, codes}`; `already_submitted` |
 | `hse_dashboard_company_home` | `p_tenant` | returns the SPEC S02 object: `readiness` (steps + counts + percentage), `siteRollups`, `entitlements`, `activity`, `asOfDate` |
-| `hse_dashboard_overview` | `p_tenant, p_site` | returns the CONTRACT §6 object: `inspections`, `findings`, `actions`, `pipeline`, `interventionQueue`, `charts`, `asOfDate`. The route replaces the queue's English `dueLabel` with `dueDate`/`dueBucket`/`dueInDays` (see `docs/journey-display-copy.md`), so the database should send `dueDate` itself |
+| `hse_dashboard_overview` | `p_tenant, p_site` | returns the CONTRACT §6 object: `inspections`, `findings`, `actions`, `pipeline`, `interventionQueue`, `charts`, `asOfDate`. The queue item carries `dueDate` and `daysUntilDue` from the database, and the route adds `dueBucket` (see `docs/journey-display-copy.md`) |
 | `report_rows` | `p_tenant, p_dataset, p_site` | `p_dataset` in `inspections\|findings\|actions`; returns the SPEC S22 column set for that dataset, tenant-filtered and ordered by code |
 
 ## Reconciled against the database PR (elmasry-platform/sentriq #47, `feat/new-journey-database`, head 66d0443)

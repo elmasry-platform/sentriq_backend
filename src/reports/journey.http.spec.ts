@@ -11,7 +11,7 @@ const companyHome = {
   readiness: { steps: [{ number: '01', key: 'profile', titleEn: 'Company profile', titleAr: 'ملف الشركة', detailEn: 'Complete', detailAr: 'مكتمل', status: 'complete', ctaEn: 'Open', ctaAr: 'فتح', route: '/company/home' }], completedCount: 3, totalCount: 7, percentage: 43 },
   siteRollups: [{ siteId: S, code: 'NSM-PN', name: 'Plant North', orgUnitLinkCount: 2, peopleCount: 18, supervisorCoveragePct: 100, openFindingsCount: 3, cohortInspectionsTotal: 6, cohortInspectionsCompleted: 5, inspectionCompletionPct: 83 }],
   entitlements: [{ moduleKey: 'hse_core', state: 'enabled' }],
-  activity: [{ id: 'a1', timestamp: '2026-12-15T09:38:00Z', actorName: 'Inspection submitted', actorInitials: 'IN', category: 'inspection', summaryEn: 'Inspection submitted', summaryAr: 'تم إرسال تفتيش', targetRoute: '/hse/inspections', recordCode: null }],
+  activity: [{ id: 'a1', timestamp: '2026-12-15T09:38:00Z', actorName: 'Nour Samir', actorInitials: 'NS', actorRole: 'hse_reviewer', category: 'inspection', summaryEn: 'Inspection submitted', summaryAr: 'تم إرسال تفتيش', targetRoute: '/hse/inspections', recordCode: null }],
 };
 
 const hseOverview = {
@@ -20,7 +20,7 @@ const hseOverview = {
   findings: { total: 159, open: 38, underReview: 9, closed: 112, criticalOpen: 4 },
   actions: { total: 111, open: 7, inProgress: 16, closureRequested: 4, closed: 84, active: 27, overdue: 12, oldestOverdueDays: 9, closedPct: 76 },
   pipeline: { stages: [{ key: 'inspection', count: 64 }, { key: 'finding', count: 159 }, { key: 'action', count: 111 }, { key: 'closure_requested', count: 4 }, { key: 'verified_closed', count: 84 }] },
-  interventionQueue: [{ type: 'action', code: 'ACT-101', title: 'Replace guard', siteId: S, priority: 'critical', dueLabel: 'Overdue 9d', route: '/hse/actions/act-101' }],
+  interventionQueue: [{ type: 'action', code: 'ACT-101', title: 'Replace guard', siteId: S, priority: 'critical', dueDate: '2026-12-06', daysUntilDue: -9, route: '/hse/actions/act-101' }],
   charts: { raisedVsClosed: [{ weekStart: '2026-10-20', raised: 12, closed: 9 }], completionBySite: [{ siteId: S, name: 'Plant North', pct: 83, belowTarget: true }] },
 };
 
@@ -41,11 +41,9 @@ describe('the anchor dashboards, the metric definitions and the CSV exports (CON
     // The activity item is bilingual and keyed; the English action text the database puts in actorName is not a person
     // and does not reach the wire (see docs/journey-display-copy.md).
     expect(res.body.activity[0]).toEqual({
-      id: 'a1', timestamp: '2026-12-15T09:38:00Z', category: 'inspection',
-      summaryEn: 'Inspection submitted', summaryAr: 'تم إرسال تفتيش',
-      actionEn: 'Inspection submitted', actionAr: 'تم إرسال تفتيش', targetRoute: '/hse/inspections',
+      id: 'a1', timestamp: '2026-12-15T09:38:00Z', actorName: 'Nour Samir', actorInitials: 'NS', actorRole: 'hse_reviewer',
+      category: 'inspection', summaryEn: 'Inspection submitted', summaryAr: 'تم إرسال تفتيش', targetRoute: '/hse/inspections',
     });
-    expect(res.body.activity[0]).not.toHaveProperty('actorName');
     expect(res.body.activity[0]).not.toHaveProperty('recordCode');
     expect(h.rpc.find((c) => c.fn === 'hse_dashboard_company_home')?.args).toEqual({ p_tenant: T });
   });
@@ -56,10 +54,10 @@ describe('the anchor dashboards, the metric definitions and the CSV exports (CON
     expect(res.status).toBe(200);
     expect(res.body.inspections).toMatchObject({ cohortCompletionPct: 78, targetPct: 90 });
     expect(res.body.charts.completionBySite[0].belowTarget).toBe(true);
-    // The queue item carries a bucket and a day count instead of the database's English sentence, and a resolved date.
+    // The queue item carries the date and the day count the database sends, plus the bucket; no formatted sentence.
     expect(res.body.interventionQueue[0]).toEqual({
       type: 'action', code: 'ACT-101', title: 'Replace guard', siteId: S, priority: 'critical',
-      route: '/hse/actions/act-101', dueBucket: 'overdue', dueInDays: -9, dueDate: '2026-12-06',
+      dueDate: '2026-12-06', daysUntilDue: -9, route: '/hse/actions/act-101', dueBucket: 'overdue',
     });
     expect(res.body.interventionQueue[0]).not.toHaveProperty('dueLabel');
     expect(h.rpc[0]).toMatchObject({ fn: 'authorize', args: { p_permission_key: 'hse.dashboard.read', p_action: 'read' } });

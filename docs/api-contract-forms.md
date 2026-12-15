@@ -293,9 +293,9 @@ Every route added for the new journey answers `{ code, error: { code, message, m
 
 Display copy: every field a person reads is bilingual (`…En`/`…Ar`) or a stable key with the values to compose it.
 Two shapes changed for that reason and are documented in `docs/journey-display-copy.md`: the HSE overview's
-`interventionQueue[]` sends `dueDate` + `dueBucket` (`overdue`|`today`|`in_days`) + `dueInDays` instead of a formatted
-English `dueLabel`, and Company Home's `activity[]` sends `summaryEn/summaryAr` + `actionEn/actionAr` and no
-`actorName`/`actorInitials` (the database filled those with English action text, not a person). `GET /v1/reports/definitions`
+`interventionQueue[]` sends `dueDate` + `daysUntilDue` from the database plus a `dueBucket` (`overdue`|`today`|`in_days`)
+computed here, instead of a formatted English `dueLabel`, and Company Home's `activity[]` carries the person the database
+resolved (`actorName`, `actorInitials`, `actorRole`, all null when none resolves) plus `summaryEn/summaryAr`. `GET /v1/reports/definitions`
 is bilingual in every field, and the capability and module labels that the catalogue has no Arabic for come back as
 `null` rather than English in an `…Ar` field, so fall back to `capabilityKey` / `moduleKey`.
 
