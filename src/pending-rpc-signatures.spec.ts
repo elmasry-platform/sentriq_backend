@@ -18,6 +18,7 @@ import { AccessService } from './access/access.service';
 import { FormJourneyService } from './forms/journey.service';
 import { FindingsService } from './findings/findings.service';
 import { InspectionJourneyService } from './inspections/journey.service';
+import { JourneyReportsService } from './reports/journey.service';
 
 type Sig = { verified: boolean; required: string[]; optional: string[]; sent: string[] };
 const sigs = JSON.parse(readFileSync(join(__dirname, '../test/fixtures-rpc-signatures-pending.json'), 'utf8')).functions as Record<string, Sig>;
@@ -101,6 +102,10 @@ beforeAll(async () => {
   await go(inspections.start('t', U, { formId: U, siteId: U } as never));
   await go(inspections.saveResponses('t', U, { responses: [], revision: 1 } as never));
   await go(inspections.submit('t', U, { responses: [], revision: 1 } as never));
+  const journey = new JourneyReportsService(pg);
+  await go(journey.companyHome('t', U));
+  await go(journey.hseOverview('t', U, U));
+  await go(journey.csv('t', U, 'inspections', U));
 });
 
 describe('RPC argument names match the DB signatures (functions not yet on TEST)', () => {

@@ -94,7 +94,7 @@ describe('company access, invitations and the module view (CONTRACT §4.3)', () 
     expect(ent.body.items[0]).toMatchObject({ moduleKey: 'hse_core', state: 'enabled', durationDays: 365 });
     h.rpc.length = 0;
     await get('/v1/company/exceptions');
-    expect(h.rpc[0]).toMatchObject({ fn: 'authorize', args: { p_permission_key: 'view_company_entitlements', p_action: 'read' } });
+    expect(h.rpc[0]).toMatchObject({ fn: 'authorize', args: { p_permission_key: 'core.entitlements.read', p_action: 'read' } });
     expect(h.sel[h.sel.length - 1].resource).toBe('v_superadmin_exceptions');
   });
 });

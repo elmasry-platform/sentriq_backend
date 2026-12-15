@@ -1006,6 +1006,36 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_definer',
     classifications: ['not_proven'],
   },
+  hse_dashboard_company_home: {
+    kind: 'rpc',
+    caller: 'backend',
+    migration: '202612150001-017 (database PR, SCHEMA.md §1)',
+    status: 'pending',
+    args: ['p_tenant'],
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    classifications: ['not_proven'],
+  },
+  hse_dashboard_overview: {
+    kind: 'rpc',
+    caller: 'backend',
+    migration: '202612150001-017 (database PR, SCHEMA.md §1)',
+    status: 'pending',
+    args: ['p_tenant', 'p_site'],
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    classifications: ['not_proven'],
+  },
+  report_rows: {
+    kind: 'rpc',
+    caller: 'backend',
+    migration: '202612150001-017 (database PR, SCHEMA.md §1)',
+    status: 'pending',
+    args: ['p_tenant', 'p_dataset', 'p_site'],
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    classifications: ['not_proven'],
+  },
 };
 
 /** Every DB object this change adds and the database PR must create. `pendingDbObjects()` must equal exactly this list. */
@@ -1054,6 +1084,9 @@ export const JOURNEY_PENDING_OBJECTS: readonly string[] = [
   'hse_inspection_start',
   'hse_inspection_save_responses',
   'hse_inspection_submit',
+  'hse_dashboard_company_home',
+  'hse_dashboard_overview',
+  'report_rows',
 ];
 
 export const pendingDbObjects = () =>

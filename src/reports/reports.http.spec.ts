@@ -175,24 +175,8 @@ describe('dashboard and reports over HTTP (DB mocked)', () => {
     expect(seen).toHaveLength(0);
   });
 
-  it('the CSV download answers as a file, not as JSON', async () => {
-    const res = await request(app.getHttpServer()).get(`/v1/reports/actions.csv?tenantId=${T}`).set('Authorization', 'Bearer tok');
-    expect(res.status).toBe(200);
-    expect(res.headers['content-type']).toContain('text/csv');
-    expect(res.headers['content-disposition']).toContain('attachment');
-    expect(res.text).toContain('Opened,Site,Action,Owner,Priority,Status,Due,Overdue,Last moved,Action ID');
-    expect(res.text).toContain('Replace extinguisher');
-  });
-
-  it('a caller the database refuses gets a 403 on the report, not an empty file', async () => {
-    jest.spyOn(globalThis, 'fetch').mockImplementation((url: unknown) => {
-      if (String(url).includes('/auth/v1/user')) return Promise.resolve(authResponse);
-      return Promise.resolve(json({ message: 'permission denied', code: '42501' }, 403));
-    });
-    const res = await request(app.getHttpServer()).get(`/v1/reports/findings.csv?tenantId=${T}`).set('Authorization', 'Bearer tok');
-    expect(res.status).toBe(403);
-    expect(res.headers['content-disposition']).toBeUndefined();
-  });
+  // The two CSV downloads moved to one route with SPEC S22's column order; they are covered in journey.http.spec.ts,
+  // including the file headers and the refusal that must not arrive as an empty file.
 
   it('neutralizes CSV formula injection cells across =, +, -, @, tab, and space-prefixed formulas (F-BE-08)', async () => {
     const evilRows = [

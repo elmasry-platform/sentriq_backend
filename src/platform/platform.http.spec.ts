@@ -17,10 +17,10 @@ describe('the platform control plane (CONTRACT §3)', () => {
 
   it('every platform route asks the database for the platform capability before it does anything', async () => {
     await auth(request(h.app.getHttpServer()).get('/v1/platform/companies'));
-    expect(authorizeCall()?.args).toEqual({ p_tenant_id: null, p_permission_key: 'manage_platform_tenants', p_action: 'read', p_site_id: null, p_org_unit_id: null, p_task_kind: null, p_task_id: null });
+    expect(authorizeCall()?.args).toEqual({ p_tenant_id: null, p_permission_key: 'platform.tenants.manage', p_action: 'read', p_site_id: null, p_org_unit_id: null, p_task_kind: null, p_task_id: null });
     h.rpc.length = 0;
     await auth(request(h.app.getHttpServer()).post('/v1/platform/operators')).send({ name: 'Salma', email: 's@example.com' });
-    expect(authorizeCall()?.args).toMatchObject({ p_permission_key: 'manage_platform_tenants', p_action: 'write' });
+    expect(authorizeCall()?.args).toMatchObject({ p_permission_key: 'platform.tenants.manage', p_action: 'write' });
   });
 
   it('a denied capability is 403 capability_denied and no write is attempted', async () => {

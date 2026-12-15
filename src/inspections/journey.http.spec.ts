@@ -46,7 +46,7 @@ describe('the HSE journey routes (CONTRACT §5)', () => {
       const res = await auth(request(h.app.getHttpServer()).post(`/v1/forms/${F}/publish`)).send({ revision: 2 });
       expect(res.status).toBe(403);
       expect(res.body.error.code).toBe('capability_denied');
-      expect(h.rpc.find((c) => c.fn === 'authorize')?.args).toMatchObject({ p_permission_key: 'publish_forms' });
+      expect(h.rpc.find((c) => c.fn === 'authorize')?.args).toMatchObject({ p_permission_key: 'hse.forms.approve' });
     });
 
     it('a publish answers the version and the timestamp', async () => {

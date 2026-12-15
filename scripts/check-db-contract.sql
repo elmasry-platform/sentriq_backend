@@ -119,6 +119,9 @@ with expected(kind, caller, name, expected_args, required_grant, expected_securi
     ('rpc',  'backend', 'hse_inspection_start',                                    'p_tenant,p_form,p_site,p_facility_area,p_inspector,p_title_en', 'authenticated', 'security_definer', '202612150001-017'),
     ('rpc',  'backend', 'hse_inspection_save_responses',                           'p_inspection,p_responses,p_revision', 'authenticated', 'security_definer', '202612150001-017'),
     ('rpc',  'backend', 'hse_inspection_submit',                                   'p_inspection,p_responses,p_revision', 'authenticated', 'security_definer', '202612150001-017'),
+    ('rpc',  'backend', 'hse_dashboard_company_home',                              'p_tenant', 'authenticated', 'security_definer', '202612150001-017'),
+    ('rpc',  'backend', 'hse_dashboard_overview',                                  'p_tenant,p_site', 'authenticated', 'security_definer', '202612150001-017'),
+    ('rpc',  'backend', 'report_rows',                                             'p_tenant,p_dataset,p_site', 'authenticated', 'security_definer', '202612150001-017'),
 ),
 found_views as (
   select

@@ -958,6 +958,48 @@
    ],
    "migration": "SCHEMA.md §3 (database PR)",
    "source": "SCHEMA.md §3 function contract; argument names are this backend's requirement"
+  },
+  "hse_dashboard_company_home": {
+   "verified": true,
+   "required": [
+    "p_tenant"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant"
+   ],
+   "migration": "SCHEMA.md §3 (database PR)",
+   "source": "this backend's requirement"
+  },
+  "hse_dashboard_overview": {
+   "verified": true,
+   "required": [
+    "p_tenant",
+    "p_site"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant",
+    "p_site"
+   ],
+   "migration": "SCHEMA.md §3 (database PR)",
+   "source": "this backend's requirement"
+  },
+  "report_rows": {
+   "verified": true,
+   "required": [
+    "p_tenant",
+    "p_dataset",
+    "p_site"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant",
+    "p_dataset",
+    "p_site"
+   ],
+   "migration": "SCHEMA.md §3 (database PR)",
+   "source": "this backend's requirement"
   }
  }
 }

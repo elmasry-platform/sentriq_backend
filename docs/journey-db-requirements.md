@@ -61,6 +61,9 @@ Argument names are `p_*`; every function is `security definer`, granted to `auth
 | `hse_inspection_start` | `p_tenant, p_form, p_site, p_facility_area, p_inspector, p_title_en` | returns `{id, code, status, responses}` |
 | `hse_inspection_save_responses` | `p_inspection, p_responses, p_revision` | `inspection_not_in_progress`, `unknown_question`, `stale_revision` |
 | `hse_inspection_submit` | `p_inspection, p_responses, p_revision` | returns `{finding_ids, codes}`; `already_submitted` |
+| `hse_dashboard_company_home` | `p_tenant` | returns the SPEC S02 object: `readiness` (steps + counts + percentage), `siteRollups`, `entitlements`, `activity`, `asOfDate` |
+| `hse_dashboard_overview` | `p_tenant, p_site` | returns the CONTRACT §6 object: `inspections`, `findings`, `actions`, `pipeline`, `interventionQueue`, `charts`, `asOfDate` |
+| `report_rows` | `p_tenant, p_dataset, p_site` | `p_dataset` in `inspections\|findings\|actions`; returns the SPEC S22 column set for that dataset, tenant-filtered and ordered by code |
 
 ## Two open points for the database side
 

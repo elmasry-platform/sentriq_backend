@@ -49,6 +49,8 @@ import { FormJourneyController } from './forms/journey.controller';
 import { FormJourneyService } from './forms/journey.service';
 import { InspectionJourneyController } from './inspections/journey.controller';
 import { InspectionJourneyService } from './inspections/journey.service';
+import { JourneyDashboardController, JourneyReportsController } from './reports/journey.controller';
+import { JourneyReportsService } from './reports/journey.service';
 import { SitesController } from './sites/sites.controller';
 
 @Module({
@@ -65,6 +67,8 @@ import { SitesController } from './sites/sites.controller';
     LibraryController,
     FormJourneyController,
     InspectionJourneyController,
+    JourneyDashboardController,
+    JourneyReportsController,
     CapabilitiesController,
     FormsController,
     InspectionsController,
@@ -102,6 +106,7 @@ import { SitesController } from './sites/sites.controller';
     LibraryService,
     FormJourneyService,
     InspectionJourneyService,
+    JourneyReportsService,
     FindingsService,
     ActionsService,
     DashboardService,

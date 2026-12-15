@@ -21,10 +21,26 @@ export const PLATFORM_CAPABILITY_KEY = 'manage_platform_tenants';
  * database PR must provide; nothing here invents a permission the matrix does not grant.
  */
 export const CAPABILITY_KEY_MAP: Record<string, string> = {
-  // evidence: the existing api functions and views already require these dotted keys (see src/actions/actions.service.ts
-  // and src/findings/findings.service.ts, and the hse.findings RLS note in the same files).
-  manage_inspections: 'hse.inspections.manage',
-  view_hse_overview: 'hse.overview.read',
+  // Published by the database side of this change: nine new dotted keys plus nine existing ones. This is the whole list;
+  // a route declares the CONTRACT spelling and api.authorize receives the catalogue key.
+  manage_platform_operators: 'platform.operators.manage',
+  manage_platform_tenants: 'platform.tenants.manage',
+  manage_platform_invitations: 'platform.invitations.manage',
+  access_platform_workspace: 'platform.workspace.access',
+  access_company_workspace: 'core.workspace.access',
+  manage_structure: 'core.structure.manage',
+  manage_user_lifecycle: 'iam.members.lifecycle',
+  manage_company_access: 'iam.access_rules.manage',
+  view_company_entitlements: 'core.entitlements.read',
+  publish_forms: 'hse.forms.approve',
+  manage_forms: 'hse.forms.manage',
+  manage_inspections: 'hse.inspections.create',
+  create_corrective_action: 'hse.actions.manage',
+  advance_assigned_action: 'hse.actions.update_assigned',
+  verify_action_closure: 'hse.actions.close_review',
+  verify_critical_closure: 'hse.actions.close_review.critical',
+  export_reports: 'export',
+  view_hse_overview: 'hse.dashboard.read',
 };
 
 /** The key api.authorize is asked about for a contract key. */
