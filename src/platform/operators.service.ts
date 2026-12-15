@@ -4,6 +4,7 @@ import { mapDbError } from '../common/db-errors';
 import { field, pick } from '../common/row';
 import { normalizePostgrestError, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 import { AddOperatorDto, IssueInvitationDto, ListInvitationsQuery, OperatorStatusDto, PlatformInvitationStatusDto } from './dto';
+import { idOrEmail } from './identifier';
 
 export interface OperatorDto {
   id: string | null;
@@ -95,11 +96,19 @@ export class PlatformOperatorsService {
     return this.oneOperator(accessToken, id);
   }
 
-  async setOperatorStatus(accessToken: string, id: string, d: OperatorStatusDto): Promise<OperatorDto> {
-    await this.run(
-      this.pg.rpcSingle<null>('platform_operator_status', { p_operator: id, p_status: d.status }, accessToken),
+  /** SPEC S29. The operator is named by id or by email, exactly one of the two; the database resolves the address. */
+  async setOperatorStatus(accessToken: string, operatorRef: string, d: OperatorStatusDto): Promise<OperatorDto> {
+    const { id, email } = idOrEmail(operatorRef, 'id');
+    const changed = await this.run(
+      this.pg.rpcSingle<Record<string, unknown> | null>('platform_operator_status', {
+        p_operator: id,
+        p_status: d.status,
+        p_operator_email: email,
+      }, accessToken),
     );
-    return this.oneOperator(accessToken, id);
+    const operatorId = field(changed, 'id') ?? id;
+    if (!operatorId) throw apiError('not_found');
+    return this.oneOperator(accessToken, operatorId);
   }
 
   async listInvitations(accessToken: string, q: ListInvitationsQuery): Promise<PlatformInvitationDto[]> {
@@ -123,11 +132,26 @@ export class PlatformOperatorsService {
     return this.oneInvitation(accessToken, id);
   }
 
-  async setInvitationStatus(accessToken: string, id: string, d: PlatformInvitationStatusDto): Promise<PlatformInvitationDto> {
-    await this.run(
-      this.pg.rpcSingle<null>('platform_invitation_set_status', { p_invitation: id, p_status: d.status }, accessToken),
+  /**
+   * SPEC S29. The invitation is named by id, or by the recipient's address together with the company: an address is only
+   * unique inside one company, so the email form needs `companyId` in the body.
+   */
+  async setInvitationStatus(accessToken: string, invitationRef: string, d: PlatformInvitationStatusDto): Promise<PlatformInvitationDto> {
+    const { id, email } = idOrEmail(invitationRef, 'id');
+    if (!id && !d.companyId) {
+      throw apiError('validation_failed', { fields: [{ field: 'companyId', constraints: ['companyId is required with an email address'] }] });
+    }
+    const changed = await this.run(
+      this.pg.rpcSingle<Record<string, unknown> | null>('platform_invitation_set_status', {
+        p_invitation: id,
+        p_status: d.status,
+        p_email: email,
+        p_tenant: id ? null : d.companyId ?? null,
+      }, accessToken),
     );
-    return this.oneInvitation(accessToken, id);
+    const invitationId = field(changed, 'id') ?? id;
+    if (!invitationId) throw apiError('not_found');
+    return this.oneInvitation(accessToken, invitationId);
   }
 
   private async oneOperator(accessToken: string, id: string | null | undefined): Promise<OperatorDto> {

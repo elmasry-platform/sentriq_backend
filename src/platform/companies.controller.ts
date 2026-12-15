@@ -51,15 +51,16 @@ export class PlatformCompaniesController {
     return this.s.entitlements(tok(r), id).then((items) => ({ items }));
   }
 
-  @Patch(':id/entitlements/:entitlementId')
+  /** `:entitlement` is the entitlement id or the module key the module screen shows (`hse`, `hazards_risk`, ...). */
+  @Patch(':id/entitlements/:entitlement')
   @RequirePlatformOperator('write')
   patchEntitlement(
     @Req() r: AuthenticatedRequest,
     @Param('id', ParseUUIDPipe) id: string,
-    @Param('entitlementId', ParseUUIDPipe) entitlementId: string,
+    @Param('entitlement') entitlement: string,
     @Body() d: EntitlementPatchDto,
   ) {
-    return this.s.patchEntitlement(tok(r), id, entitlementId, d);
+    return this.s.patchEntitlement(tok(r), id, entitlement, d);
   }
 
   @Get(':id/exceptions')

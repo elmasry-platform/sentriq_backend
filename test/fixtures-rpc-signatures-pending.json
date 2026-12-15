@@ -416,16 +416,19 @@
     "p_duration_days",
     "p_expires_date"
    ],
-   "optional": [],
+   "optional": [
+    "p_module_key"
+   ],
    "sent": [
     "p_tenant",
     "p_entitlement",
     "p_state",
     "p_duration_days",
-    "p_expires_date"
+    "p_expires_date",
+    "p_module_key"
    ],
-   "migration": "202612150022_platform_mutations",
-   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+   "migration": "202612150028_platform_identifier_resolution (database PR #47, b249cb5)",
+   "source": "read back from the migration source on branch b249cb5 (database PR #47)"
   },
   "platform_exception_create": {
    "verified": true,
@@ -436,16 +439,19 @@
     "p_rationale",
     "p_expires_date"
    ],
-   "optional": [],
+   "optional": [
+    "p_target_email"
+   ],
    "sent": [
     "p_tenant",
     "p_target_person",
     "p_capability_name",
     "p_rationale",
-    "p_expires_date"
+    "p_expires_date",
+    "p_target_email"
    ],
-   "migration": "202612150022_platform_mutations",
-   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+   "migration": "202612150028_platform_identifier_resolution (database PR #47, b249cb5)",
+   "source": "read back from the migration source on branch b249cb5 (database PR #47)"
   },
   "platform_operator_add": {
    "verified": true,
@@ -467,13 +473,16 @@
     "p_operator",
     "p_status"
    ],
-   "optional": [],
+   "optional": [
+    "p_operator_email"
+   ],
    "sent": [
     "p_operator",
-    "p_status"
+    "p_status",
+    "p_operator_email"
    ],
-   "migration": "202612150022_platform_mutations",
-   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+   "migration": "202612150028_platform_identifier_resolution (database PR #47, b249cb5)",
+   "source": "read back from the migration source on branch b249cb5 (database PR #47)"
   },
   "platform_invitation_issue": {
    "verified": true,
@@ -501,13 +510,18 @@
     "p_invitation",
     "p_status"
    ],
-   "optional": [],
+   "optional": [
+    "p_email",
+    "p_tenant"
+   ],
    "sent": [
     "p_invitation",
-    "p_status"
+    "p_status",
+    "p_email",
+    "p_tenant"
    ],
-   "migration": "202612150022_platform_mutations",
-   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+   "migration": "202612150028_platform_identifier_resolution (database PR #47, b249cb5)",
+   "source": "read back from the migration source on branch b249cb5 (database PR #47)"
   },
   "site_create": {
    "verified": true,

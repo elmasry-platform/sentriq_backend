@@ -58,7 +58,9 @@ export class EntitlementPatchDto {
 }
 
 export class ExceptionDto {
-  @IsUUID() targetPersonId!: string;
+  /** Either the membership id or the person's email; exactly one, checked in the service before the database. */
+  @IsOptional() @IsUUID() targetPersonId?: string;
+  @IsOptional() @IsEmail() @MaxLength(320) targetEmail?: string;
   @IsString() @MinLength(1) @MaxLength(200) capabilityName!: string;
   @IsString() @MinLength(10) @MaxLength(2000) rationale!: string;
   @AsciiDate() @Matches(DATE_ONLY, { message: 'expiresDate must be YYYY-MM-DD' }) expiresDate!: string;
@@ -86,6 +88,8 @@ export class IssueInvitationDto {
 
 export class PlatformInvitationStatusDto {
   @IsIn([...PLATFORM_INVITATION_STATUSES]) status!: (typeof PLATFORM_INVITATION_STATUSES)[number];
+  /** Required with the email form of the route: an address is only unique inside one company. */
+  @IsOptional() @IsUUID() companyId?: string;
 }
 
 /** The optional ISO date the contract uses where a timestamp is allowed. */

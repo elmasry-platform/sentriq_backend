@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseFilters, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, Patch, Post, Query, Req, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiErrorFilter } from '../common/api-error';
 import { CapabilityGuard, RequirePlatformOperator } from '../common/capability.guard';
 import { AuthenticatedRequest, SupabaseAuthGuard } from '../identity/supabase-auth.guard';
@@ -28,10 +28,11 @@ export class PlatformOperatorsController {
     return this.s.addOperator(tok(r), d);
   }
 
-  @Patch('operators/:id/status')
+  /** `:operator` is the operator id or the operator's email (URL-encoded); the database resolves the address. */
+  @Patch('operators/:operator/status')
   @RequirePlatformOperator('write')
-  operatorStatus(@Req() r: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() d: OperatorStatusDto) {
-    return this.s.setOperatorStatus(tok(r), id, d);
+  operatorStatus(@Req() r: AuthenticatedRequest, @Param('operator') operator: string, @Body() d: OperatorStatusDto) {
+    return this.s.setOperatorStatus(tok(r), operator, d);
   }
 
   @Get('invitations')
@@ -47,9 +48,10 @@ export class PlatformOperatorsController {
     return this.s.issueInvitation(tok(r), d, requireIdempotencyKey(key));
   }
 
-  @Patch('invitations/:id')
+  /** `:invitation` is the invitation id or the recipient's email (URL-encoded, with `companyId` in the body). */
+  @Patch('invitations/:invitation')
   @RequirePlatformOperator('write')
-  setStatus(@Req() r: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() d: PlatformInvitationStatusDto) {
-    return this.s.setInvitationStatus(tok(r), id, d);
+  setStatus(@Req() r: AuthenticatedRequest, @Param('invitation') invitation: string, @Body() d: PlatformInvitationStatusDto) {
+    return this.s.setInvitationStatus(tok(r), invitation, d);
   }
 }

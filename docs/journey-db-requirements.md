@@ -36,12 +36,12 @@ Argument names are `p_*`; every function is `security definer`, granted to `auth
 | `platform_company_provision` | `p_name, p_name_ar, p_code, p_industry, p_region, p_superadmin_name, p_superadmin_email, p_client_request_id` | returns `{id, code, entitlementId, invitationId, grantId}`; one transaction: tenant + the plan row (`hse_core`, 365 days) + the HSE grant on `hse` that authorization reads + a pending invitation for 14 days |
 | `platform_company_update` | `p_tenant, p_name, p_name_ar, p_industry, p_region, p_profile_complete` | nullable = leave unchanged |
 | `platform_company_status` | `p_tenant, p_status, p_reason` | `reason_required` |
-| `platform_entitlement_patch` | `p_tenant, p_entitlement, p_state, p_duration_days, p_expires_date` | `invalid_duration` |
-| `platform_exception_create` | `p_tenant, p_target_person, p_capability_name, p_rationale, p_expires_date` | `rationale_required`, `expiry_in_past` |
+| `platform_entitlement_patch` | `p_tenant, p_entitlement, p_state, p_duration_days, p_expires_date, p_module_key` (id or key, exactly one) | `invalid_duration`, `entitlement_not_found`, `ambiguous_entitlement`; enabling writes the access grant, disabling suspends it |
+| `platform_exception_create` | `p_tenant, p_target_person, p_capability_name, p_rationale, p_expires_date, p_target_email` (id or email, exactly one) | `rationale_required`, `expiry_in_past`, `person_not_found`, `ambiguous_person` |
 | `platform_operator_add` | `p_name, p_email` | three answers: `owner_only`, `email_exists`, and `validation_failed` for an address with no `auth.users` row (answered as `operator_invitation_required`, 409) |
-| `platform_operator_status` | `p_operator, p_status` | `owner_only`, `cannot_deactivate_owner` |
+| `platform_operator_status` | `p_operator, p_status, p_operator_email` (id or email, exactly one) | `owner_only`, `cannot_deactivate_owner`, `operator_not_found`, `ambiguous_operator` |
 | `platform_invitation_issue` | `p_recipient_name, p_email, p_tenant, p_role_scope, p_client_request_id` | `company_not_found` |
-| `platform_invitation_set_status` | `p_invitation, p_status` | `invalid_transition` |
+| `platform_invitation_set_status` | `p_invitation, p_status, p_email, p_tenant` (id, or email with the company) | `invalid_transition`, `invitation_not_found`, `ambiguous_invitation` |
 | `site_create` / `site_update` | `p_tenant_id, p_name, p_name_ar, p_code, p_location, p_location_ar, p_site_lead_name, p_status` (+ `p_site_id` on update) | `code_taken` |
 | `org_unit_create` / `org_unit_update` | `p_tenant_id, p_code, p_name, p_name_ar, p_description, p_description_ar, p_site_ids` (+ `p_org_unit_id` on update) | `code_taken` |
 | `org_unit_set_sites` | `p_tenant_id, p_org_unit_id, p_site_ids` | returns the stored `site_ids`; `site_not_in_tenant` |
@@ -80,6 +80,7 @@ migration source and matched against what this backend sends:
 | `202612150019_hse_action_transition` | `hse_action_transition` |
 | `202612150021_api_views` | `v_my_tenants`, `v_platform_companies`, `v_platform_operators`, `v_org_units`, `v_people`, `v_engagements`, `v_engagement_notes`, `v_company_access_rules`, `v_company_entitlements`, plus the widened `v_sites` |
 | `202612150022_platform_mutations` | `platform_company_update`, `platform_company_status`, `platform_entitlement_patch`, `platform_exception_create`, `platform_operator_add`, `platform_operator_status`, `platform_invitation_set_status` |
+| `202612150028_platform_identifier_resolution` | the id-or-name form of `platform_exception_create`, `platform_entitlement_patch`, `platform_operator_status`, `platform_invitation_set_status` (live definitions) |
 | `202612150023_company_workspace_rpcs` | `site_create`, `site_update`, `org_unit_create`, `org_unit_update`, `org_unit_set_sites`, `person_create`, `person_set_status`, `engagement_create`, `engagement_update`, `engagement_note_add`, `set_company_access_rule`, `company_invitation_create`, `company_invitation_resend` |
 | `202612150024_journey_rpcs` | `hse_form_from_template`, `hse_form_publish`, `hse_inspection_start`, `hse_inspection_save_responses`, `hse_inspection_submit`, `hse_finding_set_status`, `hse_action_create` |
 
@@ -162,12 +163,38 @@ Facts from that run that this API matches:
    from the question's `suggestedSeverity`. This API does not compute any of that: it returns the ids and codes the
    database produced.
 
+### The four platform mutations take an id or the identifier the screen shows
+
+A platform operator works from what a person or a plan screen displays, so no route in this API asks for a membership,
+entitlement, operator or invitation id when the screen already shows an email or a module key. Each of the four takes
+exactly one of the two forms; the database refuses both or neither with `validation_failed`.
+
+| Route | Forms |
+|---|---|
+| `POST /v1/platform/companies/:id/exceptions` | body `targetPersonId` (membership id) or `targetEmail` |
+| `PATCH /v1/platform/companies/:id/entitlements/:entitlement` | the segment is an entitlement id or a module key (`hse`, `hazards_risk`, ...) |
+| `PATCH /v1/platform/operators/:operator/status` | the segment is an operator id or the operator's email (URL-encoded) |
+| `PATCH /v1/platform/invitations/:invitation` | the segment is an invitation id, or the recipient's email (URL-encoded) with `companyId` in the body |
+
+Resolution stays inside the company being acted on, so an address from another company is `person_not_found` rather
+than silently targeted, and a match that is still ambiguous is refused instead of guessed. Each refusal is its own code
+with its own text, in `src/common/api-error.ts` and the journey error table of `docs/api-contract-forms.md`:
+`person_not_found` and `ambiguous_person`, `entitlement_not_found` and `ambiguous_entitlement`, `operator_not_found` and
+`ambiguous_operator`, `invitation_not_found` and `ambiguous_invitation`. The four `*_not_found` codes are 404 and the
+four `ambiguous_*` codes are 409.
+
 ### Entitlements: which table grants HSE access
 
 `core.entitlement_grants` on module key `hse` is the source of truth for HSE access
 (`private.has_module_entitlement` reads it). `core.tenant_entitlements` is only the plan record the journey's screens
 show; it grants nothing. Provisioning now writes both in one transaction, and every tenant whose live `hse_core` row
 existed was backfilled with the matching `hse` grant, so a newly provisioned company genuinely has HSE access.
+
+The plan table keys HSE as `hse_core` while the access grant is keyed `hse`, and `api.platform_entitlement_patch` is the
+one place the two meet: it writes the plan row, then on `enabled` writes the matching grant (mapping `hse_core` to
+`hse`, leaving every other module key as it is) if no live tenant-wide grant exists, and on any other state suspends the
+tenant-wide grant for that module. Turning a module on therefore turns the access on in the same call, HSE included, and
+turning it off suspends it.
 
 This API never gates on either table: authorization is the database's, through the guard and the RPC guards. Its only
 entitlement read is `api.v_company_entitlements`, the display view over the plan record, for the platform company

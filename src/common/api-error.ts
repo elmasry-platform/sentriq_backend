@@ -38,6 +38,14 @@ export type ErrorCode =
   | 'not_found'
   | 'company_not_found'
   | 'finding_not_found'
+  | 'person_not_found'
+  | 'ambiguous_person'
+  | 'entitlement_not_found'
+  | 'ambiguous_entitlement'
+  | 'operator_not_found'
+  | 'ambiguous_operator'
+  | 'invitation_not_found'
+  | 'ambiguous_invitation'
   | 'template_not_found'
   | 'stale_revision'
   | 'invalid_transition'
@@ -98,6 +106,14 @@ export const ERROR_SPECS: Record<ErrorCode, ErrorSpec> = {
   notes_only_scope_required: { status: 403, message: 'Supervisor access on this engagement allows reading and adding notes only.', messageAr: 'صلاحية المشرف على هذا الارتباط تتيح القراءة وإضافة الملاحظات فقط.' },
   not_found: { status: 404, message: 'This item was not found in the active company.', messageAr: 'هذا العنصر غير موجود في الشركة النشطة.' },
   company_not_found: { status: 404, message: 'This company was not found.', messageAr: 'هذه الشركة غير موجودة.' },
+  person_not_found: { status: 404, message: 'No person with that address was found in this company.', messageAr: 'لا يوجد شخص بهذا البريد الإلكتروني في هذه الشركة.' },
+  ambiguous_person: { status: 409, message: 'More than one person in this company uses that address. Choose the person by their id.', messageAr: 'أكثر من شخص في هذه الشركة يستخدم هذا البريد الإلكتروني. اختر الشخص بمعرّفه.' },
+  entitlement_not_found: { status: 404, message: 'This company has no module row for that key.', messageAr: 'لا يوجد لهذه الشركة صف وحدة بهذا المفتاح.' },
+  ambiguous_entitlement: { status: 409, message: 'More than one module row matches that key. Choose the row by its id.', messageAr: 'أكثر من صف وحدة يطابق هذا المفتاح. اختر الصف بمعرّفه.' },
+  operator_not_found: { status: 404, message: 'No platform operator with that address was found.', messageAr: 'لا يوجد مشغّل منصة بهذا البريد الإلكتروني.' },
+  ambiguous_operator: { status: 409, message: 'More than one platform operator uses that address. Choose the operator by their id.', messageAr: 'أكثر من مشغّل منصة يستخدم هذا البريد الإلكتروني. اختر المشغّل بمعرّفه.' },
+  invitation_not_found: { status: 404, message: 'No invitation for that address was found in this company.', messageAr: 'لا توجد دعوة لهذا البريد الإلكتروني في هذه الشركة.' },
+  ambiguous_invitation: { status: 409, message: 'More than one invitation matches that address. Choose the invitation by its id.', messageAr: 'أكثر من دعوة تطابق هذا البريد الإلكتروني. اختر الدعوة بمعرّفها.' },
   finding_not_found: { status: 404, message: 'This finding was not found in the active company.', messageAr: 'هذه الملاحظة غير موجودة في الشركة النشطة.' },
   template_not_found: { status: 404, message: 'This library template was not found.', messageAr: 'هذا النموذج في المكتبة غير موجود.' },
   stale_revision: { status: 409, message: 'Someone else changed this record. Reload it and make your change again.', messageAr: 'قام شخص آخر بتعديل هذا السجل. أعد تحميله ونفّذ تعديلك مرة أخرى.' },

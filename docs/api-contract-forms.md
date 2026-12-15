@@ -288,6 +288,8 @@ Every route added for the new journey answers `{ code, error: { code, message, m
 | duplicate_action | 409 | same | A corrective action for this finding already exists for this assignee. | يوجد إجراء تصحيحي لهذه الملاحظة لنفس المسؤول بالفعل. |
 | cannot_deactivate_owner | 409 | same | The Platform Owner cannot be deactivated. | لا يمكن تعطيل مالك المنصة. |
 | operator_invitation_required | 409 | same | This address has no account yet. Issue a platform invitation to it first, then add the operator. | لا يوجد حساب لهذا البريد الإلكتروني بعد. أصدر دعوة من المنصة إليه أولاً، ثم أضف المشغّل. |
+| person_not_found / entitlement_not_found / operator_not_found / invitation_not_found | 404 | same | Nothing in this company matches the address or the module key you gave. | لا يوجد في هذه الشركة ما يطابق البريد الإلكتروني أو مفتاح الوحدة الذي أدخلته. |
+| ambiguous_person / ambiguous_entitlement / ambiguous_operator / ambiguous_invitation | 409 | same | More than one record matches what you gave. Choose the record by its id. | أكثر من سجل يطابق ما أدخلته. اختر السجل بمعرّفه. |
 
 Two response shapes the runner depends on: `POST /v1/inspections` answers `{id, code, status, responses, revision}` and
 `PUT /v1/inspections/:id/responses` answers `{savedAt, answeredCount, totalCount, revision}`. Start and save both move the

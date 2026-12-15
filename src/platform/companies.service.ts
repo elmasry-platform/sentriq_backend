@@ -5,6 +5,7 @@ import { keysetFilter, listBody, nextCursor, PageRequest, pageRequest } from '..
 import { field, pick } from '../common/row';
 import { PostgrestService } from '../supabase/postgrest.service';
 import { CompanyStatusDto, EntitlementPatchDto, ExceptionDto, ListCompaniesQuery, ProvisionCompanyDto, UpdateCompanyDto } from './dto';
+import { idOrModuleKey } from './identifier';
 
 export interface CompanyDto {
   id: string | null;
@@ -196,17 +197,26 @@ export class PlatformCompaniesService {
     return rows.map(entitlementDto);
   }
 
-  async patchEntitlement(accessToken: string, companyId: string, entitlementId: string, d: EntitlementPatchDto): Promise<EntitlementDto> {
+  /**
+   * SPEC S27. The path segment is the entitlement id OR the module key the module screen shows (`hse`, `hazards_risk`,
+   * ...), never both: the database refuses a call that carries two forms or none. Turning a module on also writes the
+   * access grant the authorization model reads, and turning it off suspends it; the plan row alone grants nothing.
+   */
+  async patchEntitlement(accessToken: string, companyId: string, entitlementRef: string, d: EntitlementPatchDto): Promise<EntitlementDto> {
     if (d.state === undefined && d.durationDays === undefined && d.expiresDate === undefined) throw apiError('validation_failed');
-    await this.run(
-      this.pg.rpcSingle<null>('platform_entitlement_patch', {
+    const { id, moduleKey } = idOrModuleKey(entitlementRef, 'entitlementId');
+    const patched = await this.run(
+      this.pg.rpcSingle<Record<string, unknown> | null>('platform_entitlement_patch', {
         p_tenant: companyId,
-        p_entitlement: entitlementId,
+        p_entitlement: id,
         p_state: d.state ?? null,
         p_duration_days: d.durationDays ?? null,
         p_expires_date: d.expiresDate ?? null,
+        p_module_key: moduleKey,
       }, accessToken),
     );
+    const entitlementId = field(patched, 'id') ?? id;
+    if (!entitlementId) throw apiError('not_found');
     const rows = await this.run(
       this.pg.select<Record<string, unknown>[]>('v_company_entitlements', { id: `eq.${entitlementId}`, select: '*', limit: '1' }, accessToken),
     );
@@ -222,16 +232,27 @@ export class PlatformCompaniesService {
     return rows.map(exceptionDto);
   }
 
+  /**
+   * SPEC S27. The person is named by membership id or by email, exactly one of the two. An email is resolved inside this
+   * company only, so an address from another company is `person_not_found` rather than silently targeted, and an address
+   * two active members share is `ambiguous_person` instead of a guess.
+   */
   async createException(accessToken: string, companyId: string, d: ExceptionDto): Promise<ExceptionDtoOut> {
     const today = new Date().toISOString().slice(0, 10);
     if (d.expiresDate <= today) throw apiError('expiry_in_past');
+    const byId = typeof d.targetPersonId === 'string' && d.targetPersonId.length > 0;
+    const byEmail = typeof d.targetEmail === 'string' && d.targetEmail.trim().length > 0;
+    if (byId === byEmail) {
+      throw apiError('validation_failed', { fields: [{ field: 'targetPersonId', constraints: ['give exactly one of targetPersonId or targetEmail'] }] });
+    }
     const created = await this.run(
       this.pg.rpcSingle<Record<string, unknown> | string>('platform_exception_create', {
         p_tenant: companyId,
-        p_target_person: d.targetPersonId,
+        p_target_person: byId ? d.targetPersonId : null,
         p_capability_name: d.capabilityName.trim(),
         p_rationale: d.rationale.trim(),
         p_expires_date: d.expiresDate,
+        p_target_email: byEmail ? d.targetEmail?.trim().toLowerCase() : null,
       }, accessToken),
     );
     const id = typeof created === 'string' ? created : field(created, 'id');
