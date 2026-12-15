@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { apiError } from '../common/api-error';
 import { mapDbError } from '../common/db-errors';
-import { arabicOnly, field } from '../common/row';
+import { field } from '../common/row';
 import { PostgrestService } from '../supabase/postgrest.service';
 import { entitlementDto, exceptionDto, EntitlementDto, ExceptionDtoOut } from '../platform/companies.service';
 import { CreateInvitationDto, ListAccessRulesQuery, ListInvitationsQuery, UpdateAccessRuleDto } from './dto';
@@ -38,7 +38,8 @@ export function accessRuleDto(row: Record<string, unknown>): AccessRuleDto {
     personId: field(row, 'person_id', 'personId'),
     capabilityKey: field(row, 'capability_key', 'capabilityKey'),
     capabilityLabel: field(row, 'capability_label', 'capabilityLabel'),
-    capabilityLabelAr: arabicOnly(field(row, 'capability_label_ar', 'capabilityLabelAr'), field(row, 'capability_label', 'capabilityLabel')),
+    // The catalogue's Arabic name for the key, shown as the primary label with capabilityKey beside it as the identifier.
+    capabilityLabelAr: field(row, 'capability_label_ar', 'capabilityLabelAr'),
     scopeType: field(row, 'scope_type', 'scopeType'),
     scopeDetail: field(row, 'scope_detail', 'scopeDetail'),
     scopeDetailAr: field(row, 'scope_detail_ar', 'scopeDetailAr'),

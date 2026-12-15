@@ -296,8 +296,10 @@ Two shapes changed for that reason and are documented in `docs/journey-display-c
 `interventionQueue[]` sends `dueDate` + `daysUntilDue` from the database plus a `dueBucket` (`overdue`|`today`|`in_days`)
 computed here, instead of a formatted English `dueLabel`, and Company Home's `activity[]` carries the person the database
 resolved (`actorName`, `actorInitials`, `actorRole`, all null when none resolves) plus `summaryEn/summaryAr`. `GET /v1/reports/definitions`
-is bilingual in every field, and the capability and module labels that the catalogue has no Arabic for come back as
-`null` rather than English in an `…Ar` field, so fall back to `capabilityKey` / `moduleKey`.
+is bilingual in every field. Capability and module names carry the catalogue's Arabic (`capabilityLabelAr`,
+`capabilityNameAr`, `nameAr`) beside the key that identifies them (`capabilityKey`, `capabilityName`, `moduleKey`): show
+the Arabic name as the label and the key as small secondary text. `label_ar` is NOT NULL in the catalogue, the module
+list and the feature list, so a null in one of those fields is a catalogue bug, not a state to design around.
 
 Two response shapes the runner depends on: `POST /v1/inspections` answers `{id, code, status, responses, revision}` and
 `PUT /v1/inspections/:id/responses` answers `{savedAt, answeredCount, totalCount, revision}`. Start and save both move the

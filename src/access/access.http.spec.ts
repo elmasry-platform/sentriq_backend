@@ -21,6 +21,11 @@ describe('company access, invitations and the module view (CONTRACT §4.3)', () 
     const res = await get(`/v1/access-rules?personId=${P}`);
     expect(res.status).toBe(200);
     expect(res.body.items[0]).toMatchObject({ capabilityKey: 'verify_critical_closure', capabilityLabelAr: 'اعتماد الإغلاق الحرج', rule: 'denied', explicitDenyReasonAr: 'فصل المهام' });
+
+    // Every catalogue key has an Arabic name (label_ar is NOT NULL), so the screen shows it with the key beside it.
+    h.setRows({ v_company_access_rules: [{ id: R, person_id: P, capability_key: 'export', capability_label: 'Export', capability_label_ar: 'التصدير', scope_type: 'company', rule: 'allowed' }] });
+    const named = await get(`/v1/access-rules?personId=${P}`);
+    expect(named.body.items[0]).toMatchObject({ capabilityKey: 'export', capabilityLabel: 'Export', capabilityLabelAr: 'التصدير' });
     expect(h.sel[0].query).toMatchObject({ workspaceId: `eq.${T}`, person_id: `eq.${P}` });
   });
 
@@ -85,6 +90,13 @@ describe('company access, invitations and the module view (CONTRACT §4.3)', () 
     const res = await post(`/v1/company-invitations/${P}/resend`);
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ id: P, status: 'pending', expiresDate: '2026-12-29' });
+  });
+
+  it('the module view carries the catalogue Arabic name beside the module key', async () => {
+    h.setRows({ v_company_entitlements: [{ id: R, module_key: 'hse', name: 'HSE core', name_ar: 'السلامة والصحة المهنية', state: 'enabled', duration_days: 365 }] });
+    const res = await get('/v1/company/entitlements');
+    expect(res.status).toBe(200);
+    expect(res.body.items[0]).toMatchObject({ moduleKey: 'hse', name: 'HSE core', nameAr: 'السلامة والصحة المهنية', state: 'enabled' });
   });
 
   it('the company module view is read-only and needs view_company_entitlements', async () => {

@@ -45,15 +45,30 @@ Every phrase was English-only. Each item now carries `labelEn`, `labelAr`, `nume
 `denominatorEn`, `denominatorAr`, `roundingEn`, `roundingAr` plus `metricKey` and `source`. `source` stays a table name
 because it is an identifier, not copy.
 
-### 4. Arabic fields the catalogue filled with English
+### 4. Capability and module names: the Arabic name is the label, the key is the identifier
 
-`api.v_company_access_rules.capability_label_ar`, `api.v_company_entitlements.name_ar` and
-`iam.superadmin_exceptions.capability_name_ar` repeat the English text when the catalogue has no Arabic. This API now
-reports those three as `null` (`arabicOnly` in `src/common/row.ts`) instead of passing English off as Arabic, so the UI
-takes its own fallback path deliberately.
+The rule from the product side: a screen that shows a capability to an administrator shows a comprehensible Arabic name
+tied to the key, never the raw key alone. The key stays in the payload as the identifier.
 
-Database follow-up: the permission catalogue and the module list need Arabic labels. Until they have them, the UI should
-fall back to the stable key (`capabilityKey`, `moduleKey`, `capabilityName`), which is always present.
+| Where | Fields |
+|---|---|
+| `GET /v1/company/access-rules` (and the rule update) | `capabilityKey` (identifier), `capabilityLabel` (English name), `capabilityLabelAr` (Arabic name) |
+| `GET /v1/company/entitlements` | `moduleKey` (identifier), `name` (English), `nameAr` (Arabic) |
+| `GET /v1/company/exceptions` | `capabilityName` (identifier), `capabilityNameAr` (Arabic name) |
+
+All three Arabic fields are passed straight through from the database, which now takes them from the catalogue:
+`api.v_company_access_rules.capability_label_ar` is `iam.permission_catalog.label_ar`,
+`api.v_company_entitlements.name_ar` is `core.modules.label_ar`, and
+`api.v_superadmin_exceptions.capability_name_ar` is the stored name or, when the row has none, the catalogue's at read
+time. `label_ar` is `NOT NULL` on `iam.permission_catalog`, `core.modules` and `core.features` (migration
+`202612150030_capability_arabic_labels`), so a new key cannot arrive English-only.
+
+**A missing Arabic name is now a catalogue bug, not an expected state.** This API no longer nulls an Arabic field that
+happens to match the English text, and it no longer treats "no Arabic yet" as normal. If one of these three fields comes
+back null, something upstream is wrong: the row is missing its `label_ar`, which the `NOT NULL` constraint forbids, or a
+stale view is still selecting the English label. The UI's fallback to the key (`capabilityKey`, `moduleKey`,
+`capabilityName`) stays in place as a last resort, but it should never be the normal path, and a null should be reported
+rather than styled around.
 
 ## Unchanged, and why
 
@@ -61,6 +76,7 @@ fall back to the stable key (`capabilityKey`, `moduleKey`, `capabilityName`), wh
 |---|---|
 | Company Home `readiness.steps` | The database sends `titleEn/titleAr`, `detailEn/detailAr`, `ctaEn/ctaAr`, a `status` key (`complete`, `action_needed`, `in_progress`), `key` and `route`. Nothing English-only. The Arabic screen shows English only if the client reads the `…En` fields. |
 | Company Home `activity[].actorRole` | A membership role key (`company_superadmin`, `hse_reviewer`, ...), which the UI names. |
+| Capability names (access rules, exceptions) | A bilingual pair plus the key as identifier, per section 4. |
 | Company Home `siteRollups` | Counts, percentages and the site's own `code`/`name`. The sentence a panel shows ("3 sites recorded") is the client's to compose from `peopleCount`, `orgUnitLinkCount` and the other counts; no such sentence exists in this payload. |
 | `charts` | Week starts, counts, site names and `belowTarget`. Labels are the UI's. |
 | `pipeline.stages` | `key` plus `count`. |

@@ -185,12 +185,14 @@ describe('the platform mutations take an id or the identifier the screen shows (
 
   it('an exception can name the person by email, resolved inside this company only', async () => {
     h.setRpc((fn) => (fn === 'platform_exception_create' ? { id: X } : null));
-    h.setRows({ v_superadmin_exceptions: [{ id: X, target_person_id: M, capability_name: 'hse.forms.approve', active: true }] });
+    h.setRows({ v_superadmin_exceptions: [{ id: X, target_person_id: M, capability_name: 'hse.forms.approve', capability_name_ar: 'اعتماد النماذج', active: true }] });
 
     const res = await auth(request(h.app.getHttpServer()).post(`/v1/platform/companies/${C}/exceptions`))
       .send({ targetEmail: 'Nour.Samir@Example.com', capabilityName: 'hse.forms.approve', rationale: 'governance review', expiresDate: '2099-12-31' });
 
     expect(res.status).toBe(201);
+    // The key identifies the capability and the catalogue's Arabic names it: both reach the screen.
+    expect(res.body).toMatchObject({ capabilityName: 'hse.forms.approve', capabilityNameAr: 'اعتماد النماذج' });
     expect(argsOf('platform_exception_create')).toEqual({
       p_tenant: C, p_target_person: null, p_capability_name: 'hse.forms.approve', p_rationale: 'governance review',
       p_expires_date: '2099-12-31', p_target_email: 'nour.samir@example.com',
