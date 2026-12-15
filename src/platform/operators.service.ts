@@ -1,0 +1,154 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { apiError } from '../common/api-error';
+import { mapDbError } from '../common/db-errors';
+import { field, pick } from '../common/row';
+import { PostgrestService } from '../supabase/postgrest.service';
+import { AddOperatorDto, IssueInvitationDto, ListInvitationsQuery, OperatorStatusDto, PlatformInvitationStatusDto } from './dto';
+
+export interface OperatorDto {
+  id: string | null;
+  name: string | null;
+  nameAr: string | null;
+  email: string | null;
+  role: string | null;
+  mfaStatus: string | null;
+  status: string | null;
+  addedAt: string | null;
+  lastActionEn: string | null;
+  lastActionAr: string | null;
+}
+
+export interface PlatformInvitationDto {
+  id: string | null;
+  recipientName: string | null;
+  email: string | null;
+  companyId: string | null;
+  companyName: string | null;
+  roleScope: string | null;
+  issuedAt: string | null;
+  expiresAt: string | null;
+  status: string | null;
+}
+
+
+export function operatorDto(row: Record<string, unknown>): OperatorDto {
+  return {
+    id: field(row, 'id'),
+    name: field(row, 'name', 'display_name'),
+    nameAr: field(row, 'name_ar', 'nameAr'),
+    email: field(row, 'email'),
+    role: field(row, 'role', 'operator_role'),
+    mfaStatus: field(row, 'mfa_status', 'mfaStatus'),
+    status: field(row, 'status'),
+    addedAt: field(row, 'added_at', 'addedAt', 'created_at'),
+    lastActionEn: field(row, 'last_action_en', 'lastActionEn'),
+    lastActionAr: field(row, 'last_action_ar', 'lastActionAr'),
+  };
+}
+
+export function invitationDto(row: Record<string, unknown>): PlatformInvitationDto {
+  return {
+    id: field(row, 'id'),
+    recipientName: field(row, 'recipient_name', 'recipientName'),
+    email: field(row, 'email'),
+    companyId: field(row, 'tenant_id', 'companyId'),
+    companyName: field(row, 'company_name', 'companyName'),
+    roleScope: field(row, 'role_scope', 'roleScope'),
+    issuedAt: field(row, 'issued_at', 'issuedAt'),
+    expiresAt: field(row, 'expires_at', 'expiresAt'),
+    status: field(row, 'status'),
+  };
+}
+
+/** SPEC S28/S29: the operator register and the platform invitations. Only the Platform Owner may add or deactivate a
+ *  subowner, and the database raises `owner_only` for anyone else (CONTRACT §3.2), so this service never decides it. */
+@Injectable()
+export class PlatformOperatorsService {
+  private readonly logger = new Logger(PlatformOperatorsService.name);
+  constructor(private readonly pg: PostgrestService) {}
+
+  async listOperators(accessToken: string): Promise<OperatorDto[]> {
+    const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_platform_operators', { select: '*', order: 'added_at.asc' }, accessToken));
+    return rows.map(operatorDto);
+  }
+
+  async addOperator(accessToken: string, d: AddOperatorDto): Promise<OperatorDto> {
+    const created = await this.run(
+      this.pg.rpcSingle<Record<string, unknown> | string>('platform_operator_add', {
+        p_name: d.name.trim(),
+        p_email: d.email.trim().toLowerCase(),
+      }, accessToken),
+    );
+    const id = typeof created === 'string' ? created : field(created, 'id');
+    return this.oneOperator(accessToken, id);
+  }
+
+  async setOperatorStatus(accessToken: string, id: string, d: OperatorStatusDto): Promise<OperatorDto> {
+    await this.run(
+      this.pg.rpcSingle<null>('platform_operator_status', { p_operator: id, p_status: d.status }, accessToken),
+    );
+    return this.oneOperator(accessToken, id);
+  }
+
+  async listInvitations(accessToken: string, q: ListInvitationsQuery): Promise<PlatformInvitationDto[]> {
+    const query: Record<string, string> = { select: '*', order: 'issued_at.desc' };
+    if (q.status) query.status = `eq.${q.status}`;
+    const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_platform_invitations', query, accessToken));
+    return rows.map(invitationDto);
+  }
+
+  async issueInvitation(accessToken: string, d: IssueInvitationDto, idempotencyKey: string): Promise<PlatformInvitationDto> {
+    const created = await this.run(
+      this.pg.rpcSingle<Record<string, unknown> | string>('platform_invitation_issue', {
+        p_recipient_name: d.recipientName.trim(),
+        p_email: d.email.trim().toLowerCase(),
+        p_tenant: d.companyId,
+        p_role_scope: d.roleScope,
+        p_client_request_id: idempotencyKey,
+      }, accessToken),
+    );
+    const id = typeof created === 'string' ? created : field(created, 'id');
+    return this.oneInvitation(accessToken, id);
+  }
+
+  async setInvitationStatus(accessToken: string, id: string, d: PlatformInvitationStatusDto): Promise<PlatformInvitationDto> {
+    await this.run(
+      this.pg.rpcSingle<null>('platform_invitation_set_status', { p_invitation: id, p_status: d.status }, accessToken),
+    );
+    return this.oneInvitation(accessToken, id);
+  }
+
+  private async oneOperator(accessToken: string, id: string | null | undefined): Promise<OperatorDto> {
+    const rows = await this.run(
+      this.pg.select<Record<string, unknown>[]>('v_platform_operators', { id: `eq.${id}`, select: '*', limit: '1' }, accessToken),
+    );
+    const row = rows[0];
+    if (!row) throw apiError('not_found');
+    return operatorDto(row);
+  }
+
+  private async oneInvitation(accessToken: string, id: string | null | undefined): Promise<PlatformInvitationDto> {
+    const rows = await this.run(
+      this.pg.select<Record<string, unknown>[]>('v_platform_invitations', { id: `eq.${id}`, select: '*', limit: '1' }, accessToken),
+    );
+    const row = rows[0];
+    if (!row) throw apiError('not_found');
+    return invitationDto(row);
+  }
+
+  /** True only for the Platform Owner, as the database answers it. Used by the route that must not even list for others. */
+  async isOwner(accessToken: string): Promise<boolean> {
+    const row = await this.run(
+      this.pg.select<Record<string, unknown>[]>('v_platform_operators', { role: 'eq.platform_owner', status: 'eq.active', select: 'id', limit: '1' }, accessToken),
+    );
+    return Array.isArray(row) && row.length > 0 && pick<boolean>(row[0], 'self') !== false;
+  }
+
+  private async run<T>(p: Promise<T>): Promise<T> {
+    try {
+      return await p;
+    } catch (e) {
+      throw mapDbError(e, this.logger);
+    }
+  }
+}

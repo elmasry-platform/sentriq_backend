@@ -254,6 +254,32 @@ The body is `{code}` (and `message` only where noted). Show the UI text for the 
 | action_manage_not_permitted / action_read_not_permitted | 403 | same | You do not have permission to do this on this action. | ليس لديك صلاحية للقيام بذلك على هذا الإجراء. |
 | assigned action fields or transition are restricted / closure reviewers can only approve or return closure | 403 | action_transition_not_permitted | This action is assigned to you, so you can only move it forward or return it, and a closure reviewer can only approve or return the closure. | هذا الإجراء مُسند إليك، لذا يمكنك تحريكه للأمام أو إعادته فقط، ومراجع الإغلاق يمكنه اعتماد الإغلاق أو إعادته فقط. |
 
+### The new journey surface (CONTRACT.md §7)
+
+Every route added for the new journey answers `{ code, error: { code, message, messageAr, details, requestId } }`: the flat
+`code` is kept for this table, the `error` object carries both languages and the request id.
+
+| DB name or Backend code | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
+|---|---|---|---|---|
+| validation_failed | 400 | same | Some fields are missing or invalid. Check the highlighted fields and try again. | بعض الحقول ناقصة أو غير صالحة. تحقق من الحقول المحددة ثم حاول مرة أخرى. |
+| invalid_tenant_id | 400 | same | The company context is missing or not valid. | سياق الشركة ناقص أو غير صالح. |
+| invalid_cursor / invalid_limit | 400 | same | The page link is not valid. Reload the register. | رابط الصفحة غير صالح. أعد تحميل السجل. |
+| assignee_equals_reviewer | 400 | same | The assignee and the independent closure reviewer must be different people. | يجب أن يكون المسؤول ومراجع الإغلاق المستقل شخصين مختلفين. |
+| contractor_company_required | 400 | same | A contractor company is required for a contractor worker. | شركة المقاولات إلزامية لعامل المقاول. |
+| multiple_primary_engagements | 400 | same | A worker can have only one primary engagement. | لا يمكن أن يحمل العامل أكثر من ارتباط أساسي واحد. |
+| empty_note / reason_required / deny_reason_required | 400 | same | A reason is required for this change. | يلزم إدخال سبب لهذا التغيير. |
+| capability_denied | 403 | same | You do not have permission to do this. | ليس لديك صلاحية للقيام بذلك. |
+| owner_only | 403 | same | Only the Platform Owner can do this. | مالك المنصة وحده يمكنه القيام بذلك. |
+| self_closure_forbidden | 403 | same | The assignee of a corrective action can never close it. An independent reviewer must verify the closure. | لا يمكن لمن أسند إليه الإجراء التصحيحي إغلاقه. يجب أن يتحقق مراجع مستقل من الإغلاق. |
+| site_outside_delegation | 403 | same | This site is outside your delegated scope. | هذا الموقع خارج النطاق المفوّض إليك. |
+| notes_only_scope_required | 403 | same | Supervisor access on this engagement allows reading and adding notes only. | صلاحية المشرف على هذا الارتباط تتيح القراءة وإضافة الملاحظات فقط. |
+| not_found / company_not_found / template_not_found | 404 | same | This item was not found in the active company. | هذا العنصر غير موجود في الشركة النشطة. |
+| stale_revision | 409 | same | Someone else changed this record. Reload it and make your change again. | قام شخص آخر بتعديل هذا السجل. أعد تحميله ونفّذ تعديلك مرة أخرى. |
+| invalid_transition / not_resendable / scope_not_grantable | 409 | same | This record cannot move to that state from where it is now. | لا يمكن نقل هذا السجل إلى هذه الحالة من وضعه الحالي. |
+| code_taken / email_exists / invitation_pending | 409 | same | This code or email is already in use in the active company. | هذا الرمز أو البريد الإلكتروني مستخدم بالفعل في الشركة النشطة. |
+| published_immutable / already_published / already_submitted / inspection_not_in_progress | 409 | same | This record cannot be changed in its current state. | لا يمكن تعديل هذا السجل في حالته الحالية. |
+| entitlement_inactive | 422 | same | This module is not enabled for the active company. | هذه الوحدة غير مفعّلة للشركة النشطة. |
+
 ### Forms
 | DB name or Backend code | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
 |---|---|---|---|---|
