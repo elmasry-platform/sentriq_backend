@@ -289,6 +289,11 @@ Every route added for the new journey answers `{ code, error: { code, message, m
 | cannot_deactivate_owner | 409 | same | The Platform Owner cannot be deactivated. | لا يمكن تعطيل مالك المنصة. |
 | operator_invitation_required | 409 | same | This address has no account yet. Issue a platform invitation to it first, then add the operator. | لا يوجد حساب لهذا البريد الإلكتروني بعد. أصدر دعوة من المنصة إليه أولاً، ثم أضف المشغّل. |
 
+Two response shapes the runner depends on: `POST /v1/inspections` answers `{id, code, status, responses, revision}` and
+`PUT /v1/inspections/:id/responses` answers `{savedAt, answeredCount, totalCount, revision}`. Start and save both move the
+row's revision and the database functions do not return it, so the routes read it back: send that `revision` with the
+next save, and a stale one answers 409 `stale_revision`.
+
 ### Forms
 | DB name or Backend code | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
 |---|---|---|---|---|

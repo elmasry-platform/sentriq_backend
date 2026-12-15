@@ -3,6 +3,7 @@ import { buildApp, Harness } from '../../test/harness';
 import { PostgrestError } from '../supabase/postgrest.service';
 
 const C = '2f42ca82-3c8d-45ac-8565-1eeb13e44ae3';
+const G = '9f9e9d9c-9b9a-4999-8999-888888888888';
 const E = '2f52f0c1-90c1-4546-ad66-f51dc3a03635';
 const P = '3f52f0c1-90c1-4546-ad66-f51dc3a03636';
 
@@ -48,10 +49,11 @@ describe('the platform control plane (CONTRACT §3)', () => {
     expect(missing.body.error.code).toBe('validation_failed');
     expect(h.rpc.filter((c) => c.fn === 'platform_company_provision')).toHaveLength(0);
 
-    h.setRpc((fn) => (fn === 'platform_company_provision' ? { id: C, code: 'NSM-01', entitlement_id: E, invitation_id: P } : null));
+    // The database now writes the HSE grant the authorization model reads, and answers its id with the plan row's.
+    h.setRpc((fn) => (fn === 'platform_company_provision' ? { id: C, code: 'NSM-01', entitlement_id: E, invitation_id: P, grant_id: G } : null));
     const ok = await auth(request(h.app.getHttpServer()).post('/v1/platform/companies')).set('Idempotency-Key', 'idem-key-0001').send(body);
     expect(ok.status).toBe(201);
-    expect(ok.body).toEqual({ id: C, code: 'NSM-01', entitlementId: E, invitationId: P });
+    expect(ok.body).toEqual({ id: C, code: 'NSM-01', entitlementId: E, invitationId: P, grantId: G });
     expect(h.rpc.find((c) => c.fn === 'platform_company_provision')?.args).toEqual({
       p_name: 'Northstar', p_name_ar: 'Northstar', p_code: 'NSM-01', p_industry: 'Mining', p_region: 'Riyadh',
       p_superadmin_name: 'Ahmed', p_superadmin_email: 'a@example.com', p_client_request_id: 'idem-key-0001',

@@ -33,7 +33,7 @@ Argument names are `p_*`; every function is `security definer`, granted to `auth
 
 | Function | Arguments | Notes |
 |---|---|---|
-| `platform_company_provision` | `p_name, p_name_ar, p_code, p_industry, p_region, p_superadmin_name, p_superadmin_email, p_client_request_id` | returns `{id, code, entitlementId, invitationId}`; one transaction: tenant + a 365 day entitlement row + a pending invitation for 14 days. The row it writes is keyed `hse_core`, which is **not** the key the HSE check reads (see the database follow-up at the end) |
+| `platform_company_provision` | `p_name, p_name_ar, p_code, p_industry, p_region, p_superadmin_name, p_superadmin_email, p_client_request_id` | returns `{id, code, entitlementId, invitationId, grantId}`; one transaction: tenant + the plan row (`hse_core`, 365 days) + the HSE grant on `hse` that authorization reads + a pending invitation for 14 days |
 | `platform_company_update` | `p_tenant, p_name, p_name_ar, p_industry, p_region, p_profile_complete` | nullable = leave unchanged |
 | `platform_company_status` | `p_tenant, p_status, p_reason` | `reason_required` |
 | `platform_entitlement_patch` | `p_tenant, p_entitlement, p_state, p_duration_days, p_expires_date` | `invalid_duration` |
@@ -58,8 +58,8 @@ Argument names are `p_*`; every function is `security definer`, granted to `auth
 | `hse_finding_set_status` | `p_finding, p_status, p_note, p_revision` | `invalid_transition`, `stale_revision` |
 | `hse_action_create` | `p_finding, p_title_en, p_title_ar, p_scope_en, p_priority, p_assignee, p_reviewer, p_due_date` | `assignee_equals_reviewer`, `due_date_in_past`, `duplicate_action` |
 | `hse_action_transition` | `p_action, p_to, p_note, p_reason, p_attach_evidence, p_revision` | `self_closure_forbidden`, `reason_required`, `stale_revision`, `invalid_transition` |
-| `hse_inspection_start` | `p_tenant, p_form, p_site, p_facility_area, p_inspector, p_title_en` | returns `{id, code, status, responses}` |
-| `hse_inspection_save_responses` | `p_inspection, p_responses, p_revision` | `inspection_not_in_progress`, `unknown_question`, `stale_revision` |
+| `hse_inspection_start` | `p_tenant, p_form, p_site, p_facility_area, p_inspector, p_title_en` | returns `{id, code, status, responses}`; the route adds the `revision` the row moved to |
+| `hse_inspection_save_responses` | `p_inspection, p_responses, p_revision` | `inspection_not_in_progress`, `unknown_question`, `stale_revision`; the route adds the new `revision` |
 | `hse_inspection_submit` | `p_inspection, p_responses, p_revision` | returns `{finding_ids, codes}`; `already_submitted` |
 | `hse_dashboard_company_home` | `p_tenant` | returns the SPEC S02 object: `readiness` (steps + counts + percentage), `siteRollups`, `entitlements`, `activity`, `asOfDate` |
 | `hse_dashboard_overview` | `p_tenant, p_site` | returns the CONTRACT §6 object: `inspections`, `findings`, `actions`, `pipeline`, `interventionQueue`, `charts`, `asOfDate` |
@@ -119,10 +119,12 @@ while a task-scope deny row exists that should stop it.
 
 ### Two database facts that change behaviour here
 
-1. **The HSE module key is `hse`, not `hse_core`.** `core.tenant_entitlements` accepts both, but the HSE checks read
-   `hse`, so a company whose only entitlement row says `hse_core` gets no HSE access. `MODULE_KEYS` in
-   `src/platform/dto.ts` now lists the whole vocabulary the database accepts (`hse`, the five journey keys, `core`,
-   `operations`) so the entitlement routes never refuse a key the table holds.
+1. **HSE access comes from `core.entitlement_grants` on module key `hse`, never from `core.tenant_entitlements`.**
+   `core.tenant_entitlements` is the plan record the screens show and grants nothing, and the authorization model reads
+   the grant table on the key `hse`, not `hse_core`. Provisioning writes both, and existing live `hse_core` rows were
+   backfilled with the matching grant. `MODULE_KEYS` in `src/platform/dto.ts` lists the whole vocabulary the tables
+   carry (`hse`, the five journey keys, `core`, `operations`) so no entitlement route refuses a key the database holds.
+   The detail is in the entitlements section at the end.
 2. **Effective capability comes only from role bindings or a permission profile.** `private.phase1_permission_allowed`
    does not read `iam.member_permissions`, so a per-member allow row written there opens nothing; the per-person rules
    that do count are the `iam.company_access_rules` rows the guard now asks about, and role/profile grants.
@@ -134,17 +136,41 @@ row: the database does not create identities, so that operator has to be invited
 code, `operator_invitation_required` (409), in `src/platform/operators.service.ts` and in the journey error table of
 `docs/api-contract-forms.md`, instead of a generic field error the UI would ask the user to retype.
 
-### The three RPCs the database could not exercise end to end
+### The inspection journey, proven end to end on the database side
 
-`hse_inspection_start`, `hse_inspection_save_responses` and `hse_inspection_submit` exist with the right signatures and
-guards, and the database PR says it could not run them end to end (starting an inspection needs a published form, a
-membership and the RLS context of a real caller). Their correctness therefore rests on the signature match, the guards
-written into them and code review, not on an executed run. They are covered here by mocked tests only, and
-`hse_inspection_start` carries one behaviour worth knowing: the insert guard only allows a new inspection to start as
-`draft`, so the function creates the row as `draft` and moves it to `in_progress` in the same transaction.
+The earlier caveat is closed. The database's own functional run walked the whole journey on local PostgreSQL 16 with the
+repository's auth stubs: form from template, publish, start, save with a stale-revision refusal, then submit, which
+produced two derived findings carrying their source question, section, answer and form revision.
 
-### Database follow-up, not this PR's to fix
+**Where the remaining risk is:** that run was local PostgreSQL 16 with stubbed identities, not hosted TEST, and no live
+PostgREST session was involved, so row-level security as PostgREST applies it is still unexercised. Every route here is
+covered by mocked tests only; none has run against a hosted database.
 
-`api.platform_company_provision` writes its entitlement row with `module_key = 'hse_core'`, and the HSE check reads
-`hse`. A company created through that RPC therefore starts with no HSE access until someone adds or renames the row.
-The database side needs to decide which key provisioning writes; the backend does not write entitlement rows at all.
+Facts from that run that this API matches:
+
+1. **Inspection status vocabulary** is `draft`, `queued`, `in_progress`, `completed`, plus the legacy review chain
+   (`submitted`, `in_review`, `returned`, `approved`). A `completed` row always carries `submitted_at` and
+   `completed_date`. The wire rule is unchanged: `submitted` and `approved` serialise as `completed`
+   (`src/common/inspection-status.ts`), and the other values pass through as they are.
+2. **Start and save bump the revision.** Start moves `draft` to `in_progress` with `revision = revision + 1`, and save
+   bumps it again, but neither function returns the new value. Both routes therefore read it back from
+   `api.v_inspections` and answer `revision` (`POST /v1/inspections` and `PUT /v1/inspections/:id/responses`), so a
+   runner can save again without reloading the inspection first. A save that sends a stale value is refused with
+   `stale_revision`.
+3. **The findings a submit derives** get a code `FND-nnn` from a tenant-wide sequence starting at 201; the owner is the
+   site lead, falling back to the acting inspector; the due date is the raised date plus 7 days; and the severity comes
+   from the question's `suggestedSeverity`. This API does not compute any of that: it returns the ids and codes the
+   database produced.
+
+### Entitlements: which table grants HSE access
+
+`core.entitlement_grants` on module key `hse` is the source of truth for HSE access
+(`private.has_module_entitlement` reads it). `core.tenant_entitlements` is only the plan record the journey's screens
+show; it grants nothing. Provisioning now writes both in one transaction, and every tenant whose live `hse_core` row
+existed was backfilled with the matching `hse` grant, so a newly provisioned company genuinely has HSE access.
+
+This API never gates on either table: authorization is the database's, through the guard and the RPC guards. Its only
+entitlement read is `api.v_company_entitlements`, the display view over the plan record, for the platform company
+detail and the company module screen. `MODULE_KEYS` in `src/platform/dto.ts` lists the whole vocabulary those tables
+carry (`hse`, the five journey keys, `core`, `operations`) so no route refuses a key the database holds, and
+`POST /v1/platform/companies` answers the `grantId` it wrote.

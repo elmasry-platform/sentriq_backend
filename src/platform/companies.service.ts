@@ -139,7 +139,7 @@ export class PlatformCompaniesService {
     return { ...company, entitlements, exceptions };
   }
 
-  async provision(accessToken: string, d: ProvisionCompanyDto, idempotencyKey: string): Promise<{ id: string; code: string; entitlementId: string; invitationId: string }> {
+  async provision(accessToken: string, d: ProvisionCompanyDto, idempotencyKey: string): Promise<{ id: string; code: string; entitlementId: string; invitationId: string; grantId: string | null }> {
     const result = await this.run(
       this.pg.rpcSingle<Record<string, unknown> | Record<string, unknown>[]>('platform_company_provision', {
         p_name: d.name.trim(),
@@ -158,6 +158,9 @@ export class PlatformCompaniesService {
       code: field(row, 'code') as string,
       entitlementId: field(row, 'entitlement_id', 'entitlementId') as string,
       invitationId: field(row, 'invitation_id', 'invitationId') as string,
+      // The HSE grant the authorization model reads (core.entitlement_grants on 'hse'), written in the same transaction
+      // as the plan row the screens show. Null only for a company provisioned before that fix.
+      grantId: field(row, 'grant_id', 'grantId') as string | null,
     };
   }
 

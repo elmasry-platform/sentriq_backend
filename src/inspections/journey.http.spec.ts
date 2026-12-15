@@ -164,11 +164,14 @@ describe('the HSE journey routes (CONTRACT §5)', () => {
   });
 
   describe('inspections', () => {
-    it('starts an inspection from a published form and answers the snapshot responses', async () => {
+    it('starts an inspection from a published form and answers the snapshot responses and the revision it moved to', async () => {
       h.setRpc((fn) => (fn === 'hse_inspection_start' ? { id: I, code: 'INS-2026-101', status: 'in_progress', responses: [{ questionId: 'q1' }] } : null));
+      // Start moves draft to in_progress and bumps the revision; the route reads it back so the first save can send it.
+      h.setRows({ v_inspections: [{ id: I, revision: 2, status: 'in_progress' }] });
       const res = await auth(request(h.app.getHttpServer()).post('/v1/inspections')).send({ formId: F, siteId: S, facilityArea: 'Bay 4' });
       expect(res.status).toBe(201);
-      expect(res.body).toEqual({ id: I, code: 'INS-2026-101', status: 'in_progress', responses: [{ questionId: 'q1' }] });
+      expect(res.body).toEqual({ id: I, code: 'INS-2026-101', status: 'in_progress', responses: [{ questionId: 'q1' }], revision: 2 });
+      expect(h.sel.find((c) => c.resource === 'v_inspections')?.query).toMatchObject({ id: `eq.${I}`, select: 'revision' });
       expect(h.rpc.find((c) => c.fn === 'hse_inspection_start')?.args).toEqual({ p_tenant: T, p_form: F, p_site: S, p_facility_area: 'Bay 4', p_inspector: null, p_title_en: null });
     });
 
@@ -186,11 +189,12 @@ describe('the HSE journey routes (CONTRACT §5)', () => {
       expect(res.body.error.code).toBe('site_outside_delegation');
     });
 
-    it('a draft keeps the status and answers the answered/total counts', async () => {
+    it('a draft keeps the status and answers the answered/total counts and the revision it moved to', async () => {
       h.setRpc((fn) => (fn === 'hse_inspection_save_responses' ? { saved_at: '2026-12-15T10:00:00Z', answered_count: 1, total_count: 2 } : null));
+      h.setRows({ v_inspections: [{ id: I, revision: 2 }] });
       const res = await auth(request(h.app.getHttpServer()).put(`/v1/inspections/${I}/responses`)).send({ revision: 1, responses: [{ questionId: 'q1', value: 'yes' }, { questionId: 'q2', value: '' }] });
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({ savedAt: '2026-12-15T10:00:00Z', answeredCount: 1, totalCount: 2 });
+      expect(res.body).toEqual({ savedAt: '2026-12-15T10:00:00Z', answeredCount: 1, totalCount: 2, revision: 2 });
       expect(h.rpc.find((c) => c.fn === 'hse_inspection_save_responses')?.args).toMatchObject({ p_inspection: I, p_revision: 1 });
     });
 
