@@ -611,10 +611,10 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     kind: 'view',
     caller: 'backend',
     migration: '202612150001-017 (database PR, SCHEMA.md §1)',
-    status: 'pending',
+    status: 'on_test',
     requiredGrant: 'authenticated',
     securityModel: 'security_invoker',
-    classifications: ['not_proven'],
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
   v_company_entitlements: {
     kind: 'view',
@@ -629,10 +629,10 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     kind: 'view',
     caller: 'backend',
     migration: '202612150001-017 (database PR, SCHEMA.md §1)',
-    status: 'pending',
+    status: 'on_test',
     requiredGrant: 'authenticated',
     securityModel: 'security_invoker',
-    classifications: ['not_proven'],
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
   v_org_units: {
     kind: 'view',
@@ -683,28 +683,28 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     kind: 'view',
     caller: 'backend',
     migration: '202612150001-017 (database PR, SCHEMA.md §1)',
-    status: 'pending',
+    status: 'on_test',
     requiredGrant: 'authenticated',
     securityModel: 'security_invoker',
-    classifications: ['not_proven'],
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
   v_library_templates: {
     kind: 'view',
     caller: 'backend',
     migration: '202612150001-017 (database PR, SCHEMA.md §1)',
-    status: 'pending',
+    status: 'on_test',
     requiredGrant: 'authenticated',
     securityModel: 'security_invoker',
-    classifications: ['not_proven'],
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
   v_record_timeline: {
     kind: 'view',
     caller: 'backend',
     migration: '202612150001-017 (database PR, SCHEMA.md §1)',
-    status: 'pending',
+    status: 'on_test',
     requiredGrant: 'authenticated',
     securityModel: 'security_invoker',
-    classifications: ['not_proven'],
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
   platform_company_provision: {
     kind: 'rpc',
@@ -1010,50 +1010,54 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     kind: 'rpc',
     caller: 'backend',
     migration: '202612150001-017 (database PR, SCHEMA.md §1)',
-    status: 'pending',
+    status: 'on_test',
     args: ['p_tenant'],
     requiredGrant: 'authenticated',
     securityModel: 'security_definer',
-    classifications: ['not_proven'],
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
   hse_dashboard_overview: {
     kind: 'rpc',
     caller: 'backend',
     migration: '202612150001-017 (database PR, SCHEMA.md §1)',
-    status: 'pending',
+    status: 'on_test',
     args: ['p_tenant', 'p_site'],
     requiredGrant: 'authenticated',
     securityModel: 'security_definer',
-    classifications: ['not_proven'],
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
   report_rows: {
     kind: 'rpc',
     caller: 'backend',
     migration: '202612150001-017 (database PR, SCHEMA.md §1)',
-    status: 'pending',
+    status: 'on_test',
     args: ['p_tenant', 'p_dataset', 'p_site'],
     requiredGrant: 'authenticated',
     securityModel: 'security_definer',
-    classifications: ['not_proven'],
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
 };
 
 /** Every DB object this change adds and the database PR must create. `pendingDbObjects()` must equal exactly this list. */
+/**
+ * Reconciled against the database PR (elmasry-platform/sentriq #47, branch feat/new-journey-database) on 2026-12-15:
+ * `hse_dashboard_company_home`, `hse_dashboard_overview`, `report_rows` and the five views `v_company_invitations`,
+ * `v_library_templates`, `v_platform_invitations`, `v_record_timeline`, `v_superadmin_exceptions` are in that migration
+ * source with these signatures, so they are no longer pending: they carry `present_in_migration_source` and
+ * `signature_verified`. They are NOT yet applied to the hosted TEST project (PR #47 is open and unapplied), which is why
+ * none of them claims `present_on_test`. Everything still in the list below is waiting on the database PR's remaining
+ * migrations (the platform mutations, the company-workspace RPCs and the journey RPCs).
+ */
 export const JOURNEY_PENDING_OBJECTS: readonly string[] = [
   'v_my_tenants',
   'v_platform_companies',
   'v_platform_operators',
-  'v_platform_invitations',
   'v_company_entitlements',
-  'v_superadmin_exceptions',
   'v_org_units',
   'v_people',
   'v_engagements',
   'v_engagement_notes',
   'v_company_access_rules',
-  'v_company_invitations',
-  'v_library_templates',
-  'v_record_timeline',
   'platform_company_provision',
   'platform_company_update',
   'platform_company_status',
@@ -1084,9 +1088,6 @@ export const JOURNEY_PENDING_OBJECTS: readonly string[] = [
   'hse_inspection_start',
   'hse_inspection_save_responses',
   'hse_inspection_submit',
-  'hse_dashboard_company_home',
-  'hse_dashboard_overview',
-  'report_rows',
 ];
 
 export const pendingDbObjects = () =>

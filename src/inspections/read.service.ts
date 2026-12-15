@@ -1,6 +1,7 @@
 import { BadGatewayException, BadRequestException, ForbiddenException, HttpException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { DatabaseTimeoutException, isDbTimeout, normalizePostgrestError, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 import { decodeCursor, encodeCursor } from '../common/keyset-cursor';
+import { withInspectionStatus, withInspectionStatuses } from '../common/inspection-status';
 import { DEFAULT_LIST_LIMIT, ListInspectionsQuery, ReviewQueueQuery } from './read.dto';
 
 /**
@@ -115,13 +116,14 @@ export class InspectionReadService {
     const rows = await this.run(this.pg.select<Array<{ id?: string; submittedAt?: string | null }>>('v_review_queue', query, token));
     const last = rows[rows.length - 1];
     const nextCursor = rows.length === limit && last?.id ? encodeCursor('queue', { t: last.submittedAt ?? null, i: last.id }) : null;
-    return { rows, nextCursor };
+    return { rows: withInspectionStatuses(rows), nextCursor };
   }
   /** Detail with the full answers. An invisible row and a missing row give the same 404. */
   async get(token: string, id: string) {
     const rows = await this.run(this.pg.select<unknown[]>('v_inspections', { select: '*', id: `eq.${id}`, limit: '1' }, token));
     if (!rows.length) throw new NotFoundException({ code: 'inspection_not_found' });
-    return rows[0];
+    // submitted/approved are the journey's completed on the wire (the database keeps them as a superset).
+    return withInspectionStatus(rows[0]);
   }
   reviews(token: string, id: string) {
     return this.run(this.pg.select<unknown[]>('v_inspection_reviews', { select: '*', inspectionId: `eq.${id}`, order: 'at.asc,id.asc' }, token));

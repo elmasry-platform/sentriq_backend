@@ -65,6 +65,37 @@ Argument names are `p_*`; every function is `security definer`, granted to `auth
 | `hse_dashboard_overview` | `p_tenant, p_site` | returns the CONTRACT §6 object: `inspections`, `findings`, `actions`, `pipeline`, `interventionQueue`, `charts`, `asOfDate` |
 | `report_rows` | `p_tenant, p_dataset, p_site` | `p_dataset` in `inspections\|findings\|actions`; returns the SPEC S22 column set for that dataset, tenant-filtered and ordered by code |
 
+## Reconciled against the database PR (elmasry-platform/sentriq #47, feat/new-journey-database, ea1e82c)
+
+Read from the 17 migration files, not from the PR summary.
+
+**Verified, signature matches, no longer pending (8):** `hse_dashboard_company_home(p_tenant)`,
+`hse_dashboard_overview(p_tenant, p_site)`, `report_rows(p_tenant, p_dataset, p_site)` and the five views
+`v_company_invitations`, `v_library_templates`, `v_platform_invitations`, `v_record_timeline`,
+`v_superadmin_exceptions`. The dashboard and report field names in those functions are CONTRACT §6 / SPEC S22's own
+(`asOfDate`, `actorInitials`, `closedPct`, `charts[].belowTarget`, the S22 column set), so the shapes agree.
+
+**Still pending (39).** PR #47 as pushed creates none of the platform mutations, none of the company-workspace RPCs
+(`site_create`, `site_update`, `org_unit_*`, `person_*`, `engagement_*`, `set_company_access_rule`,
+`company_invitation_*`) and none of the journey RPCs (`hse_form_from_template`, `hse_form_publish`,
+`hse_inspection_start`, `hse_inspection_save_responses`, `hse_inspection_submit`, `hse_finding_set_status`,
+`hse_action_create`, `hse_action_transition`), and it creates 5 of the 14 views. `grep` for each name in the 17 files
+returns nothing. The PR summary says the argument names are "met as written"; that is true of the eight objects it
+creates, and the rest are still to come, so this backend keeps calling them and the contract check keeps them pending.
+
+Three rulings from that PR are applied here:
+
+1. **`api.assert_tenant_id`, not `api.assert_tenant`.** The backend never called either name directly (it calls
+   `api.authorize`), so no code changed; the naming note lives here so nobody adds `assert_tenant` later.
+2. **Status vocabularies are supersets.** `submitted` and `approved` serialise as `completed` on every inspection
+   response this API returns, mapped once in `src/common/inspection-status.ts` and covered by
+   `src/common/inspection-status.spec.ts`; the database keeps the extra values and the wire contract does not grow them.
+3. **`responses` is the read path, `answers` is write-only.** No route in this backend reads `answers`; the inspection
+   routes return the `responses` array the RPC hands back.
+
+**`p_client_request_id`** is in the database now (its own idempotency migration: `iam.platform_request_keys` plus the
+argument on both platform create RPCs), so the two argument lists stay exactly as registered, with the argument.
+
 ## Two open points for the database side
 
 1. **Capability keys.** CONTRACT.md §0.1 spells the keys flat (`manage_structure`, `publish_forms`, …) while the
@@ -73,6 +104,5 @@ Argument names are `p_*`; every function is `security definer`, granted to `auth
    (`manage_structure`, `manage_user_lifecycle`, `manage_company_access`, `view_company_entitlements`, `manage_forms`,
    `publish_forms`, `manage_platform_tenants`, `manage_platform_operators`) is sent as CONTRACT spells it and needs its
    dotted equivalent from the database PR.
-2. **`p_client_request_id`.** The two creating platform functions take it, because CONTRACT §0 requires an
-   `Idempotency-Key` on every create with an externally visible code. If the database prefers another name, both sides
-   must change together.
+2. **`p_client_request_id`.** In the database as of its idempotency migration, on both platform create RPCs. The
+   backend sends the caller's `Idempotency-Key` as that argument and requires the header before any write.

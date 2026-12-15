@@ -3,6 +3,7 @@ import { apiError } from '../common/api-error';
 import { mapDbError } from '../common/db-errors';
 import { field, pick } from '../common/row';
 import { PostgrestService } from '../supabase/postgrest.service';
+import { withInspectionStatus } from '../common/inspection-status';
 import { SaveResponsesDto, StartInspectionDto } from './journey.dto';
 
 export interface StartedInspection {
@@ -44,7 +45,7 @@ export class InspectionJourneyService {
     return {
       id,
       code: field(row, 'code') as string,
-      status: field(row, 'status') ?? 'in_progress',
+      status: withInspectionStatus(field(row, 'status') ?? 'in_progress') as string,
       responses: Array.isArray(responses) ? responses : [],
     };
   }
