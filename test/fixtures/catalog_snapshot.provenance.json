@@ -1,0 +1,11 @@
+{
+ "repo": "elmasry-platform/sentriq",
+ "ref": "6bec411",
+ "path": "supabase/catalog/catalog_snapshot.json",
+ "sha256": "529812d50a781316b02f015de343bbb65e9dcf9d22029be2e567f774d1b10292",
+ "counts": {
+  "capabilities": 44,
+  "modules": 8,
+  "features": 1
+ }
+}

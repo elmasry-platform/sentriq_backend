@@ -299,7 +299,9 @@ resolved (`actorName`, `actorInitials`, `actorRole`, all null when none resolves
 is bilingual in every field. Capability and module names carry the catalogue's Arabic (`capabilityLabelAr`,
 `capabilityNameAr`, `nameAr`) beside the key that identifies them (`capabilityKey`, `capabilityName`, `moduleKey`): show
 the Arabic name as the label and the key as small secondary text. `label_ar` is NOT NULL in the catalogue, the module
-list and the feature list, so a null in one of those fields is a catalogue bug, not a state to design around.
+list and the feature list, so a null in one of those fields is a catalogue bug, not a state to design around. A test
+compares every capability and module key this API references against a checked-in copy of the database catalogue and
+fails the build on any key without an Arabic name; see `docs/journey-display-copy.md`.
 
 Two response shapes the runner depends on: `POST /v1/inspections` answers `{id, code, status, responses, revision}` and
 `PUT /v1/inspections/:id/responses` answers `{savedAt, answeredCount, totalCount, revision}`. Start and save both move the

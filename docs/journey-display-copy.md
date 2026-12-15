@@ -70,6 +70,49 @@ stale view is still selecting the English label. The UI's fallback to the key (`
 `capabilityName`) stays in place as a last resort, but it should never be the normal path, and a null should be reported
 rather than styled around.
 
+## The acceptance test
+
+`every capability and module key the API provides has an Arabic name in the catalogue`
+(`src/catalog/catalogue.spec.ts`) runs in the normal suite, which CI already runs (`npm test -- --ci --runInBand`).
+`node scripts/catalogue-snapshot.mjs --check` performs the same fixture check from a shell, for a pipeline step of its
+own; adding it to `.github/workflows/ci.yml` needs a token with `workflow` scope, so it is left out of this change and the
+suite carries the check.
+
+**What it enumerates.** Not a hand-written list: every `@RequireCapability('<key>')` and `@RequirePlatformOperator()`
+decorator across `src/` (each mapped through `CAPABILITY_KEY_MAP` to the catalogue key it sends, and recorded with the
+route it guards), every value in `CAPABILITY_KEY_MAP`, and `MODULE_KEYS` in `src/platform/dto.ts`. Today that is 18
+capability keys and 8 module keys, checked against a fixture of 44 capabilities, 8 modules and 1 feature.
+
+**What a failure looks like.** It names the key and the routes that need it, so the fix is obvious:
+
+```
+hse.inspections.create has no Arabic name in the catalogue (needed by POST /v1/inspections
+(src/inspections/journey.controller.ts), PUT /v1/inspections/:id/responses (...), ...)
+```
+
+It also fails on a key missing from the fixture entirely, on a Latin-only "Arabic" name, and on a fixture whose hash no
+longer matches its provenance.
+
+**Where the fixture comes from.** `test/fixtures/catalog_snapshot.json` is a verbatim copy of the database repository's
+`supabase/catalog/catalog_snapshot.json`, which the database generates from `api.catalog_snapshot()` through its own
+script and guards with its own drift test and CI step. This repository does not generate or edit it.
+`test/fixtures/catalog_snapshot.provenance.json` records the source repository, the commit, the path, the file's sha256
+and its entry counts.
+
+**How to refresh it**, after the database catalogue changes:
+
+```
+node scripts/catalogue-snapshot.mjs --from ../sentriq/supabase/catalog/catalog_snapshot.json --ref <database commit>
+```
+
+That copies the artifact and rewrites the provenance. Commit both files together.
+
+**A stale fixture is a failure, by design.** The check compares the copy's sha256 with the provenance and its entry
+counts with the recorded ones, so a hand-edited or truncated file cannot pass. A new capability that reaches the code
+without the fixture being refreshed fails on the missing key. The two sides therefore cannot drift apart quietly: the
+database's CI fails on a stale artifact, and this repository's CI fails on a stale copy or on any key without an Arabic
+name.
+
 ## Unchanged, and why
 
 | Response | Why it already satisfies the rule |
