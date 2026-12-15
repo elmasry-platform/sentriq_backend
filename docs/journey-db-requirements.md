@@ -96,6 +96,25 @@ Three rulings from that PR are applied here:
 **`p_client_request_id`** is in the database now (its own idempotency migration: `iam.platform_request_keys` plus the
 argument on both platform create RPCs), so the two argument lists stay exactly as registered, with the argument.
 
+## Known gap: the capability guard (recorded, not fixed, on purpose)
+
+Every route in this change authorizes through `api.authorize`. The new per-person tri-state rules live in
+`iam.company_access_rules`, and the function that evaluates them with SPEC §4.3's precedence is
+`api.effective_permission`.
+
+**Consequence today:** a task-scope deny row is enforced by the journey RPCs that carry their own closure rules
+(`api.hse_action_transition` raises `self_closure_forbidden` and checks the verify capabilities itself), but it is **not
+yet enforced by the guard in front of the read routes**. A caller who api.authorize allows and a deny row refuses can
+still read; they cannot close.
+
+**The condition for calling this done:** no route in the new surface authorizes through `api.authorize` alone while a
+task-scope deny row exists that should stop it.
+
+**The fix, in the pass that lands the journey RPCs:** move `CapabilityGuard` to `api.effective_permission` with the
+caller's membership id as its first argument, and prove it with a test where a deny row refuses a caller that
+`api.authorize` would have allowed. It is not done now because it adds a membership read to every request for rules whose
+RPCs do not exist yet.
+
 ## Two open points for the database side
 
 1. **Capability keys.** CONTRACT.md §0.1 spells the keys flat (`manage_structure`, `publish_forms`, …) while the
