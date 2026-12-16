@@ -4,6 +4,7 @@ import { mapDbError } from '../common/db-errors';
 import { keysetFilter, listBody, nextCursor, pageRequest } from '../common/keyset';
 import { field, pick } from '../common/row';
 import { PostgrestService } from '../supabase/postgrest.service';
+import { rpcId, rpcIdList } from '../common/rpc-result';
 import { CreateOrgUnitDto, ListOrgUnitsQuery, OrgUnitSitesDto, UpdateOrgUnitDto } from './dto';
 
 export interface OrgUnitDto {
@@ -64,8 +65,8 @@ export class OrgUnitsService {
   }
 
   async create(accessToken: string, tenantId: string, d: CreateOrgUnitDto): Promise<OrgUnitDto> {
-    const id = await this.run(
-      this.pg.rpcSingle<string>('org_unit_create', {
+    const created = await this.run(
+      this.pg.rpcSingle<unknown>('org_unit_create', {
         p_tenant_id: tenantId,
         p_code: d.code.trim().toUpperCase(),
         p_name: d.name.trim(),
@@ -75,7 +76,8 @@ export class OrgUnitsService {
         p_site_ids: d.linkedSiteIds ?? [],
       }, accessToken),
     );
-    if (typeof id !== 'string') throw apiError('database_error');
+    const id = rpcId(created);
+    if (!id) throw apiError('database_error');
     return this.get(accessToken, tenantId, id);
   }
 
@@ -98,9 +100,9 @@ export class OrgUnitsService {
   /** PUT /v1/org-units/{id}/sites replaces the link set in one transaction (SPEC S04 setOrgUnitSites). */
   async setSites(accessToken: string, tenantId: string, id: string, d: OrgUnitSitesDto): Promise<{ siteIds: string[] }> {
     const result = await this.run(
-      this.pg.rpcSingle<string[]>('org_unit_set_sites', { p_tenant_id: tenantId, p_org_unit_id: id, p_site_ids: d.siteIds }, accessToken),
+      this.pg.rpcSingle<unknown>('org_unit_set_sites', { p_tenant_id: tenantId, p_org_unit_id: id, p_site_ids: d.siteIds }, accessToken),
     );
-    const siteIds = Array.isArray(result) ? result : (await this.get(accessToken, tenantId, id)).siteIds;
+    const siteIds = rpcIdList(result, 'siteIds') ?? (await this.get(accessToken, tenantId, id)).siteIds;
     return { siteIds };
   }
 

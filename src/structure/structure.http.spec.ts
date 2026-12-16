@@ -34,6 +34,28 @@ describe('the company workspace structure (CONTRACT §4.1, §4.2)', () => {
       expect(h.rpc.find((c) => c.fn === 'org_unit_create')?.args).toMatchObject({ p_tenant_id: T, p_code: 'OU-01', p_site_ids: [S] });
     });
 
+    it('a jsonb row from org_unit_create is 201 with that id, not a 502 after the write', async () => {
+      h.setRpc((fn) => (fn === 'org_unit_create' ? { id: U, code: 'OU-02', name: 'Packing' } : null));
+      h.setRows({ v_org_units: [{ id: U, code: 'OU-02', name: 'Packing', site_ids: [] }] });
+      const res = await post('/v1/org-units', { code: 'ou-02', name: 'Packing' });
+      expect(res.status).toBe(201);
+      expect(res.body).toMatchObject({ id: U, code: 'OU-02' });
+    });
+
+    it('an org_unit_create answer with no id at all is 502 database_error', async () => {
+      h.setRpc((fn) => (fn === 'org_unit_create' ? { code: 'OU-03' } : null));
+      const res = await post('/v1/org-units', { code: 'ou-03', name: 'Packing' });
+      expect(res.status).toBe(502);
+      expect(res.body.error.code).toBe('database_error');
+    });
+
+    it('a jsonb answer from org_unit_set_sites still answers the id list', async () => {
+      h.setRpc((fn) => (fn === 'org_unit_set_sites' ? { siteIds: [S, U] } : null));
+      const res = await request(h.app.getHttpServer()).put(`/v1/org-units/${U}/sites`).set('Authorization', 'Bearer tok').set('X-Tenant-Id', T).send({ siteIds: [S, U] });
+      expect([200, 201]).toContain(res.status);
+      expect(res.body).toEqual({ siteIds: [S, U] });
+    });
+
     it('replaces the link set in one call', async () => {
       h.setRpc((fn) => (fn === 'org_unit_set_sites' ? [S, U] : null));
       const res = await request(h.app.getHttpServer()).put(`/v1/org-units/${U}/sites`).set('Authorization', 'Bearer tok').set('X-Tenant-Id', T).send({ siteIds: [S, U] });
@@ -63,6 +85,14 @@ describe('the company workspace structure (CONTRACT §4.1, §4.2)', () => {
       expect(res.status).toBe(201);
       expect(res.body).toMatchObject({ id: P, email: 'nour@northstar.demo', engagementCount: 1 });
       expect(h.rpc.find((c) => c.fn === 'person_create')?.args).toMatchObject({ p_tenant_id: T, p_email: 'nour@northstar.demo', p_membership_role: 'inspector', p_primary_site_id: S });
+    });
+
+    it('a jsonb row from person_create is 201 with that id, not a 502 after the write', async () => {
+      h.setRpc((fn) => (fn === 'person_create' ? { id: P, name: 'Nour' } : null));
+      h.setRows({ v_people: [{ id: P, name: 'Nour', email: 'nour@northstar.demo' }] });
+      const res = await post('/v1/people', { name: 'Nour', email: 'nour@northstar.demo', membershipRole: 'inspector', primarySiteId: S });
+      expect(res.status).toBe(201);
+      expect(res.body).toMatchObject({ id: P });
     });
 
     it('a duplicate email from the database is 409 email_exists', async () => {
@@ -106,6 +136,21 @@ describe('the company workspace structure (CONTRACT §4.1, §4.2)', () => {
       h.rpc.length = 0;
       await post('/v1/engagements', { personId: P, type: 'direct_employee', siteId: S, orgUnitId: U, contractorCompany: 'ACME Contracting', startDate: '2026-12-01' });
       expect(h.rpc.find((c) => c.fn === 'engagement_create')?.args).toMatchObject({ p_contractor_company: null });
+    });
+
+    it('a jsonb row from engagement_create is created, not a 502 after the write', async () => {
+      h.setRpc((fn) => (fn === 'engagement_create' ? { id: U, personId: P } : null));
+      h.setRows({ v_engagements: [{ id: U, person_id: P, engagement_type: 'direct_employee', site_id: S, org_unit_id: U }] });
+      const res = await post('/v1/engagements', { personId: P, type: 'direct_employee', siteId: S, orgUnitId: U, startDate: '2026-12-01' });
+      expect([200, 201]).toContain(res.status);
+      expect(res.body).toMatchObject({ id: U });
+    });
+
+    it('a jsonb row from engagement_note_add answers its id instead of a 502', async () => {
+      h.setRpc((fn) => (fn === 'engagement_note_add' ? { id: U, text: 'Spoke to the supervisor' } : null));
+      const res = await post(`/v1/engagements/${U}/notes`, { text: 'Spoke to the supervisor' });
+      expect([200, 201]).toContain(res.status);
+      expect(res.body).toEqual({ id: U });
     });
 
     it('a contractor engagement without a company is the database contractor_company_required, answered as 400', async () => {

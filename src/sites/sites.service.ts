@@ -4,6 +4,7 @@ import { mapDbError } from '../common/db-errors';
 import { keysetFilter, listBody, nextCursor, PageRequest, pageRequest } from '../common/keyset';
 import { field, pick } from '../common/row';
 import { PostgrestService } from '../supabase/postgrest.service';
+import { rpcId } from '../common/rpc-result';
 import { CreateSiteDto, ListSitesQuery, UpdateSiteDto } from '../structure/dto';
 
 /** CONTRACT.md §4.1 site shape. */
@@ -77,8 +78,8 @@ export class SitesService {
   }
 
   async create(accessToken: string, tenantId: string, d: CreateSiteDto): Promise<SiteDto> {
-    const id = await this.run(
-      this.postgrest.rpcSingle<string>('site_create', {
+    const created = await this.run(
+      this.postgrest.rpcSingle<unknown>('site_create', {
         p_tenant_id: tenantId,
         p_name: d.name.trim(),
         p_name_ar: d.nameAr?.trim() || d.name.trim(),
@@ -89,7 +90,8 @@ export class SitesService {
         p_status: d.status ?? 'active',
       }, accessToken),
     );
-    if (typeof id !== 'string') throw apiError('database_error');
+    const id = rpcId(created);
+    if (!id) throw apiError('database_error');
     return this.get(accessToken, tenantId, id);
   }
 

@@ -4,6 +4,7 @@ import { mapDbError } from '../common/db-errors';
 import { keysetFilter, listBody, nextCursor, pageRequest } from '../common/keyset';
 import { field, pick } from '../common/row';
 import { PostgrestService } from '../supabase/postgrest.service';
+import { rpcId } from '../common/rpc-result';
 import { CreatePersonDto, ListPeopleQuery, PersonStatusDto } from './dto';
 
 export interface PersonDto {
@@ -79,8 +80,8 @@ export class PeopleService {
   }
 
   async create(accessToken: string, tenantId: string, d: CreatePersonDto): Promise<PersonDto> {
-    const id = await this.run(
-      this.pg.rpcSingle<string>('person_create', {
+    const created = await this.run(
+      this.pg.rpcSingle<unknown>('person_create', {
         p_tenant_id: tenantId,
         p_badge_code: d.badgeCode?.trim() || null,
         p_name: d.name.trim(),
@@ -92,7 +93,8 @@ export class PeopleService {
         p_primary_site_id: d.primarySiteId ?? null,
       }, accessToken),
     );
-    if (typeof id !== 'string') throw apiError('database_error');
+    const id = rpcId(created);
+    if (!id) throw apiError('database_error');
     const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_people', { id: `eq.${id}`, select: '*', limit: '1' }, accessToken));
     const row = rows[0];
     if (!row) throw apiError('not_found');
