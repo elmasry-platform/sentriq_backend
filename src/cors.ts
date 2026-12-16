@@ -24,10 +24,21 @@ export function isAllowedOrigin(origin: string | undefined, env: NodeJS.ProcessE
   return origin === 'http://localhost:3000' && env.NODE_ENV !== 'production';
 }
 
+// The exact request headers the portal sends beyond the CORS-safelisted ones (accept, accept-language, content-type's
+// simple values), read off the UI's own client in elmasry-platform/sentriq_ui_prod (lib/sentriq/journey/api.ts):
+//   authorization   the bearer token on every call
+//   content-type    application/json on every call with a body
+//   x-tenant-id     the company the screen is working in (lib/common/tenant.ts reads it; GET /v1/sites and
+//                   GET /v1/me/capabilities need it, so without this the browser cannot send a request that works)
+//   idempotency-key the client's key on creating platform calls (issueCompanyInvitation), which the API requires
+//   if-match        the revision a lifecycle screen read (transitionAction), so a concurrent change is a 409
+// Nothing else is listed: a header the portal does not send stays refused at the preflight.
+export const ALLOWED_REQUEST_HEADERS: readonly string[] = ['authorization', 'content-type', 'x-tenant-id', 'idempotency-key', 'if-match'];
+
 export function enablePortalCors(app: INestApplication): void {
   app.enableCors({
     origin: (origin, callback) => { callback(null, isAllowedOrigin(origin)); },
-    allowedHeaders: ['authorization', 'content-type'],
+    allowedHeaders: [...ALLOWED_REQUEST_HEADERS],
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'OPTIONS'], // PUT: PUT /v1/forms/:id (save draft) and PATCH /v1/actions/:id are called from the browser
     exposedHeaders: ['x-next-cursor'],
     maxAge: 600,
