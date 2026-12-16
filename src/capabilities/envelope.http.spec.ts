@@ -164,6 +164,21 @@ describe('GET /v1/me/capabilities envelope and companyId alias (real AppModule, 
     expect(r.body.items).toBeUndefined();
   });
 
+  it('refuses a cross-tenant caller with 403 capability_denied, never an empty 200', async () => {
+    // Signed in, but with no membership in the tenant they asked about: the membership read comes back empty.
+    jest.spyOn(globalThis, 'fetch').mockImplementation(async (url: string | URL | Request) => {
+      const u = String(url);
+      if (u.includes('/auth/v1/user')) return res(200, { id: USER, email: 'u@example.com' });
+      if (u.includes('/rest/v1/v_memberships')) return res(200, []);
+      return res(200, []);
+    });
+    const r = await get(`?tenantId=${TENANT}`);
+    expect(r.status).toBe(403);
+    expect(r.body).toEqual({ code: 'capability_denied' });
+    expect(r.body.items).toBeUndefined();
+    expect(r.body.membership).toBeUndefined();
+  });
+
   it('denies every key and logs when the function is absent, never a 5xx and never an omission', async () => {
     const warned: string[] = [];
     jest.spyOn(Logger.prototype, 'warn').mockImplementation((message: unknown) => { warned.push(String(message)); return undefined; });
