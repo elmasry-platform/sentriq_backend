@@ -50,6 +50,7 @@ Argument names are `p_*`; every function is `security definer`, granted to `auth
 | `engagement_create` | `p_tenant_id, p_person_id, p_engagement_type, p_is_primary, p_site_id, p_org_unit_id, p_contractor_company, p_requires_internal_supervisor, p_internal_supervisor_id, p_start_date, p_end_date` | the SCHEMA §3.3 triggers decide the invariants |
 | `engagement_update` | `… , p_expected_revision, …, p_status` | `stale_revision` |
 | `engagement_note_add` | `p_tenant_id, p_engagement_id, p_text` | `notes_only_scope_required`, `empty_note` |
+| `list_permission_catalog` | no arguments | returns `permission_key, module_key, feature_key, label, label_ar, module_label, module_label_ar` (the module names joined from `core.modules`), ordered by module then key; refuses anyone who is neither a platform operator nor an active company superadmin with `permission_catalog_not_allowed`. Read by `GET /v1/access-rules/catalogue` |
 | `set_company_access_rule` | `p_rule, p_rule_state, p_reason` | `deny_reason_required`, `scope_not_grantable` |
 | `company_invitation_create` | `p_tenant_id, p_recipient_name, p_email, p_role_label, p_site_scope` | `invitation_pending` |
 | `company_invitation_resend` | `p_tenant_id, p_invitation` | `not_resendable` |

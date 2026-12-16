@@ -55,6 +55,7 @@ tied to the key, never the raw key alone. The key stays in the payload as the id
 | `GET /v1/company/access-rules` (and the rule update) | `capabilityKey` (identifier), `capabilityLabel` (English name), `capabilityLabelAr` (Arabic name) |
 | `GET /v1/company/entitlements` | `moduleKey` (identifier), `name` (English), `nameAr` (Arabic) |
 | `GET /v1/company/exceptions` | `capabilityName` (identifier), `capabilityNameAr` (Arabic name) |
+| `GET /v1/access-rules/catalogue` | `permissionKey` (identifier), `moduleKey`, `featureKey`, `labelEn`, `labelAr`, `moduleLabelEn`, `moduleLabelAr` (the catalogue's own labels, untouched) |
 
 All three Arabic fields are passed straight through from the database, which now takes them from the catalogue:
 `api.v_company_access_rules.capability_label_ar` is `iam.permission_catalog.label_ar`,

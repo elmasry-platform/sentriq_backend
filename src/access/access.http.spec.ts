@@ -92,6 +92,51 @@ describe('company access, invitations and the module view (CONTRACT §4.3)', () 
     expect(res.body).toMatchObject({ id: P, status: 'pending', expiresDate: '2026-12-29' });
   });
 
+  it('serves the capability catalogue with both names and the keys as identifiers', async () => {
+    h.setRpc((fn) => (fn === 'list_permission_catalog'
+      ? [
+          { permission_key: 'hse.forms.approve', module_key: 'hse', feature_key: null, label: 'Approve forms', label_ar: 'اعتماد النماذج', module_label: 'Health, Safety and Environment', module_label_ar: 'الصحة والسلامة والبيئة' },
+          { permission_key: 'export', module_key: 'hse', feature_key: null, label: 'Export People records', label_ar: 'تصدير سجلات الأفراد', module_label: 'Health, Safety and Environment', module_label_ar: 'الصحة والسلامة والبيئة' },
+        ]
+      : null));
+    const res = await get('/v1/access-rules/catalogue');
+    expect(res.status).toBe(200);
+    // The Arabic label arrives unchanged, with the key beside it as the identifier and no English in the Arabic field.
+    expect(res.body.items).toEqual([
+      { permissionKey: 'hse.forms.approve', moduleKey: 'hse', featureKey: null, labelEn: 'Approve forms', labelAr: 'اعتماد النماذج', moduleLabelEn: 'Health, Safety and Environment', moduleLabelAr: 'الصحة والسلامة والبيئة' },
+      { permissionKey: 'export', moduleKey: 'hse', featureKey: null, labelEn: 'Export People records', labelAr: 'تصدير سجلات الأفراد', moduleLabelEn: 'Health, Safety and Environment', moduleLabelAr: 'الصحة والسلامة والبيئة' },
+    ]);
+    expect(h.rpc.find((c) => c.fn === 'list_permission_catalog')?.args).toEqual({});
+  });
+
+  it('the module name arrives in both languages, so the client needs no module map', async () => {
+    h.setRpc((fn) => (fn === 'list_permission_catalog'
+      ? [
+          { permission_key: 'incident_mgmt.report.read', module_key: 'incident_mgmt', feature_key: null, label: 'Read incident reports', label_ar: 'قراءة تقارير الحوادث', module_label: 'Incident management', module_label_ar: 'إدارة الحوادث' },
+          { permission_key: 'analytics_export.read', module_key: 'analytics_export', feature_key: null, label: 'Read analytics exports', label_ar: 'قراءة صادرات التحليلات', module_label: 'Analytics export', module_label_ar: 'تصدير التحليلات' },
+        ]
+      : null));
+    const res = await get('/v1/access-rules/catalogue');
+    expect(res.status).toBe(200);
+    // The real Arabic module names from the catalogue come back unchanged, beside the module key.
+    expect(res.body.items.map((i: { moduleKey: string; moduleLabelAr: string; moduleLabelEn: string }) => [i.moduleKey, i.moduleLabelEn, i.moduleLabelAr])).toEqual([
+      ['incident_mgmt', 'Incident management', 'إدارة الحوادث'],
+      ['analytics_export', 'Analytics export', 'تصدير التحليلات'],
+    ]);
+  });
+
+  it('the catalogue is read-only and the database decides who may see it', async () => {
+    // The RPC refuses anyone who is neither a platform operator nor a company superadmin; that refusal is a 403.
+    h.setRpc((fn) => { if (fn === 'list_permission_catalog') throw new PostgrestError(403, '42501', 'permission_catalog_not_allowed'); return null; });
+    const refused = await get('/v1/access-rules/catalogue');
+    expect(refused.status).toBe(403);
+    expect(refused.body.code).toBe('capability_denied');
+    // Nothing writes: no other RPC is called, and the route has no write verb.
+    expect(h.rpc.filter((c) => c.fn === 'list_permission_catalog')).toHaveLength(1);
+    const write = await request(h.app.getHttpServer()).post('/v1/access-rules/catalogue').set('Authorization', 'Bearer tok').set('X-Tenant-Id', T);
+    expect(write.status).toBe(404);
+  });
+
   it('the module view carries the catalogue Arabic name beside the module key', async () => {
     h.setRows({ v_company_entitlements: [{ id: R, module_key: 'hse', name: 'HSE core', name_ar: 'السلامة والصحة المهنية', state: 'enabled', duration_days: 365 }] });
     const res = await get('/v1/company/entitlements');

@@ -21,6 +21,15 @@ export class AccessController {
     return this.s.accessRules(tok(r), tenant(r), q).then((items) => ({ items }));
   }
 
+  /**
+   * The capability catalogue the access screen offers, read-only. Guarded exactly like GET /v1/access-rules: a signed-in
+   * member reaches the route and the database decides who may see the catalogue.
+   */
+  @Get('access-rules/catalogue')
+  catalogue(@Req() r: AuthenticatedRequest) {
+    return this.s.catalogue(tok(r)).then((items) => ({ items }));
+  }
+
   @Patch('access-rules/:id')
   @RequireCapability('manage_company_access', 'write')
   updateRule(@Req() r: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() d: UpdateAccessRuleDto) {

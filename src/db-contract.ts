@@ -73,6 +73,16 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_definer',
     classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
+  list_permission_catalog: {
+    kind: 'rpc',
+    caller: 'backend',
+    migration: '202611250041_invitations_operator_initial_access (extended with label, label_ar and the module labels by the catalogue label migration)',
+    status: 'on_test',
+    args: [],
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
+  },
   can_list_inspections: {
     kind: 'rpc',
     caller: 'backend',
