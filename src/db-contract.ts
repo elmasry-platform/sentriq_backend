@@ -78,10 +78,10 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     caller: 'backend',
     migration: '202612150053_my_capabilities',
     status: 'pending',
-    args: ['p_tenant'],
+    args: ['p_tenant', 'p_site_id', 'p_org_unit_id', 'p_task_kind', 'p_task_id'],
     requiredGrant: 'authenticated',
     securityModel: 'security_definer',
-    // In the database PR #59 migration source (read back from 202612150053): catalogue-wide rows for the caller's own
+    // In the database PR #59 migration source (read back from 202612150053 at c198f3e): catalogue-wide rows for the caller's own
     // membership, computed by private.phase1_permission_allowed. Not applied to any hosted project yet, so nothing here
     // claims present_on_test, and the response columns are still being reshaped to the contracted envelope.
     classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],

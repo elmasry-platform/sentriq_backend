@@ -10,7 +10,7 @@ with expected(kind, caller, name, expected_args, required_grant, expected_securi
     ('rpc',  'backend', 'list_my_entitlements',             'p_tenant_id', 'authenticated',  'security_definer', 'earlier'),
     ('rpc',  'backend', 'authorize',                        'p_tenant_id,p_permission_key,p_action,p_site_id,p_org_unit_id,p_task_kind,p_task_id', 'authenticated', 'security_definer', 'earlier'),
     ('rpc',  'backend', 'effective_permission',             'p_person,p_tenant,p_capability,p_scope_type,p_scope_id', 'authenticated', 'security_definer', '202612150005'),
-    ('rpc',  'backend', 'my_capabilities',                  'p_tenant', 'authenticated',  'security_definer', '202612150053'),
+    ('rpc',  'backend', 'my_capabilities',                  'p_tenant,p_site_id,p_org_unit_id,p_task_kind,p_task_id', 'authenticated',  'security_definer', '202612150053'),
     ('rpc',  'backend', 'list_permission_catalog',          '', 'authenticated',  'security_definer', '202611250041'),
     ('rpc',  'backend', 'can_list_inspections',             'p_tenant_id,p_site_id', 'authenticated',  'security_definer', '093'),
 
