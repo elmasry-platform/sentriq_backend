@@ -44,6 +44,14 @@ export interface InspectionSummaryDto {
   updatedAt: string | null;
 }
 
+/**
+ * The response an inspection route answers: the view row as it was (templateId, templateVersion, answers, currentStage,
+ * ...) with the contracted journey keys added beside it. Nothing is renamed or removed.
+ */
+export function inspectionResponseDto(row: Record<string, unknown>): InspectionSummaryDto & Record<string, unknown> {
+  return { ...row, ...inspectionSummaryDto(row) };
+}
+
 export function inspectionSummaryDto(row: Record<string, unknown>): InspectionSummaryDto {
   const formRevision = pick<number>(row, 'formRevision', 'form_revision', 'templateVersion');
   const cohort = pick<boolean>(row, 'inCurrentCohort', 'in_current_cohort');
@@ -152,7 +160,7 @@ export class InspectionReadService {
     }
     const last = rows[rows.length - 1];
     const nextCursor = rows.length === limit && last?.id && last.updatedAt ? encodeCursor('list', { t: last.updatedAt, i: last.id }) : null;
-    return { rows: rows.map((r) => inspectionSummaryDto(r as Record<string, unknown>)), nextCursor };
+    return { rows: rows.map((r) => inspectionResponseDto(r as Record<string, unknown>)), nextCursor };
   }
   /** After DB 070 only. Oldest submission first (submittedAt asc, id asc; a null submittedAt sorts last). assignedToMe means "I hold the review key"; it can include the reader's own submissions (the DB refuses their decision). Keyset paging as in listPage. */
   async queuePage(token: string, q: ReviewQueueQuery): Promise<{ rows: unknown[]; nextCursor: string | null }> {

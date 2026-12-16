@@ -52,6 +52,14 @@ export interface ActionSummaryDto {
   lastReturnReason: string | null;
 }
 
+/**
+ * The response an action route answers: the view row as it was (title, description, ownerMembershipId, closureDueAt, ...)
+ * with the contracted journey keys added beside it, so both shapes are readable and nothing is renamed or removed.
+ */
+export function actionResponseDto(row: Record<string, unknown>): ActionSummaryDto & Record<string, unknown> {
+  return { ...row, ...actionSummaryDto(row) };
+}
+
 export function actionSummaryDto(row: Record<string, unknown>): ActionSummaryDto {
   const revision = pick<number>(row, 'revision');
   return {
@@ -110,7 +118,7 @@ export class ActionsService {
   private readonly logger = new Logger(ActionsService.name);
   constructor(private readonly pg: PostgrestService) {}
 
-  async list(accessToken: string, q: ListActionsQuery, userId?: string): Promise<ActionSummaryDto[]> {
+  async list(accessToken: string, q: ListActionsQuery, userId?: string): Promise<Array<ActionSummaryDto & Record<string, unknown>>> {
     const query: Record<string, string> = {
       workspaceId: `eq.${q.tenantId}`,
       select: '*',
@@ -137,15 +145,15 @@ export class ActionsService {
       query.ownerMembershipId = `eq.${membershipId}`;
     }
     const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_actions', query, accessToken));
-    return (Array.isArray(rows) ? rows : []).map(actionSummaryDto);
+    return (Array.isArray(rows) ? rows : []).map(actionResponseDto);
   }
 
-  async get(accessToken: string, tenantId: string, id: string): Promise<ActionSummaryDto> {
+  async get(accessToken: string, tenantId: string, id: string): Promise<ActionSummaryDto & Record<string, unknown>> {
     const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_actions', { workspaceId: `eq.${tenantId}`, id: `eq.${id}`, select: '*', limit: '1' }, accessToken));
     const row = Array.isArray(rows) ? rows[0] : undefined;
     // An action the caller may not read and an action that does not exist give the same answer, on purpose.
     if (!row) throw new NotFoundException({ code: 'action_not_found' });
-    return actionSummaryDto(row);
+    return actionResponseDto(row);
   }
 
   async updates(accessToken: string, tenantId: string, id: string): Promise<ActionUpdateRow[]> {

@@ -147,11 +147,14 @@ describe('inspection read routes (thin views)', () => {
       // The route no longer hands the portal-era view row straight back: every row carries the contracted names, and a
       // column the database has no value for is null rather than absent.
       const row = { id: 'a', workspaceId: T, siteId: I, status: 'draft', title: 'Weekly walk', code: 'INS-2026-101', formCode: 'FRM-001', formRevision: 3, inCurrentCohort: true, scheduledDate: '2026-12-01', inspectorName: 'Samir', titleAr: 'جولة أسبوعية' };
-      expect(await svc(jest.fn().mockResolvedValue([row]), jest.fn().mockResolvedValue(true)).list('tok', q({}))).toEqual([{
+      const listed = await svc(jest.fn().mockResolvedValue([row]), jest.fn().mockResolvedValue(true)).list('tok', q({}));
+      // Additive: the view row is still there under its own keys, and the contracted names are added beside it.
+      expect(listed[0]).toMatchObject(row);
+      expect(listed[0]).toMatchObject({
         id: 'a', companyId: T, code: 'INS-2026-101', titleEn: 'Weekly walk', titleAr: 'جولة أسبوعية', formCode: 'FRM-001', formRevision: 3,
         siteId: I, siteName: null, inspectorId: null, inspectorName: 'Samir', status: 'draft', scheduledDate: '2026-12-01',
-        completedDate: null, inCurrentCohort: true, facilityArea: null, inspectorMembershipId: null, updatedAt: null,
-      }]);
+        completedDate: null, inCurrentCohort: true, facilityArea: null,
+      });
     });
   });
 });

@@ -5,7 +5,7 @@ import request from 'supertest';
 import { AppModule } from '../app.module';
 import { applyHardening } from '../hardening';
 import { PostgrestError, PostgrestService } from '../supabase/postgrest.service';
-import { actionSummaryDto, ActionsService } from './actions.service';
+import { ActionsService } from './actions.service';
 import { FindingsService } from '../findings/findings.service';
 
 const T = '33333333-3333-4333-8333-333333333333';
@@ -36,9 +36,9 @@ describe('ActionsService', () => {
     const out = await new ActionsService(pg).list('tok', { tenantId: T });
     expect(calls[0].resource).toBe('v_actions');
     expect(calls[0].query).toEqual({ workspaceId: `eq.${T}`, select: '*', order: 'createdAt.desc', limit: '50', offset: '0' });
-    // CONTRACT §5.4: the row leaves the route as the action summary, not as the view's own columns.
-    expect(out).toEqual([actionSummaryDto(row as unknown as Record<string, unknown>)]);
-    expect(out[0]).toMatchObject({ id: row.id, priority: row.priority, status: row.status, siteId: row.siteId, revision: row.revision });
+    // Additive: every portal-era key is still on the response, and the contracted journey keys sit beside them.
+    expect(out[0]).toMatchObject(row);
+    expect(out[0]).toMatchObject({ id: row.id, titleEn: row.title, priority: row.priority, status: row.status, siteId: row.siteId, revision: row.revision, assigneeId: row.ownerId });
   });
 
   it('filters by inspection, finding and status when asked', async () => {

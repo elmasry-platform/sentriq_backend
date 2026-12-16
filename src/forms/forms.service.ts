@@ -10,6 +10,18 @@ const DEFAULT_LANGS = ['en', 'ar'];
  * CONTRACT §5.1's form summary and form. api.v_forms stores the title as a jsonb pair (title.en / title.ar) and the body
  * in `definition`, so the mapper lifts the two languages out and keeps `sections` exactly as the database holds it.
  */
+/**
+ * The response a form route answers: the view row as it was (title jsonb, category, definition, ownerMembershipId, ...)
+ * with the contracted journey keys added beside it. Nothing is renamed or removed.
+ */
+export function formResponseDto(row: Record<string, unknown>): Record<string, unknown> {
+  return { ...row, ...formDto(row) };
+}
+
+export function formSummaryResponseDto(row: Record<string, unknown>): Record<string, unknown> {
+  return { ...row, ...formSummaryDto(row) };
+}
+
 export function formSummaryDto(row: Record<string, unknown>): Record<string, unknown> {
   const title = (row.title ?? {}) as { en?: string; ar?: string | null };
   return {
@@ -47,12 +59,12 @@ export class FormsService {
 
   async list(token: string, q: ListFormsQuery) {
     const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_forms', { select: '*', workspaceId: `eq.${q.tenantId}`, order: 'updatedAt.desc,id.desc', limit: String(q.limit ?? 200), offset: String(q.offset ?? 0) }, token));
-    return (Array.isArray(rows) ? rows : []).map(formSummaryDto);
+    return (Array.isArray(rows) ? rows : []).map(formSummaryResponseDto);
   }
   async get(token: string, id: string) {
     const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_forms', { select: '*', id: `eq.${id}`, limit: '1' }, token));
     if (!rows.length) throw mapFormError(new (await import('../supabase/postgrest.service')).PostgrestError(404, undefined, 'form_not_found'));
-    return formDto(rows[0]);
+    return formResponseDto(rows[0]);
   }
   /** 200 { valid, errors }. errors is the DB list untouched; valid is true only when that list is empty (an empty form returns [{"code":"no_answerable_question"}], so valid:false). */
   async validate(token: string, d: ValidateFormDto): Promise<{ valid: boolean; errors: unknown[] }> {
