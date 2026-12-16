@@ -76,7 +76,7 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
   list_permission_catalog: {
     kind: 'rpc',
     caller: 'backend',
-    migration: '202611250041_invitations_operator_initial_access (extended with label and label_ar by the catalogue label migration)',
+    migration: '202611250041_invitations_operator_initial_access (extended with label, label_ar and the module labels by the catalogue label migration)',
     status: 'on_test',
     args: [],
     requiredGrant: 'authenticated',

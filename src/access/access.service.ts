@@ -27,6 +27,8 @@ export interface CatalogueEntryDto {
   featureKey: string | null;
   labelEn: string | null;
   labelAr: string | null;
+  moduleLabelEn: string | null;
+  moduleLabelAr: string | null;
 }
 
 export function catalogueEntryDto(row: Record<string, unknown>): CatalogueEntryDto {
@@ -37,6 +39,9 @@ export function catalogueEntryDto(row: Record<string, unknown>): CatalogueEntryD
     // The catalogue's own labels, untouched: the Arabic name is the label and the key is the identifier.
     labelEn: field(row, 'label', 'labelEn'),
     labelAr: field(row, 'label_ar', 'labelAr'),
+    // The module's own name comes from the same row, so the client needs no module map of its own.
+    moduleLabelEn: field(row, 'module_label', 'moduleLabelEn'),
+    moduleLabelAr: field(row, 'module_label_ar', 'moduleLabelAr'),
   };
 }
 
