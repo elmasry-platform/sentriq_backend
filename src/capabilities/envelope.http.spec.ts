@@ -45,13 +45,15 @@ describe('GET /v1/me/capabilities envelope and companyId alias (real AppModule, 
     jest.spyOn(globalThis, 'fetch').mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
       const u = String(url);
       if (u.includes('/auth/v1/user')) return res(200, { id: USER, email: 'u@example.com' });
-      if (u.includes('/rest/v1/rpc/effective_permission')) {
-        const args = JSON.parse(String(init?.body ?? '{}')) as { p_capability: string };
-        seen.push(`effective_permission:${args.p_capability}`);
-        if (args.p_capability === 'hse.inspections.create') return res(200, [{ allowed: true, reason_key: 'inherited_allow' }]);
-        if (args.p_capability === 'hse.dashboard.read') return res(200, [{ allowed: true, reason_key: 'explicit_allow' }]);
-        if (args.p_capability === 'hse.actions.close_review.critical') return res(200, [{ allowed: false, reason_key: 'explicit_deny' }]);
-        return res(200, [{ allowed: false, reason_key: 'inherited_deny' }]);
+      if (u.includes('/rest/v1/rpc/my_capabilities')) {
+        const args = JSON.parse(String(init?.body ?? '{}')) as { p_tenant?: string; p_site_id?: string | null };
+        seen.push(`my_capabilities:${args.p_tenant}:${args.p_site_id ?? 'null'}`);
+        return res(200, [
+          { capability_key: 'hse.inspections.create', effective: 'allowed', reason_key: 'inherited_allow', scope_type: 'company', scope_detail: null, explicit_deny_reason: null },
+          { capability_key: 'hse.dashboard.read', effective: 'allowed', reason_key: 'explicit_allow', scope_type: 'company', scope_detail: null, explicit_deny_reason: null },
+          { capability_key: 'hse.actions.close_review.critical', effective: 'denied', reason_key: 'explicit_deny', scope_type: 'company', scope_detail: null, explicit_deny_reason: 'Only the HSE manager closes a critical action' },
+          { capability_key: 'catalogue.only.key', effective: 'allowed', reason_key: 'explicit_allow', scope_type: 'company', scope_detail: null, explicit_deny_reason: null },
+        ]);
       }
       if (u.includes('/rest/v1/v_memberships')) return res(200, [membershipRow]);
       return res(200, []);
@@ -118,16 +120,48 @@ describe('GET /v1/me/capabilities envelope and companyId alias (real AppModule, 
     );
     expect(denied.effective).toBe('denied');
     expect(denied.reasonKey).toBe('explicit_deny');
+    expect(denied.explicitDenyReason).toBe('Only the HSE manager closes a critical action');
     for (const item of r.body.items) {
       expect(Object.keys(item).sort()).toEqual(
         ['capabilityKey', 'effective', 'explicitDenyReason', 'reasonKey', 'scopeDetail', 'scopeType'],
       );
     }
-    // The companyId path asks the database, it does not answer from a hardcoded table.
-    expect(seen).toContain('effective_permission:hse.inspections.create');
-    expect(seen).not.toContain('authorize:hse.dashboard.read');
+    // The companyId path asks the database once, and answers only the keys the UI checks.
+    expect(seen).toEqual([`my_capabilities:${TENANT}:null`]);
+    expect(r.body.items.map((i: { capabilityKey: string }) => i.capabilityKey)).not.toContain('catalogue.only.key');
     const allowedByRule = r.body.items.find((i: { capabilityKey: string }) => i.capabilityKey === 'hse.dashboard.read');
     expect(allowedByRule.effective).toBe('allowed');
+    // A key the function did not answer fails closed.
+    const unanswered = r.body.items.find((i: { capabilityKey: string }) => i.capabilityKey === 'iam.access_rules.manage');
+    expect(unanswered).toEqual({
+      capabilityKey: 'iam.access_rules.manage',
+      effective: 'denied',
+      reasonKey: 'unresolved',
+      scopeType: null,
+      scopeDetail: null,
+      explicitDenyReason: null,
+    });
+  });
+
+  it('forwards a site for site-scoped decisions', async () => {
+    const site = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const r = await get(`?companyId=${TENANT}&siteId=${site}`);
+    expect(r.status).toBe(200);
+    expect(seen).toEqual([`my_capabilities:${TENANT}:${site}`]);
+  });
+
+  it('answers 403, not an empty envelope, when the caller has no active membership there', async () => {
+    jest.spyOn(globalThis, 'fetch').mockImplementation(async (url: string | URL | Request) => {
+      const u = String(url);
+      if (u.includes('/auth/v1/user')) return res(200, { id: USER, email: 'u@example.com' });
+      if (u.includes('/rest/v1/rpc/my_capabilities')) return res(403, { code: '42501', message: 'capability_denied' });
+      if (u.includes('/rest/v1/v_memberships')) return res(200, [membershipRow]);
+      return res(200, []);
+    });
+    const r = await get(`?tenantId=${TENANT}`);
+    expect(r.status).toBe(403);
+    expect(JSON.stringify(r.body)).toContain('capability_denied');
+    expect(r.body.items).toBeUndefined();
   });
 
   it('answers every item as denied when the evaluators fail, never a 5xx and never an omission', async () => {

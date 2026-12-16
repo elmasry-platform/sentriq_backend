@@ -1,4 +1,4 @@
-import { BadGatewayException, Injectable, Logger } from '@nestjs/common';
+import { BadGatewayException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { AuthUser } from '../identity/identity.service';
 import { DatabaseTimeoutException, isDbTimeout, normalizePostgrestError, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 
@@ -35,10 +35,29 @@ export interface CapabilityItemDto {
   explicitDenyReason: string | null;
 }
 
+/** One row of api.my_capabilities. The decision columns are read as they arrive, never inferred. */
+interface CapabilityRow {
+  capability_key?: unknown;
+  effective?: unknown;
+  reason_key?: unknown;
+  scope_type?: unknown;
+  scope_detail?: unknown;
+  explicit_deny_reason?: unknown;
+}
+
+/** Scope arguments of api.my_capabilities: every one null is the tenant-wide answer. */
+export interface CapabilityScope {
+  siteId?: string | null;
+  orgUnitId?: string | null;
+  taskKind?: string | null;
+  taskId?: string | null;
+}
+
+const EFFECTIVE_VALUES = new Set(['allowed', 'denied', 'expired']);
+
 /**
- * The keys the journey UI checks (lib/sentriq/journey/capabilities.ts CAPABILITY). The envelope answers exactly these:
- * api.list_permission_catalog is operator/superadmin-only, so a company member cannot be given the whole catalogue, and
- * a key the UI never asks about would only cost a round trip.
+ * The keys the journey UI checks (lib/sentriq/journey/capabilities.ts CAPABILITY). api.my_capabilities answers the whole
+ * catalogue; the API narrows to these, because a key the UI never asks about is payload nobody reads.
  */
 export const ENVELOPE_CAPABILITY_KEYS: readonly string[] = [
   'platform.workspace.access',
@@ -79,6 +98,32 @@ export interface CapabilitiesProfile {
   delegatedSiteIds: string[];
 }
 
+/** A key the database did not decide: denied, and labelled so the difference from "not permitted" stays visible. */
+function unresolved(capabilityKey: string): CapabilityItemDto {
+  return {
+    capabilityKey,
+    effective: 'denied',
+    reasonKey: 'unresolved',
+    scopeType: null,
+    scopeDetail: null,
+    explicitDenyReason: null,
+  };
+}
+
+function toItem(capabilityKey: string, row: CapabilityRow | undefined): CapabilityItemDto {
+  const effective = typeof row?.effective === 'string' && EFFECTIVE_VALUES.has(row.effective) ? row.effective : null;
+  // No row, or a row that carries no decision column: fail closed, never read a different column for it.
+  if (!effective) return unresolved(capabilityKey);
+  return {
+    capabilityKey,
+    effective: effective as CapabilityItemDto['effective'],
+    reasonKey: typeof row?.reason_key === 'string' ? row.reason_key : '',
+    scopeType: typeof row?.scope_type === 'string' ? row.scope_type : null,
+    scopeDetail: typeof row?.scope_detail === 'string' ? row.scope_detail : null,
+    explicitDenyReason: typeof row?.explicit_deny_reason === 'string' ? row.explicit_deny_reason : null,
+  };
+}
+
 /**
  * Builds the caller's capabilities profile for one tenant. Every database
  * read goes through PostgREST with the caller's own token, so RLS decides
@@ -89,7 +134,12 @@ export class CapabilitiesService {
   private readonly logger = new Logger(CapabilitiesService.name);
   constructor(private readonly postgrest: PostgrestService) {}
 
-  async getCapabilities(user: AuthUser, accessToken: string, tenantId: string): Promise<CapabilitiesProfile> {
+  async getCapabilities(
+    user: AuthUser,
+    accessToken: string,
+    tenantId: string,
+    scope: CapabilityScope = {},
+  ): Promise<CapabilitiesProfile> {
     let rows: MembershipRow[];
     try {
       rows = await this.postgrest.select<MembershipRow[]>(
@@ -122,7 +172,7 @@ export class CapabilitiesService {
       }
     }
 
-    const items = row && row.status === 'active' ? await this.envelope(accessToken, tenantId, row.membershipId) : [];
+    const items = row && row.status === 'active' ? await this.envelope(accessToken, tenantId, scope) : [];
 
     return {
       // The profile the portal client already reads, unchanged...
@@ -146,41 +196,42 @@ export class CapabilitiesService {
   }
 
   /**
-   * One row per capability the UI checks, from the database's own per-key evaluator: `api.effective_permission` reads
-   * iam.company_access_rules and answers in exactly this vocabulary (explicit_allow, inherited_allow, explicit_deny,
-   * task_deny_overrides_broader_allow, expired, inherited_deny). One evaluator, so the envelope cannot contradict itself.
-   * A key it could not answer is denied, never omitted: the UI fails closed, but "could not tell" stays visible here.
+   * One row per capability the UI checks, from `api.my_capabilities`: one round trip, the catalogue-wide decision for the
+   * caller's own membership, computed by private.phase1_permission_allowed so the envelope cannot drift from the guard
+   * that protects the route. Filtered to the UI's keys; a key the function did not answer, or answered in a shape that
+   * carries no decision, is denied with reasonKey 'unresolved' rather than dropped.
    */
-  private async envelope(accessToken: string, tenantId: string, membershipId: string): Promise<CapabilityItemDto[]> {
-    return Promise.all(ENVELOPE_CAPABILITY_KEYS.map((key) => this.decide(accessToken, tenantId, membershipId, key)));
-  }
-
-  private async decide(accessToken: string, tenantId: string, membershipId: string, capabilityKey: string): Promise<CapabilityItemDto> {
-    const item = (effective: CapabilityItemDto['effective'], reasonKey: string): CapabilityItemDto => ({
-      capabilityKey,
-      effective,
-      reasonKey,
-      scopeType: 'company',
-      scopeDetail: null,
-      explicitDenyReason: null,
-    });
+  private async envelope(accessToken: string, tenantId: string, scope: CapabilityScope = {}): Promise<CapabilityItemDto[]> {
+    let rows: CapabilityRow[];
     try {
-      const raw = await this.postgrest.rpc<unknown>(
-        'effective_permission',
-        { p_person: membershipId, p_tenant: tenantId, p_capability: capabilityKey, p_scope_type: 'company', p_scope_id: null },
+      const raw = await this.postgrest.rpc<CapabilityRow[] | null>(
+        'my_capabilities',
+        {
+          p_tenant: tenantId,
+          p_site_id: scope.siteId ?? null,
+          p_org_unit_id: scope.orgUnitId ?? null,
+          p_task_kind: scope.taskKind ?? null,
+          p_task_id: scope.taskId ?? null,
+        },
         accessToken,
       );
-      const row = (Array.isArray(raw) ? raw[0] : raw) as { allowed?: unknown; reason_key?: unknown } | null | undefined;
-      const reason = typeof row?.reason_key === 'string' ? row.reason_key : '';
-      if (row?.allowed === true) return item('allowed', reason || 'allowed');
-      if (reason === 'expired') return item('expired', reason);
-      return item('denied', reason || 'inherited_deny');
+      rows = Array.isArray(raw) ? raw : [];
     } catch (error) {
-      // One key the database could not answer does not fail the whole envelope; it denies that key and is logged.
-      this.logger.warn(`capability envelope unresolved key=${capabilityKey}`);
+      // 42501 is the function's own answer that the caller has no active membership in this company: that is a closed
+      // door, not an empty capability list, so it stays an error.
+      if (error instanceof PostgrestError && error.code === '42501') {
+        throw new ForbiddenException({ code: 'capability_denied' });
+      }
+      // Anything else (the function is not there yet, a transient failure) denies every key; the request still answers.
+      this.logger.warn('capability envelope: api.my_capabilities did not answer, every key is denied');
       if (error instanceof Error) this.logger.debug(error.message);
-      return item('denied', 'unresolved');
+      return ENVELOPE_CAPABILITY_KEYS.map((key) => unresolved(key));
     }
+    const byKey = new Map<string, CapabilityRow>();
+    for (const row of rows) {
+      if (typeof row.capability_key === 'string') byKey.set(row.capability_key, row);
+    }
+    return ENVELOPE_CAPABILITY_KEYS.map((key) => toItem(key, byKey.get(key)));
   }
 
   async authorize(

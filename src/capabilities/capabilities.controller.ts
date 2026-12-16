@@ -18,6 +18,8 @@ export class CapabilitiesController {
     @Req() req: AuthenticatedRequest,
     @Query('tenantId', new ParseUUIDPipe({ optional: true, exceptionFactory: () => new BadRequestException({ code: 'invalid_tenant_id' }) })) tenantId?: string,
     @Query('companyId', new ParseUUIDPipe({ optional: true, exceptionFactory: () => new BadRequestException({ code: 'invalid_tenant_id' }) })) companyId?: string,
+    // Optional: the tenant-wide answer is the default, and a screen that needs site-scoped decisions passes its site.
+    @Query('siteId', new ParseUUIDPipe({ optional: true, exceptionFactory: () => new BadRequestException({ code: 'invalid_site_id' }) })) siteId?: string,
   ) {
     const id = tenantId ?? companyId;
     if (!id) throw new BadRequestException({ code: 'invalid_tenant_id' });
@@ -25,6 +27,7 @@ export class CapabilitiesController {
       req.authUser as AuthUser,
       req.accessToken as string,
       id,
+      { siteId: siteId ?? null },
     );
   }
 

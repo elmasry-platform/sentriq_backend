@@ -73,6 +73,19 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_definer',
     classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
+  my_capabilities: {
+    kind: 'rpc',
+    caller: 'backend',
+    migration: '202612150053_my_capabilities',
+    status: 'pending',
+    args: ['p_tenant'],
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    // In the database PR #59 migration source (read back from 202612150053): catalogue-wide rows for the caller's own
+    // membership, computed by private.phase1_permission_allowed. Not applied to any hosted project yet, so nothing here
+    // claims present_on_test, and the response columns are still being reshaped to the contracted envelope.
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
+  },
   list_permission_catalog: {
     kind: 'rpc',
     caller: 'backend',
@@ -1069,9 +1082,9 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
  * migrations (the platform mutations, the company-workspace RPCs and the journey RPCs).
  */
 export const JOURNEY_PENDING_OBJECTS: readonly string[] = [
-  // Empty: every object this change calls is now present in the database PR's migration source and its
-  // signature has been read back from it (branch 66d0443, 25 migrations). Nothing here is present_on_test:
-  // nothing has been applied to a hosted project.
+  // The capability envelope's single call: api.my_capabilities is in the database PR #59 migration source
+  // (202612150053) and its signature has been read back from it, but nothing has been applied to a hosted project.
+  'my_capabilities',
 ];
 
 export const pendingDbObjects = () =>
