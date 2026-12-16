@@ -172,26 +172,31 @@ export class CapabilitiesService {
       }
     }
 
-    const items = row && row.status === 'active' ? await this.envelope(accessToken, tenantId, scope) : [];
+    // No active membership in the tenant the caller asked about is a refusal, not an empty profile: an envelope with
+    // items: [] would read as "this company grants nothing" and hide the difference between a closed door and a company
+    // with no capabilities. It is the same answer api.my_capabilities gives (42501), in the same shape the route uses.
+    if (!row || row.status !== 'active') {
+      throw new ForbiddenException({ code: 'capability_denied' });
+    }
+
+    const items = await this.envelope(accessToken, tenantId, scope);
 
     return {
       // The profile the portal client already reads, unchanged...
       user: { id: user.id, email: user.email },
       tenantId,
-      membership: row
-        ? {
-            id: row.membershipId,
-            level: row.membershipLevel,
-            status: row.status,
-            displayName: row.displayName,
-            siteIds: row.siteIds ?? [],
-            functionalRoles: row.functionalRoles ?? [],
-          }
-        : null,
+      membership: {
+        id: row.membershipId,
+        level: row.membershipLevel,
+        status: row.status,
+        displayName: row.displayName,
+        siteIds: row.siteIds ?? [],
+        functionalRoles: row.functionalRoles ?? [],
+      },
       entitlements,
       // ...and the envelope the journey client reads beside it (CONTRACT §2).
       items,
-      delegatedSiteIds: row?.siteIds ?? [],
+      delegatedSiteIds: row.siteIds ?? [],
     };
   }
 

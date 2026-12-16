@@ -45,12 +45,20 @@ describe('CapabilitiesService', () => {
     );
   });
 
-  it('returns a null membership for a non-member', async () => {
-    const profile = await service(jest.fn().mockResolvedValue([]), jest.fn()).getCapabilities(user, 'tok', 't-1');
-    expect(profile.membership).toBeNull();
-    expect(profile.user.id).toBe('user-1');
-    expect(profile.items).toEqual([]);
-    expect(profile.delegatedSiteIds).toEqual([]);
+  it('refuses a caller with no membership in the requested tenant instead of answering an empty envelope', async () => {
+    // The cross-tenant case: a signed-in user whose only membership is elsewhere. items: [] would read as "this company
+    // grants nothing" and hide a closed door, so it is the same 403 api.my_capabilities answers with 42501.
+    await expect(
+      service(jest.fn().mockResolvedValue([]), jest.fn()).getCapabilities(user, 'tok', 't-1'),
+    ).rejects.toMatchObject({ status: 403, response: { code: 'capability_denied' } });
+  });
+
+  it('refuses a suspended membership the same way, and never calls the function for it', async () => {
+    const rpc = jest.fn();
+    await expect(
+      service(jest.fn().mockResolvedValue([{ ...membershipRow, status: 'suspended' }]), rpc).getCapabilities(user, 'tok', 't-1'),
+    ).rejects.toMatchObject({ status: 403, response: { code: 'capability_denied' } });
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it('loads entitlements only for an active superadmin', async () => {
