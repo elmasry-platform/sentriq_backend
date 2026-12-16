@@ -87,10 +87,10 @@ describe('CapabilitiesService', () => {
     const rpc = jest.fn().mockImplementation(async (fn: string, args: Record<string, unknown>) => {
       if (fn === 'effective_permission') {
         if (args.p_capability === 'hse.inspections.create') return [{ allowed: true, reason_key: 'inherited_allow' }];
+        if (args.p_capability === 'hse.dashboard.read') return [{ allowed: true, reason_key: 'explicit_allow' }];
         if (args.p_capability === 'hse.actions.close_review.critical') return [{ allowed: false, reason_key: 'explicit_deny' }];
         return [{ allowed: false, reason_key: 'inherited_deny' }];
       }
-      if (fn === 'authorize') return args.p_permission_key === 'hse.dashboard.read';
       return [];
     });
     const profile = await service(select, rpc).getCapabilities(user, 'tok', 't-1');
@@ -115,11 +115,11 @@ describe('CapabilitiesService', () => {
     expect(profile.items.find((i) => i.capabilityKey === 'hse.actions.close_review.critical')).toEqual(
       expect.objectContaining({ effective: 'denied', reasonKey: 'explicit_deny' }),
     );
-    // An inherited denial the role model allows comes back allowed, from authorize.
+    // A second allowed key, this one from an explicit rule row.
     expect(profile.items.find((i) => i.capabilityKey === 'hse.dashboard.read')).toEqual(
-      expect.objectContaining({ effective: 'allowed', reasonKey: 'inherited_allow' }),
+      expect.objectContaining({ effective: 'allowed', reasonKey: 'explicit_allow' }),
     );
-    // And one the role model also refuses stays denied with the evaluator's own reason.
+    // A key nothing grants stays denied, with the evaluator's own reason.
     expect(profile.items.find((i) => i.capabilityKey === 'core.workspace.access')).toEqual(
       expect.objectContaining({ effective: 'denied', reasonKey: 'inherited_deny' }),
     );
@@ -128,6 +128,8 @@ describe('CapabilitiesService', () => {
       { p_person: 'm-1', p_tenant: 't-1', p_capability: 'core.workspace.access', p_scope_type: 'company', p_scope_id: null },
       'tok',
     );
+    // One evaluator only: the envelope never mixes two answers for the same key.
+    expect(rpc.mock.calls.some(([fn]) => fn === 'authorize')).toBe(false);
   });
 
   it('reports an expired rule as expired rather than a plain denial', async () => {

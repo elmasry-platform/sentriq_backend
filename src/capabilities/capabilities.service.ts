@@ -61,9 +61,6 @@ export const ENVELOPE_CAPABILITY_KEYS: readonly string[] = [
   'hse.dashboard.read',
 ];
 
-/** The reason keys `api.effective_permission` answers when a company rule row refuses the caller (SPEC §4.3). */
-const RULE_DENIALS = new Set(['expired', 'task_deny_overrides_broader_allow', 'explicit_deny']);
-
 export interface CapabilitiesProfile {
   user: { id: string; email?: string };
   tenantId: string;
@@ -149,10 +146,10 @@ export class CapabilitiesService {
   }
 
   /**
-   * One row per capability the UI checks, from the database's own per-key evaluators: `api.effective_permission` first
-   * (it is the only function that reads iam.company_access_rules and can refuse outright), then `api.authorize` for the
-   * inherited path when no rule row decides. A key whose evaluation fails is denied, never omitted: the UI fails closed
-   * and an omitted key would read the same, but the reason stays visible here.
+   * One row per capability the UI checks, from the database's own per-key evaluator: `api.effective_permission` reads
+   * iam.company_access_rules and answers in exactly this vocabulary (explicit_allow, inherited_allow, explicit_deny,
+   * task_deny_overrides_broader_allow, expired, inherited_deny). One evaluator, so the envelope cannot contradict itself.
+   * A key it could not answer is denied, never omitted: the UI fails closed, but "could not tell" stays visible here.
    */
   private async envelope(accessToken: string, tenantId: string, membershipId: string): Promise<CapabilityItemDto[]> {
     return Promise.all(ENVELOPE_CAPABILITY_KEYS.map((key) => this.decide(accessToken, tenantId, membershipId, key)));
@@ -176,14 +173,8 @@ export class CapabilitiesService {
       const row = (Array.isArray(raw) ? raw[0] : raw) as { allowed?: unknown; reason_key?: unknown } | null | undefined;
       const reason = typeof row?.reason_key === 'string' ? row.reason_key : '';
       if (row?.allowed === true) return item('allowed', reason || 'allowed');
-      // A rule row decided against the caller: report it as it answered, including an expired rule.
-      if (RULE_DENIALS.has(reason)) return item(reason === 'expired' ? 'expired' : 'denied', reason);
-      const byRole = await this.postgrest.rpc<boolean>(
-        'authorize',
-        { p_tenant_id: tenantId, p_permission_key: capabilityKey, p_action: 'read', p_site_id: null, p_org_unit_id: null, p_task_kind: null, p_task_id: null },
-        accessToken,
-      );
-      return byRole === true ? item('allowed', 'inherited_allow') : item('denied', reason || 'inherited_deny');
+      if (reason === 'expired') return item('expired', reason);
+      return item('denied', reason || 'inherited_deny');
     } catch (error) {
       // One key the database could not answer does not fail the whole envelope; it denies that key and is logged.
       this.logger.warn(`capability envelope unresolved key=${capabilityKey}`);

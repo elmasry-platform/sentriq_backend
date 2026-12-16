@@ -49,13 +49,9 @@ describe('GET /v1/me/capabilities envelope and companyId alias (real AppModule, 
         const args = JSON.parse(String(init?.body ?? '{}')) as { p_capability: string };
         seen.push(`effective_permission:${args.p_capability}`);
         if (args.p_capability === 'hse.inspections.create') return res(200, [{ allowed: true, reason_key: 'inherited_allow' }]);
+        if (args.p_capability === 'hse.dashboard.read') return res(200, [{ allowed: true, reason_key: 'explicit_allow' }]);
         if (args.p_capability === 'hse.actions.close_review.critical') return res(200, [{ allowed: false, reason_key: 'explicit_deny' }]);
         return res(200, [{ allowed: false, reason_key: 'inherited_deny' }]);
-      }
-      if (u.includes('/rest/v1/rpc/authorize')) {
-        const args = JSON.parse(String(init?.body ?? '{}')) as { p_permission_key: string };
-        seen.push(`authorize:${args.p_permission_key}`);
-        return res(200, args.p_permission_key === 'hse.dashboard.read');
       }
       if (u.includes('/rest/v1/v_memberships')) return res(200, [membershipRow]);
       return res(200, []);
@@ -129,7 +125,9 @@ describe('GET /v1/me/capabilities envelope and companyId alias (real AppModule, 
     }
     // The companyId path asks the database, it does not answer from a hardcoded table.
     expect(seen).toContain('effective_permission:hse.inspections.create');
-    expect(seen).toContain('authorize:hse.dashboard.read');
+    expect(seen).not.toContain('authorize:hse.dashboard.read');
+    const allowedByRule = r.body.items.find((i: { capabilityKey: string }) => i.capabilityKey === 'hse.dashboard.read');
+    expect(allowedByRule.effective).toBe('allowed');
   });
 
   it('answers every item as denied when the evaluators fail, never a 5xx and never an omission', async () => {
