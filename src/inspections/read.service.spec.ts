@@ -98,7 +98,9 @@ describe('inspection read routes (thin views)', () => {
     const rows = [{ id: 'x' }];
     it('list: asks api.can_list_inspections with exactly (p_tenant_id, p_site_id) and the caller token, then runs the same list query', async () => {
       const select = jest.fn().mockResolvedValue(rows); const rpc = jest.fn().mockResolvedValue(true);
-      expect(await svc(select, rpc).list('tok', q({ siteId: I }))).toEqual(rows);
+      const listed = await svc(select, rpc).list('tok', q({ siteId: I }));
+      expect(listed).toHaveLength(rows.length);
+      expect(listed[0]).toMatchObject({ id: 'x' });
       expect(rpc).toHaveBeenCalledTimes(1);
       expect(rpc).toHaveBeenCalledWith('can_list_inspections', { p_tenant_id: T, p_site_id: I }, 'tok');
       expect(select).toHaveBeenCalledTimes(1); expect(select.mock.calls[0][0]).toBe('v_inspections');
@@ -141,9 +143,18 @@ describe('inspection read routes (thin views)', () => {
       await expect(svc(jest.fn(), rpc).list('tok', q({ mine: true }))).rejects.toMatchObject({ status: 401 });
       expect(rpc).not.toHaveBeenCalled();
     });
-    it('the list answer keeps its shape: rows are passed through untouched (view columns are unchanged by the cancelled-draft filter)', async () => {
-      const row = { id: 'a', workspaceId: T, siteId: I, status: 'draft' };
-      expect(await svc(jest.fn().mockResolvedValue([row]), jest.fn().mockResolvedValue(true)).list('tok', q({}))).toEqual([row]);
+    it('the list answers CONTRACT 5.2 inspection summaries, one per view row', async () => {
+      // The route no longer hands the portal-era view row straight back: every row carries the contracted names, and a
+      // column the database has no value for is null rather than absent.
+      const row = { id: 'a', workspaceId: T, siteId: I, status: 'draft', title: 'Weekly walk', code: 'INS-2026-101', formCode: 'FRM-001', formRevision: 3, inCurrentCohort: true, scheduledDate: '2026-12-01', inspectorName: 'Samir', titleAr: 'جولة أسبوعية' };
+      const listed = await svc(jest.fn().mockResolvedValue([row]), jest.fn().mockResolvedValue(true)).list('tok', q({}));
+      // Additive: the view row is still there under its own keys, and the contracted names are added beside it.
+      expect(listed[0]).toMatchObject(row);
+      expect(listed[0]).toMatchObject({
+        id: 'a', companyId: T, code: 'INS-2026-101', titleEn: 'Weekly walk', titleAr: 'جولة أسبوعية', formCode: 'FRM-001', formRevision: 3,
+        siteId: I, siteName: null, inspectorId: null, inspectorName: 'Samir', status: 'draft', scheduledDate: '2026-12-01',
+        completedDate: null, inCurrentCohort: true, facilityArea: null,
+      });
     });
   });
 });

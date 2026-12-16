@@ -367,8 +367,8 @@ describe('SENTRIQ Backend Remediation Sprint (P0 / P1 / P2)', () => {
         hasBroaderManageRole: true,
       });
 
-      const rowsA = (await svc.list('tok-mgr', { tenantId: TENANT_A }, USER_MGR_A)) as Array<{ workspaceId: string }>;
-      expect(rowsA.every((r) => r.workspaceId === TENANT_A)).toBe(true);
+      const rowsA = (await svc.list('tok-mgr', { tenantId: TENANT_A }, USER_MGR_A)) as Array<{ companyId: string | null }>;
+      expect(rowsA.every((r) => r.companyId === TENANT_A)).toBe(true);
 
       const rowsCrossTenant = await svc.list('tok-mgr', { tenantId: TENANT_B }, USER_MGR_A);
       expect(rowsCrossTenant).toEqual([]);

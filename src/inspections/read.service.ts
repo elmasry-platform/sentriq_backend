@@ -1,6 +1,7 @@
 import { BadGatewayException, BadRequestException, ForbiddenException, HttpException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { DatabaseTimeoutException, isDbTimeout, normalizePostgrestError, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 import { decodeCursor, encodeCursor } from '../common/keyset-cursor';
+import { field, pick, withoutKeys } from '../common/row';
 import { withInspectionStatus, withInspectionStatuses } from '../common/inspection-status';
 import { DEFAULT_LIST_LIMIT, ListInspectionsQuery, ReviewQueueQuery } from './read.dto';
 
@@ -11,9 +12,74 @@ import { DEFAULT_LIST_LIMIT, ListInspectionsQuery, ReviewQueueQuery } from './re
  *  - v_findings needs findings.read: a reviewer with only the review key sees zero findings until 070 is applied;
  *  - v_inspection_history exists only after DB 062 and uses snake_case tenant_id; the view has no ORDER BY, so we sort by createdAt.
  */
-const LIST_COLUMNS = ['id', 'workspaceId', 'siteId', 'templateId', 'templateVersion', 'title', 'inspectorId', 'inspectorMembershipId', 'status', 'currentStage', 'revision', 'createdAt', 'submittedAt', 'updatedAt'].join(',');
+const LIST_COLUMNS = ['id', 'workspaceId', 'siteId', 'templateId', 'templateVersion', 'title', 'inspectorId', 'inspectorMembershipId', 'status', 'currentStage', 'revision', 'createdAt', 'submittedAt', 'updatedAt',
+  // CONTRACT §5.2's summary, projected by api.v_inspections from the journey columns (202612150024).
+  'code', 'formCode', 'formTitleEn', 'formTitleAr', 'formRevision', 'facilityArea', 'inspectorName', 'titleAr', 'inCurrentCohort', 'scheduledDate', 'completedDate'].join(',');
 
 const QUEUE_COLUMNS = ['id', 'workspaceId', 'siteId', 'templateId', 'templateTitle', 'title', 'status', 'currentStage', 'inspectorMembershipId', 'revision', 'submittedAt', 'waitingHours', 'assignedToMe'].join(',');
+
+/**
+ * CONTRACT §5.2's inspection summary. `title` is the snapshot title taken at start; the Arabic title is the journey
+ * column. A field is null only when the database has no value for it.
+ */
+export interface InspectionSummaryDto {
+  id: string | null;
+  companyId: string | null;
+  code: string | null;
+  titleEn: string | null;
+  titleAr: string | null;
+  formCode: string | null;
+  formRevision: number | null;
+  siteId: string | null;
+  siteName: string | null;
+  inspectorId: string | null;
+  inspectorName: string | null;
+  status: string | null;
+  scheduledDate: string | null;
+  completedDate: string | null;
+  inCurrentCohort: boolean | null;
+  facilityArea: string | null;
+  /** The view's own identifiers, kept so the keyset order and the assignment are readable on the row itself. */
+  inspectorMembershipId: string | null;
+  updatedAt: string | null;
+}
+
+/**
+ * The response an inspection route answers: the view row as it was (templateId, templateVersion, answers, currentStage,
+ * ...) with the contracted journey keys added beside it. Nothing is renamed or removed.
+ */
+const INSPECTION_JOURNEY_COLUMNS = ['code', 'formCode', 'form_code', 'formTitleEn', 'form_title_en', 'formTitleAr', 'form_title_ar', 'formRevision',
+  'form_revision', 'facilityArea', 'facility_area', 'inspectorName', 'inspector_name', 'titleAr', 'title_ar', 'inCurrentCohort',
+  'in_current_cohort', 'scheduledDate', 'scheduled_date', 'completedDate', 'completed_date', 'siteName', 'site_name'] as const;
+
+export function inspectionResponseDto(row: Record<string, unknown>): InspectionSummaryDto & Record<string, unknown> {
+  return { ...withoutKeys(row, INSPECTION_JOURNEY_COLUMNS), ...inspectionSummaryDto(row) };
+}
+
+export function inspectionSummaryDto(row: Record<string, unknown>): InspectionSummaryDto {
+  const formRevision = pick<number>(row, 'formRevision', 'form_revision', 'templateVersion');
+  const cohort = pick<boolean>(row, 'inCurrentCohort', 'in_current_cohort');
+  return {
+    id: field(row, 'id'),
+    companyId: field(row, 'workspaceId', 'workspace_id', 'companyId'),
+    code: field(row, 'code'),
+    titleEn: field(row, 'title', 'titleEn'),
+    titleAr: field(row, 'titleAr', 'title_ar'),
+    formCode: field(row, 'formCode', 'form_code'),
+    formRevision: formRevision === undefined ? null : Number(formRevision),
+    siteId: field(row, 'siteId', 'site_id'),
+    siteName: field(row, 'siteName', 'site_name'),
+    inspectorId: field(row, 'inspectorId'),
+    inspectorName: field(row, 'inspectorName', 'inspector_name'),
+    status: field(row, 'status'),
+    scheduledDate: field(row, 'scheduledDate', 'scheduled_date'),
+    completedDate: field(row, 'completedDate', 'completed_date'),
+    inCurrentCohort: typeof cohort === 'boolean' ? cohort : null,
+    facilityArea: field(row, 'facilityArea', 'facility_area'),
+    inspectorMembershipId: field(row, 'inspectorMembershipId', 'inspector_membership_id'),
+    updatedAt: field(row, 'updatedAt', 'updated_at'),
+  };
+}
 
 @Injectable()
 export class InspectionReadService {
@@ -98,7 +164,7 @@ export class InspectionReadService {
     }
     const last = rows[rows.length - 1];
     const nextCursor = rows.length === limit && last?.id && last.updatedAt ? encodeCursor('list', { t: last.updatedAt, i: last.id }) : null;
-    return { rows, nextCursor };
+    return { rows: rows.map((r) => inspectionResponseDto(r as Record<string, unknown>)), nextCursor };
   }
   /** After DB 070 only. Oldest submission first (submittedAt asc, id asc; a null submittedAt sorts last). assignedToMe means "I hold the review key"; it can include the reader's own submissions (the DB refuses their decision). Keyset paging as in listPage. */
   async queuePage(token: string, q: ReviewQueueQuery): Promise<{ rows: unknown[]; nextCursor: string | null }> {

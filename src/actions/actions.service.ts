@@ -2,6 +2,7 @@ import { BadGatewayException, BadRequestException, ConflictException, ForbiddenE
 import { BusyException, DatabaseTimeoutException, isDbTimeout, isLockTimeout, normalizePostgrestError, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 import { ActionCommentDto, ActionTransitionDto, CreateActionDto, ListActionsQuery, UpdateActionDto } from './dto';
 import { DB_ERROR_CODES, mapDbError } from '../common/db-errors';
+import { field, pick, withoutKeys } from '../common/row';
 
 /** One row of api.v_actions, named exactly as the view names it. */
 export interface ActionRow {
@@ -25,6 +26,69 @@ export interface ActionRow {
 }
 
 /** One row of api.v_action_updates: the status history private.record_action_status keeps, plus any comment. */
+/**
+ * CONTRACT §5.4's action summary. The portal-era row is a subset: `title` is the English title, `priority` is the
+ * register's priority, and `ownerId` is the assignee of a row written before the journey columns existed. A null here
+ * means the database has no value for it, never that the mapper dropped it.
+ */
+export interface ActionSummaryDto {
+  id: string | null;
+  companyId: string | null;
+  code: string | null;
+  titleEn: string | null;
+  titleAr: string | null;
+  priority: string | null;
+  status: string | null;
+  siteId: string | null;
+  siteName: string | null;
+  assigneeId: string | null;
+  assigneeName: string | null;
+  reviewerId: string | null;
+  reviewerName: string | null;
+  sourceFindingCode: string | null;
+  sourceInspectionCode: string | null;
+  dueDate: string | null;
+  revision: number | null;
+  lastReturnReason: string | null;
+}
+
+/**
+ * The response an action route answers: the view row as it was (title, description, ownerMembershipId, closureDueAt, ...)
+ * with the contracted journey keys added beside it, so both shapes are readable and nothing is renamed or removed.
+ */
+const ACTION_JOURNEY_COLUMNS = ['code', 'title_ar', 'scope_description_ar', 'assignee_id', 'assignee_name', 'reviewer_id', 'reviewer_name',
+  'created_date', 'response_due_date', 'due_date', 'closed_date', 'last_return_reason', 'source_finding_code', 'source_inspection_code',
+  'facility_area', 'site_name'] as const;
+
+export function actionResponseDto(row: Record<string, unknown>): ActionSummaryDto & Record<string, unknown> {
+  return { ...withoutKeys(row, ACTION_JOURNEY_COLUMNS), ...actionSummaryDto(row) };
+}
+
+export function actionSummaryDto(row: Record<string, unknown>): ActionSummaryDto {
+  const revision = pick<number>(row, 'revision');
+  return {
+    id: field(row, 'id'),
+    companyId: field(row, 'workspaceId', 'workspace_id', 'companyId'),
+    code: field(row, 'code'),
+    titleEn: field(row, 'title_en', 'titleEn', 'title'),
+    titleAr: field(row, 'title_ar', 'titleAr'),
+    priority: field(row, 'priority'),
+    status: field(row, 'status'),
+    siteId: field(row, 'site_id', 'siteId'),
+    siteName: field(row, 'site_name', 'siteName'),
+    // A pre-journey row stores its assignee as the owner membership's user id; the journey column is the membership.
+    assigneeId: field(row, 'assignee_id', 'assigneeId', 'ownerId'),
+    assigneeName: field(row, 'assignee_name', 'assigneeName'),
+    reviewerId: field(row, 'reviewer_id', 'reviewerId'),
+    reviewerName: field(row, 'reviewer_name', 'reviewerName'),
+    sourceFindingCode: field(row, 'source_finding_code', 'sourceFindingCode'),
+    sourceInspectionCode: field(row, 'source_inspection_code', 'sourceInspectionCode'),
+    dueDate: field(row, 'due_date', 'dueDate', 'closureDueAt'),
+    revision: revision === undefined ? null : Number(revision),
+    lastReturnReason: field(row, 'last_return_reason', 'lastReturnReason'),
+  };
+}
+
 export interface ActionUpdateRow {
   id: string;
   workspaceId: string;
@@ -58,7 +122,7 @@ export class ActionsService {
   private readonly logger = new Logger(ActionsService.name);
   constructor(private readonly pg: PostgrestService) {}
 
-  async list(accessToken: string, q: ListActionsQuery, userId?: string): Promise<ActionRow[]> {
+  async list(accessToken: string, q: ListActionsQuery, userId?: string): Promise<Array<ActionSummaryDto & Record<string, unknown>>> {
     const query: Record<string, string> = {
       workspaceId: `eq.${q.tenantId}`,
       select: '*',
@@ -84,16 +148,16 @@ export class ActionsService {
       if (!membershipId) return [];
       query.ownerMembershipId = `eq.${membershipId}`;
     }
-    const rows = await this.run(this.pg.select<ActionRow[]>('v_actions', query, accessToken));
-    return Array.isArray(rows) ? rows : [];
+    const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_actions', query, accessToken));
+    return (Array.isArray(rows) ? rows : []).map(actionResponseDto);
   }
 
-  async get(accessToken: string, tenantId: string, id: string): Promise<ActionRow> {
-    const rows = await this.run(this.pg.select<ActionRow[]>('v_actions', { workspaceId: `eq.${tenantId}`, id: `eq.${id}`, select: '*', limit: '1' }, accessToken));
+  async get(accessToken: string, tenantId: string, id: string): Promise<ActionSummaryDto & Record<string, unknown>> {
+    const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_actions', { workspaceId: `eq.${tenantId}`, id: `eq.${id}`, select: '*', limit: '1' }, accessToken));
     const row = Array.isArray(rows) ? rows[0] : undefined;
     // An action the caller may not read and an action that does not exist give the same answer, on purpose.
     if (!row) throw new NotFoundException({ code: 'action_not_found' });
-    return row;
+    return actionResponseDto(row);
   }
 
   async updates(accessToken: string, tenantId: string, id: string): Promise<ActionUpdateRow[]> {

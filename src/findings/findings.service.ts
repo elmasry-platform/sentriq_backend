@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { apiError } from '../common/api-error';
 import { mapDbError } from '../common/db-errors';
-import { field, pick } from '../common/row';
+import { field, pick, withoutKeys } from '../common/row';
 import { PostgrestService } from '../supabase/postgrest.service';
 import { FindingStatusDto, ListFindingsQuery } from '../actions/dto';
 
@@ -19,6 +19,26 @@ export interface FindingRow {
   status: string;
   createdAt: string;
   photoRefs: string[];
+  // The journey columns, projected by api.v_findings from 202612150012.
+  code?: string | null;
+  title_ar?: string | null;
+  severity?: string | null;
+  owner_id?: string | null;
+  owner_name?: string | null;
+  raised_date?: string | null;
+  due_date?: string | null;
+  closed_date?: string | null;
+  source_inspection_code?: string | null;
+  source_form_revision?: number | null;
+  source_section_en?: string | null;
+  source_section_ar?: string | null;
+  source_question_en?: string | null;
+  source_question_ar?: string | null;
+  source_answer?: string | null;
+  linked_action_ids?: string[];
+  facility_area?: string | null;
+  facility_area_ar?: string | null;
+  site_name?: string | null;
 }
 
 export interface FindingDto {
@@ -52,6 +72,19 @@ export interface FindingDto {
 }
 
 
+/**
+ * The response a finding route answers: the view row exactly as it was (title, description, priority, questionId,
+ * workspaceId, ...) with the contracted journey keys added beside it. Nothing is renamed or removed, so a client still
+ * reading the portal-era shape keeps working while the journey screens read the new keys.
+ */
+const FINDING_JOURNEY_COLUMNS = ['code', 'title_ar', 'description_ar', 'severity', 'owner_id', 'owner_name', 'raised_date', 'due_date',
+  'closed_date', 'source_inspection_code', 'source_form_revision', 'source_section_en', 'source_section_ar', 'source_question_en',
+  'source_question_ar', 'source_answer', 'linked_action_ids', 'facility_area', 'facility_area_ar', 'site_name'] as const;
+
+export function findingResponseDto(row: Record<string, unknown>): FindingDto & Record<string, unknown> {
+  return { ...withoutKeys(row, FINDING_JOURNEY_COLUMNS), ...findingDto(row) };
+}
+
 export function findingDto(row: Record<string, unknown>): FindingDto {
   const linked = pick<string[]>(row, 'linked_action_ids', 'linkedActionIds');
   const evidence = pick<unknown[]>(row, 'evidence', 'photo_refs', 'photoRefs');
@@ -65,9 +98,10 @@ export function findingDto(row: Record<string, unknown>): FindingDto {
     severity: field(row, 'severity', 'priority'),
     status: field(row, 'status'),
     titleEn: field(row, 'title_en', 'titleEn', 'title'),
-    titleAr: field(row, 'title_ar', 'titleAr', 'title'),
+    // The Arabic title is its own column; it never falls back to the English text, which would put English in an Arabic field.
+    titleAr: field(row, 'title_ar', 'titleAr'),
     descriptionEn: field(row, 'description_en', 'descriptionEn', 'description'),
-    descriptionAr: field(row, 'description_ar', 'descriptionAr', 'description'),
+    descriptionAr: field(row, 'description_ar', 'descriptionAr'),
     ownerId: field(row, 'owner_id', 'ownerId'),
     ownerName: field(row, 'owner_name', 'ownerName'),
     raisedDate: field(row, 'raised_date', 'raisedDate', 'createdAt'),
@@ -99,7 +133,7 @@ export class FindingsService {
   private readonly logger = new Logger(FindingsService.name);
   constructor(private readonly pg: PostgrestService) {}
 
-  async list(accessToken: string, q: ListFindingsQuery): Promise<FindingRow[]> {
+  async list(accessToken: string, q: ListFindingsQuery): Promise<Array<FindingDto & Record<string, unknown>>> {
     const query: Record<string, string> = {
       workspaceId: `eq.${q.tenantId}`,
       select: '*',
@@ -117,8 +151,10 @@ export class FindingsService {
       const like = `*${text.replace(/[*,()"]/g, '')}*`;
       query.or = `(title.ilike.${like},description.ilike.${like},code.ilike.${like})`;
     }
-    const rows = await this.run(this.pg.select<FindingRow[]>('v_findings', query, accessToken));
-    return Array.isArray(rows) ? rows : [];
+    const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_findings', query, accessToken));
+    // CONTRACT §5.3: every finding, on a list or on its own, answers the journey shape - the same mapper the detail and
+    // the status change use, so a screen never gets two different shapes for the same record.
+    return (Array.isArray(rows) ? rows : []).map(findingResponseDto);
   }
 
   /** GET /v1/findings/:id - the case file: the finding, its traceability and its audit timeline. */
@@ -131,7 +167,7 @@ export class FindingsService {
     const timeline = await this.run(
       this.pg.select<Record<string, unknown>[]>('v_record_timeline', { record_type: 'eq.finding', record_id: `eq.${id}`, select: '*', order: 'created_at.asc' }, accessToken),
     );
-    return { ...findingDto(row), timeline };
+    return { ...findingResponseDto(row), timeline };
   }
 
   /** PATCH /v1/findings/:id - open → under_review → closed only, and only through the database's own function. */
@@ -144,7 +180,7 @@ export class FindingsService {
     );
     const row = rows[0];
     if (!row) throw apiError('not_found');
-    return findingDto(row);
+    return findingResponseDto(row);
   }
 
   private async run<T>(p: Promise<T>): Promise<T> {
