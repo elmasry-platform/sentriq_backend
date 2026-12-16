@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { INestApplication, Logger, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule } from '../app.module';
@@ -164,7 +164,9 @@ describe('GET /v1/me/capabilities envelope and companyId alias (real AppModule, 
     expect(r.body.items).toBeUndefined();
   });
 
-  it('answers every item as denied when the evaluators fail, never a 5xx and never an omission', async () => {
+  it('denies every key and logs when the function is absent, never a 5xx and never an omission', async () => {
+    const warned: string[] = [];
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation((message: unknown) => { warned.push(String(message)); return undefined; });
     jest.spyOn(globalThis, 'fetch').mockImplementation(async (url: string | URL | Request) => {
       const u = String(url);
       if (u.includes('/auth/v1/user')) return res(200, { id: USER, email: 'u@example.com' });
@@ -174,7 +176,19 @@ describe('GET /v1/me/capabilities envelope and companyId alias (real AppModule, 
     });
     const r = await get(`?tenantId=${TENANT}`);
     expect(r.status).toBe(200);
-    expect(r.body.items.length).toBeGreaterThan(0);
-    expect(r.body.items.every((i: { effective: string }) => i.effective === 'denied')).toBe(true);
+    // The exact body of the fail-closed path: one item per contracted key, every one denied, and the reason says why.
+    expect(r.body.items).toHaveLength(18);
+    expect(r.body.items.every((i: { effective: string; reasonKey: string }) => i.effective === 'denied' && i.reasonKey === 'unresolved')).toBe(true);
+    expect(r.body.items[0]).toEqual({
+      capabilityKey: 'platform.workspace.access',
+      effective: 'denied',
+      reasonKey: 'unresolved',
+      scopeType: null,
+      scopeDetail: null,
+      explicitDenyReason: null,
+    });
+    // And it says so in the log rather than failing quietly.
+    expect(warned.join('\n')).toContain('api.my_capabilities did not answer');
+    expect(JSON.stringify(r.body)).not.toContain('"effective":"allowed"');
   });
 });
