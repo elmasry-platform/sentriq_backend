@@ -99,7 +99,7 @@ beforeAll(async () => {
   await go(a.create('t', { findingId: U, assigneeId: U, reviewerId: '22222222-2222-4222-8222-222222222222', scopeDescriptionEn: 'scope', priority: 'high', dueDate: '2026-12-31' } as never));
   await go(a.transition('t', U, { to: 'in_progress', revision: 1 } as never));
   const inspections = new InspectionJourneyService(pg);
-  await go(inspections.start('t', U, { formId: U, siteId: U } as never));
+  await go(inspections.start('t', U, U, { formId: U, siteId: U } as never));
   await go(inspections.saveResponses('t', U, { responses: [], revision: 1 } as never));
   await go(inspections.submit('t', U, { responses: [], revision: 1 } as never));
   const journey = new JourneyReportsService(pg);

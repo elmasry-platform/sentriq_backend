@@ -20,7 +20,7 @@ export class InspectionJourneyController {
   @HttpCode(201)
   @RequireCapability('manage_inspections', 'write')
   start(@Req() r: AuthenticatedRequest, @Body() d: StartInspectionDto) {
-    return this.s.start(r.accessToken as string, tenantIdOf(r), d);
+    return this.s.start(r.accessToken as string, tenantIdOf(r), r.membershipId ?? null, d);
   }
 
   @Put(':id/responses')

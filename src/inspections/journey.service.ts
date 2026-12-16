@@ -32,14 +32,21 @@ export class InspectionJourneyService {
   private readonly logger = new Logger(InspectionJourneyService.name);
   constructor(private readonly pg: PostgrestService) {}
 
-  async start(accessToken: string, tenantId: string, d: StartInspectionDto): Promise<StartedInspection> {
+  /**
+   * `p_inspector` is a MEMBERSHIP id, and the column behind it is NOT NULL. When the client names no inspector the
+   * inspection belongs to the person starting it, which is what the sync path does too (private.current_membership_id);
+   * sending null instead made the insert raise 23502 and the route answer 502 database_error.
+   */
+  async start(accessToken: string, tenantId: string, callerMembershipId: string | null, d: StartInspectionDto): Promise<StartedInspection> {
+    const inspectorId = d.inspectorId ?? callerMembershipId;
+    if (!inspectorId) throw apiError('validation_failed', { fields: [{ field: 'inspectorId', constraints: ['required'] }] });
     const result = await this.run(
       this.pg.rpcSingle<Record<string, unknown> | Record<string, unknown>[]>('hse_inspection_start', {
         p_tenant: tenantId,
         p_form: d.formId,
         p_site: d.siteId,
         p_facility_area: d.facilityArea?.trim() || null,
-        p_inspector: d.inspectorId ?? null,
+        p_inspector: inspectorId,
         // SCHEMA §3.2 names p_title_en only: the Arabic title is the database's to derive from the form snapshot.
         p_title_en: d.titleEn?.trim() || null,
       }, accessToken),

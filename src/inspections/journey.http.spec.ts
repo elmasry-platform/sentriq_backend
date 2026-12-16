@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { buildApp, Harness } from '../../test/harness';
+import { buildApp, Harness, MEMBERSHIP_ID } from '../../test/harness';
 import { PostgrestError } from '../supabase/postgrest.service';
 
 const T = '33333333-3333-4333-8333-333333333333';
@@ -167,15 +167,42 @@ describe('the HSE journey routes (CONTRACT §5)', () => {
     it('starts an inspection from a published form and answers the snapshot responses and the revision it moved to', async () => {
       h.setRpc((fn) => (fn === 'hse_inspection_start' ? { id: I, code: 'INS-2026-101', status: 'in_progress', responses: [{ questionId: 'q1' }] } : null));
       // Start moves draft to in_progress and bumps the revision; the route reads it back so the first save can send it.
-      h.setRows({ v_inspections: [{ id: I, revision: 2, status: 'in_progress' }] });
+      h.setRows({ v_memberships: [{ membershipId: MEMBERSHIP_ID, status: 'active' }], v_inspections: [{ id: I, revision: 2, status: 'in_progress' }] });
       const res = await auth(request(h.app.getHttpServer()).post('/v1/inspections')).send({ formId: F, siteId: S, facilityArea: 'Bay 4' });
       expect(res.status).toBe(201);
       expect(res.body).toEqual({ id: I, code: 'INS-2026-101', status: 'in_progress', responses: [{ questionId: 'q1' }], revision: 2 });
       expect(h.sel.find((c) => c.resource === 'v_inspections')?.query).toMatchObject({ id: `eq.${I}`, select: 'revision' });
-      expect(h.rpc.find((c) => c.fn === 'hse_inspection_start')?.args).toEqual({ p_tenant: T, p_form: F, p_site: S, p_facility_area: 'Bay 4', p_inspector: null, p_title_en: null });
+      // No inspectorId in the body: the inspection belongs to the caller, so p_inspector is the caller's own membership
+      // (a null there is a NOT NULL violation, which used to surface as a 502).
+      expect(h.rpc.find((c) => c.fn === 'hse_inspection_start')?.args).toEqual({ p_tenant: T, p_form: F, p_site: S, p_facility_area: 'Bay 4', p_inspector: MEMBERSHIP_ID, p_title_en: null });
+    });
+
+    it('a named inspector is passed through as the membership the inspection belongs to', async () => {
+      const INSPECTOR = '6f52f0c1-90c1-4546-ad66-f51dc3a03639';
+      h.setRpc((fn) => (fn === 'hse_inspection_start' ? { id: I, code: 'INS-2026-102', status: 'in_progress', responses: [] } : null));
+      h.setRows({ v_memberships: [{ membershipId: MEMBERSHIP_ID, status: 'active' }], v_inspections: [{ id: I, revision: 2 }] });
+      const res = await auth(request(h.app.getHttpServer()).post('/v1/inspections')).send({ formId: F, siteId: S, inspectorId: INSPECTOR });
+      expect(res.status).toBe(201);
+      expect(h.rpc.find((c) => c.fn === 'hse_inspection_start')?.args).toMatchObject({ p_inspector: INSPECTOR });
+    });
+
+    it('a NOT NULL violation is a 400 naming the column, never a 502 database_error', async () => {
+      // What the database answered before the inspector defaulted: the insert hit the NOT NULL column and the route
+      // reported a database fault for a request the client can fix.
+      h.setRows({ v_memberships: [{ membershipId: MEMBERSHIP_ID, status: 'active' }] });
+      h.setRpc((fn) => {
+        if (fn === 'hse_inspection_start') throw new PostgrestError(400, '23502', 'null value in column "inspector_membership_id" of relation "inspections" violates not-null constraint', undefined, 'Failing row contains (…).');
+        return null;
+      });
+      const res = await auth(request(h.app.getHttpServer()).post('/v1/inspections')).send({ formId: F, siteId: S });
+      expect(res.status).toBe(400);
+      expect(res.body.error.code).toBe('validation_failed');
+      expect(res.body.error.details.fields).toEqual([{ field: 'inspector_membership_id', constraints: ['not_null'] }]);
+      expect(JSON.stringify(res.body)).not.toContain('Failing row');
     });
 
     it('an unpublished form is 400 form_not_published', async () => {
+      h.setRows({ v_memberships: [{ membershipId: MEMBERSHIP_ID, status: 'active' }] });
       h.setRpc((fn) => { if (fn === 'hse_inspection_start') throw new PostgrestError(400, 'P0001', 'form_not_published'); return null; });
       const res = await auth(request(h.app.getHttpServer()).post('/v1/inspections')).send({ formId: F, siteId: S });
       expect(res.status).toBe(400);
@@ -183,6 +210,7 @@ describe('the HSE journey routes (CONTRACT §5)', () => {
     });
 
     it('a site outside the delegation is 403 site_outside_delegation', async () => {
+      h.setRows({ v_memberships: [{ membershipId: MEMBERSHIP_ID, status: 'active' }] });
       h.setRpc((fn) => { if (fn === 'hse_inspection_start') throw new PostgrestError(403, '42501', 'site_outside_delegation'); return null; });
       const res = await auth(request(h.app.getHttpServer()).post('/v1/inspections')).send({ formId: F, siteId: S });
       expect(res.status).toBe(403);
