@@ -1,4 +1,4 @@
-import { BadGatewayException, Injectable, Logger } from '@nestjs/common';
+import { BadGatewayException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { AuthUser } from '../identity/identity.service';
 import { DatabaseTimeoutException, isDbTimeout, normalizePostgrestError, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 
@@ -21,6 +21,65 @@ export interface EntitlementRow {
   entitled: boolean;
 }
 
+/**
+ * CONTRACT §2: the capability envelope the journey screens read. One row per key the UI checks, with the database's own
+ * answer for this membership. `can()` in the portal denies anything the envelope does not carry, so an absent key is a
+ * denial there; here every key is always answered.
+ */
+export interface CapabilityItemDto {
+  capabilityKey: string;
+  effective: 'allowed' | 'denied' | 'expired';
+  reasonKey: string;
+  scopeType: string | null;
+  scopeDetail: string | null;
+  explicitDenyReason: string | null;
+}
+
+/** One row of api.my_capabilities. The decision columns are read as they arrive, never inferred. */
+interface CapabilityRow {
+  capability_key?: unknown;
+  effective?: unknown;
+  reason_key?: unknown;
+  scope_type?: unknown;
+  scope_detail?: unknown;
+  explicit_deny_reason?: unknown;
+}
+
+/** Scope arguments of api.my_capabilities: every one null is the tenant-wide answer. */
+export interface CapabilityScope {
+  siteId?: string | null;
+  orgUnitId?: string | null;
+  taskKind?: string | null;
+  taskId?: string | null;
+}
+
+const EFFECTIVE_VALUES = new Set(['allowed', 'denied', 'expired']);
+
+/**
+ * The keys the journey UI checks (lib/sentriq/journey/capabilities.ts CAPABILITY). api.my_capabilities answers the whole
+ * catalogue; the API narrows to these, because a key the UI never asks about is payload nobody reads.
+ */
+export const ENVELOPE_CAPABILITY_KEYS: readonly string[] = [
+  'platform.workspace.access',
+  'platform.operators.manage',
+  'platform.tenants.manage',
+  'platform.invitations.manage',
+  'core.workspace.access',
+  'core.structure.manage',
+  'iam.members.lifecycle',
+  'iam.access_rules.manage',
+  'core.entitlements.read',
+  'hse.forms.approve',
+  'hse.forms.manage',
+  'hse.inspections.create',
+  'hse.actions.manage',
+  'hse.actions.update_assigned',
+  'hse.actions.close_review',
+  'hse.actions.close_review.critical',
+  'export',
+  'hse.dashboard.read',
+];
+
 export interface CapabilitiesProfile {
   user: { id: string; email?: string };
   tenantId: string;
@@ -33,6 +92,36 @@ export interface CapabilitiesProfile {
     functionalRoles: string[];
   } | null;
   entitlements: EntitlementRow[] | null;
+  /** The contracted envelope (CONTRACT §2). Present on every response, empty for a caller with no active membership. */
+  items: CapabilityItemDto[];
+  /** Sites the caller's membership delegates to, from v_memberships.siteIds. */
+  delegatedSiteIds: string[];
+}
+
+/** A key the database did not decide: denied, and labelled so the difference from "not permitted" stays visible. */
+function unresolved(capabilityKey: string): CapabilityItemDto {
+  return {
+    capabilityKey,
+    effective: 'denied',
+    reasonKey: 'unresolved',
+    scopeType: null,
+    scopeDetail: null,
+    explicitDenyReason: null,
+  };
+}
+
+function toItem(capabilityKey: string, row: CapabilityRow | undefined): CapabilityItemDto {
+  const effective = typeof row?.effective === 'string' && EFFECTIVE_VALUES.has(row.effective) ? row.effective : null;
+  // No row, or a row that carries no decision column: fail closed, never read a different column for it.
+  if (!effective) return unresolved(capabilityKey);
+  return {
+    capabilityKey,
+    effective: effective as CapabilityItemDto['effective'],
+    reasonKey: typeof row?.reason_key === 'string' ? row.reason_key : '',
+    scopeType: typeof row?.scope_type === 'string' ? row.scope_type : null,
+    scopeDetail: typeof row?.scope_detail === 'string' ? row.scope_detail : null,
+    explicitDenyReason: typeof row?.explicit_deny_reason === 'string' ? row.explicit_deny_reason : null,
+  };
 }
 
 /**
@@ -45,7 +134,12 @@ export class CapabilitiesService {
   private readonly logger = new Logger(CapabilitiesService.name);
   constructor(private readonly postgrest: PostgrestService) {}
 
-  async getCapabilities(user: AuthUser, accessToken: string, tenantId: string): Promise<CapabilitiesProfile> {
+  async getCapabilities(
+    user: AuthUser,
+    accessToken: string,
+    tenantId: string,
+    scope: CapabilityScope = {},
+  ): Promise<CapabilitiesProfile> {
     let rows: MembershipRow[];
     try {
       rows = await this.postgrest.select<MembershipRow[]>(
@@ -70,7 +164,7 @@ export class CapabilitiesService {
           accessToken,
         );
       } catch (error) {
-        if (error instanceof PostgrestError && error.code === '42501') {
+        if (error instanceof PostgrestError && (error.code === '42501' || error.status === 401 || error.status === 403)) {
           entitlements = null;
         } else {
           throw this.rethrow(error);
@@ -78,7 +172,10 @@ export class CapabilitiesService {
       }
     }
 
+    const items = row && row.status === 'active' ? await this.envelope(accessToken, tenantId, scope) : [];
+
     return {
+      // The profile the portal client already reads, unchanged...
       user: { id: user.id, email: user.email },
       tenantId,
       membership: row
@@ -92,7 +189,50 @@ export class CapabilitiesService {
           }
         : null,
       entitlements,
+      // ...and the envelope the journey client reads beside it (CONTRACT §2).
+      items,
+      delegatedSiteIds: row?.siteIds ?? [],
     };
+  }
+
+  /**
+   * One row per capability the UI checks, from `api.my_capabilities`: one round trip, the catalogue-wide decision for the
+   * caller's own membership, computed by private.phase1_permission_allowed so the envelope cannot drift from the guard
+   * that protects the route. Filtered to the UI's keys; a key the function did not answer, or answered in a shape that
+   * carries no decision, is denied with reasonKey 'unresolved' rather than dropped.
+   */
+  private async envelope(accessToken: string, tenantId: string, scope: CapabilityScope = {}): Promise<CapabilityItemDto[]> {
+    let rows: CapabilityRow[];
+    try {
+      const raw = await this.postgrest.rpc<CapabilityRow[] | null>(
+        'my_capabilities',
+        {
+          p_tenant: tenantId,
+          p_site_id: scope.siteId ?? null,
+          p_org_unit_id: scope.orgUnitId ?? null,
+          p_task_kind: scope.taskKind ?? null,
+          p_task_id: scope.taskId ?? null,
+        },
+        accessToken,
+      );
+      rows = Array.isArray(raw) ? raw : [];
+    } catch (error) {
+      // 42501 is the function's own answer that the caller has no active membership in this company: that is a closed
+      // door, not an empty capability list, so it stays an error. A 401/403 from the same call is the same refusal even
+      // when PostgREST does not repeat the SQLSTATE in the body.
+      if (error instanceof PostgrestError && (error.code === '42501' || error.status === 401 || error.status === 403)) {
+        throw new ForbiddenException({ code: 'capability_denied' });
+      }
+      // Anything else (the function is not there yet, a transient failure) denies every key; the request still answers.
+      this.logger.warn('capability envelope: api.my_capabilities did not answer, every key is denied');
+      if (error instanceof Error) this.logger.debug(error.message);
+      return ENVELOPE_CAPABILITY_KEYS.map((key) => unresolved(key));
+    }
+    const byKey = new Map<string, CapabilityRow>();
+    for (const row of rows) {
+      if (typeof row.capability_key === 'string') byKey.set(row.capability_key, row);
+    }
+    return ENVELOPE_CAPABILITY_KEYS.map((key) => toItem(key, byKey.get(key)));
   }
 
   async authorize(
