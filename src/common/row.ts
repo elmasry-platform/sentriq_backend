@@ -28,3 +28,14 @@ export function toCamelRow(row: Record<string, unknown>): Record<string, unknown
   return out;
 }
 
+
+/**
+ * The row without the named keys. The response mappers use it to keep the payload to two shapes and only two: the
+ * portal-era keys a client reads today, and the contracted journey keys added beside them. The raw snake_case journey
+ * columns the view also returns are lifted into the contracted names and dropped here, so a response never carries the
+ * same value under two spellings.
+ */
+export function withoutKeys(row: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+  const drop = new Set(keys);
+  return Object.fromEntries(Object.entries(row).filter(([k]) => !drop.has(k)));
+}

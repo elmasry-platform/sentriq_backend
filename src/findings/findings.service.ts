@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { apiError } from '../common/api-error';
 import { mapDbError } from '../common/db-errors';
-import { field, pick } from '../common/row';
+import { field, pick, withoutKeys } from '../common/row';
 import { PostgrestService } from '../supabase/postgrest.service';
 import { FindingStatusDto, ListFindingsQuery } from '../actions/dto';
 
@@ -77,8 +77,12 @@ export interface FindingDto {
  * workspaceId, ...) with the contracted journey keys added beside it. Nothing is renamed or removed, so a client still
  * reading the portal-era shape keeps working while the journey screens read the new keys.
  */
+const FINDING_JOURNEY_COLUMNS = ['code', 'title_ar', 'description_ar', 'severity', 'owner_id', 'owner_name', 'raised_date', 'due_date',
+  'closed_date', 'source_inspection_code', 'source_form_revision', 'source_section_en', 'source_section_ar', 'source_question_en',
+  'source_question_ar', 'source_answer', 'linked_action_ids', 'facility_area', 'facility_area_ar', 'site_name'] as const;
+
 export function findingResponseDto(row: Record<string, unknown>): FindingDto & Record<string, unknown> {
-  return { ...row, ...findingDto(row) };
+  return { ...withoutKeys(row, FINDING_JOURNEY_COLUMNS), ...findingDto(row) };
 }
 
 export function findingDto(row: Record<string, unknown>): FindingDto {

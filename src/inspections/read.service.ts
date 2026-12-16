@@ -1,7 +1,7 @@
 import { BadGatewayException, BadRequestException, ForbiddenException, HttpException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { DatabaseTimeoutException, isDbTimeout, normalizePostgrestError, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 import { decodeCursor, encodeCursor } from '../common/keyset-cursor';
-import { field, pick } from '../common/row';
+import { field, pick, withoutKeys } from '../common/row';
 import { withInspectionStatus, withInspectionStatuses } from '../common/inspection-status';
 import { DEFAULT_LIST_LIMIT, ListInspectionsQuery, ReviewQueueQuery } from './read.dto';
 
@@ -48,8 +48,12 @@ export interface InspectionSummaryDto {
  * The response an inspection route answers: the view row as it was (templateId, templateVersion, answers, currentStage,
  * ...) with the contracted journey keys added beside it. Nothing is renamed or removed.
  */
+const INSPECTION_JOURNEY_COLUMNS = ['code', 'formCode', 'form_code', 'formTitleEn', 'form_title_en', 'formTitleAr', 'form_title_ar', 'formRevision',
+  'form_revision', 'facilityArea', 'facility_area', 'inspectorName', 'inspector_name', 'titleAr', 'title_ar', 'inCurrentCohort',
+  'in_current_cohort', 'scheduledDate', 'scheduled_date', 'completedDate', 'completed_date', 'siteName', 'site_name'] as const;
+
 export function inspectionResponseDto(row: Record<string, unknown>): InspectionSummaryDto & Record<string, unknown> {
-  return { ...row, ...inspectionSummaryDto(row) };
+  return { ...withoutKeys(row, INSPECTION_JOURNEY_COLUMNS), ...inspectionSummaryDto(row) };
 }
 
 export function inspectionSummaryDto(row: Record<string, unknown>): InspectionSummaryDto {

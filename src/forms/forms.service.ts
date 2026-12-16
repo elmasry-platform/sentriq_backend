@@ -1,5 +1,5 @@
 import { BadGatewayException, Injectable } from '@nestjs/common';
-import { pick } from '../common/row';
+import { pick, withoutKeys } from '../common/row';
 import { PostgrestService } from '../supabase/postgrest.service';
 import { mapFormError } from './form-errors';
 import { ApproveFormDto, CloneFormDto, CreateFormDto, ReturnFormDto, SaveFormDto, StatusFormDto, SubmitFormDto, ValidateFormDto, ListFormsQuery } from './dto';
@@ -14,12 +14,14 @@ const DEFAULT_LANGS = ['en', 'ar'];
  * The response a form route answers: the view row as it was (title jsonb, category, definition, ownerMembershipId, ...)
  * with the contracted journey keys added beside it. Nothing is renamed or removed.
  */
+const FORM_JOURNEY_COLUMNS = ['code', 'source_template_id', 'summary_en', 'summary_ar', 'owner_name'] as const;
+
 export function formResponseDto(row: Record<string, unknown>): Record<string, unknown> {
-  return { ...row, ...formDto(row) };
+  return { ...withoutKeys(row, FORM_JOURNEY_COLUMNS), ...formDto(row) };
 }
 
 export function formSummaryResponseDto(row: Record<string, unknown>): Record<string, unknown> {
-  return { ...row, ...formSummaryDto(row) };
+  return { ...withoutKeys(row, FORM_JOURNEY_COLUMNS), ...formSummaryDto(row) };
 }
 
 export function formSummaryDto(row: Record<string, unknown>): Record<string, unknown> {

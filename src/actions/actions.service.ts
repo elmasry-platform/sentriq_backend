@@ -2,7 +2,7 @@ import { BadGatewayException, BadRequestException, ConflictException, ForbiddenE
 import { BusyException, DatabaseTimeoutException, isDbTimeout, isLockTimeout, normalizePostgrestError, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 import { ActionCommentDto, ActionTransitionDto, CreateActionDto, ListActionsQuery, UpdateActionDto } from './dto';
 import { DB_ERROR_CODES, mapDbError } from '../common/db-errors';
-import { field, pick } from '../common/row';
+import { field, pick, withoutKeys } from '../common/row';
 
 /** One row of api.v_actions, named exactly as the view names it. */
 export interface ActionRow {
@@ -56,8 +56,12 @@ export interface ActionSummaryDto {
  * The response an action route answers: the view row as it was (title, description, ownerMembershipId, closureDueAt, ...)
  * with the contracted journey keys added beside it, so both shapes are readable and nothing is renamed or removed.
  */
+const ACTION_JOURNEY_COLUMNS = ['code', 'title_ar', 'scope_description_ar', 'assignee_id', 'assignee_name', 'reviewer_id', 'reviewer_name',
+  'created_date', 'response_due_date', 'due_date', 'closed_date', 'last_return_reason', 'source_finding_code', 'source_inspection_code',
+  'facility_area', 'site_name'] as const;
+
 export function actionResponseDto(row: Record<string, unknown>): ActionSummaryDto & Record<string, unknown> {
-  return { ...row, ...actionSummaryDto(row) };
+  return { ...withoutKeys(row, ACTION_JOURNEY_COLUMNS), ...actionSummaryDto(row) };
 }
 
 export function actionSummaryDto(row: Record<string, unknown>): ActionSummaryDto {
