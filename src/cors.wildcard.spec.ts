@@ -19,9 +19,8 @@ describe('a per-deployment Pages host reaches the API', () => {
     expect(configuredOrigins(env)).toEqual([CANONICAL]);
   });
 
-  it('refuses what a wildcard must never cover', () => {
+  it('refuses what a wildcard must never cover (the bare base is covered in the wildcard-only case below)', () => {
     for (const origin of [
-      'https://sentriq-staging-ui.pages.dev', // the bare base is not a subdomain
       'https://a.b.sentriq-staging-ui.pages.dev', // deeper than one label
       'https://sentriq-staging-ui.pages.dev.evil.example', // look-alike suffix
       'https://evil-sentriq-staging-ui.pages.dev', // different label of a different base? no: different base entirely
