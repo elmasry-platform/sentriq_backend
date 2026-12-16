@@ -84,7 +84,11 @@ describe('security self-review', () => {
     const prevE = process.env.CORS_ALLOWED_ORIGINS; const prevN = process.env.NODE_ENV;
     const pre = (o: string) => request(app.getHttpServer()).options('/forms').set('Origin', o).set('Access-Control-Request-Method', 'GET');
     try {
-      process.env.CORS_ALLOWED_ORIGINS = 'https://pr-12.sentriq-landing.pages.dev, *.sentriq-landing.pages.dev, https://*.x.dev, http://insecure.example, https://other.example/path';
+      // No wildcard entry here on purpose: an entry written `https://*.<base>` is now a deliberate,
+      // single-label allowance (see src/cors.wildcard.spec.ts). What this list still proves is that
+      // every malformed entry is ignored and only an exact origin matches. `*.sentriq-landing.pages.dev`
+      // has no scheme, so it is one of those malformed entries and grants nothing.
+      process.env.CORS_ALLOWED_ORIGINS = 'https://pr-12.sentriq-landing.pages.dev, *.sentriq-landing.pages.dev, http://insecure.example, https://other.example/path';
       for (const nodeEnv of ['production', 'development']) {
         process.env.NODE_ENV = nodeEnv;
         const ok = await pre('https://pr-12.sentriq-landing.pages.dev');
