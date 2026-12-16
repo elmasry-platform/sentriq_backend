@@ -12,9 +12,17 @@ import { DEFAULT_LIST_LIMIT, ListInspectionsQuery, ReviewQueueQuery } from './re
  *  - v_findings needs findings.read: a reviewer with only the review key sees zero findings until 070 is applied;
  *  - v_inspection_history exists only after DB 062 and uses snake_case tenant_id; the view has no ORDER BY, so we sort by createdAt.
  */
-const LIST_COLUMNS = ['id', 'workspaceId', 'siteId', 'templateId', 'templateVersion', 'title', 'inspectorId', 'inspectorMembershipId', 'status', 'currentStage', 'revision', 'createdAt', 'submittedAt', 'updatedAt',
+/**
+ * Every column api.v_inspections carries for CONTRACT 5.2's inspectionSummary. A contracted key left out of this list is
+ * silently null on every row, which is how siteName went missing on the list route while the detail route (select=*)
+ * had it; `read.service.spec.ts` asserts the two lists stay equal.
+ */
+export const CONTRACTED_SUMMARY_COLUMNS = ['code', 'formCode', 'formTitleEn', 'formTitleAr', 'formRevision', 'facilityArea',
+  'inspectorName', 'siteName', 'titleAr', 'inCurrentCohort', 'scheduledDate', 'completedDate'] as const;
+
+export const LIST_COLUMNS = ['id', 'workspaceId', 'siteId', 'templateId', 'templateVersion', 'title', 'inspectorId', 'inspectorMembershipId', 'status', 'currentStage', 'revision', 'createdAt', 'submittedAt', 'updatedAt',
   // CONTRACT §5.2's summary, projected by api.v_inspections from the journey columns (202612150024).
-  'code', 'formCode', 'formTitleEn', 'formTitleAr', 'formRevision', 'facilityArea', 'inspectorName', 'titleAr', 'inCurrentCohort', 'scheduledDate', 'completedDate'].join(',');
+  ...CONTRACTED_SUMMARY_COLUMNS].join(',');
 
 const QUEUE_COLUMNS = ['id', 'workspaceId', 'siteId', 'templateId', 'templateTitle', 'title', 'status', 'currentStage', 'inspectorMembershipId', 'revision', 'submittedAt', 'waitingHours', 'assignedToMe'].join(',');
 

@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { BadGatewayException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { InspectionReadService } from './read.service';
+import { CONTRACTED_SUMMARY_COLUMNS, inspectionSummaryDto, InspectionReadService } from './read.service';
 import { ListInspectionsQuery, ReviewQueueQuery } from './read.dto';
 import { PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 
@@ -143,6 +143,26 @@ describe('inspection read routes (thin views)', () => {
       await expect(svc(jest.fn(), rpc).list('tok', q({ mine: true }))).rejects.toMatchObject({ status: 401 });
       expect(rpc).not.toHaveBeenCalled();
     });
+    it('asks the view for every contracted summary column, so no contracted key can come back null because it was never selected', async () => {
+      const select = jest.fn().mockResolvedValue([]);
+      await svc(select, jest.fn().mockResolvedValue(true)).list('tok', q({}));
+      const asked = String(select.mock.calls[0][1].select).split(',');
+      for (const column of CONTRACTED_SUMMARY_COLUMNS) expect(asked).toContain(column);
+      // And the DTO really answers each of them from the row, not from a neighbouring column.
+      const row: Record<string, unknown> = {
+        id: 'a', workspaceId: T, siteId: I, status: 'draft', title: 'Weekly walk',
+        inspectorId: 'insp-1', inspectorMembershipId: 'mem-1', updatedAt: '2026-12-01T00:00:00Z',
+      };
+      for (const column of CONTRACTED_SUMMARY_COLUMNS) row[column] = `v-${column}`;
+      row.formRevision = 3;
+      row.inCurrentCohort = true;
+      const out = inspectionSummaryDto(row);
+      expect(out.siteName).toBe('v-siteName');
+      for (const [key, value] of Object.entries(out)) {
+        if (value === null) throw new Error(`${key} came back null although the row carried it`);
+      }
+    });
+
     it('the list answers CONTRACT 5.2 inspection summaries, one per view row', async () => {
       // The route no longer hands the portal-era view row straight back: every row carries the contracted names, and a
       // column the database has no value for is null rather than absent.
