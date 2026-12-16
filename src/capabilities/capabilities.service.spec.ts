@@ -1,5 +1,5 @@
 import { BadGatewayException } from '@nestjs/common';
-import { CapabilitiesService } from './capabilities.service';
+import { CapabilitiesService, ENVELOPE_CAPABILITY_KEYS } from './capabilities.service';
 import { PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 
 const user = { id: 'user-1', email: 'u@example.com' };
@@ -35,7 +35,9 @@ describe('CapabilitiesService', () => {
       functionalRoles: ['hse_inspector'],
     });
     expect(profile.entitlements).toBeNull();
-    expect(rpc).not.toHaveBeenCalled();
+    // The envelope now answers every contracted key beside the profile; nothing is allowed by an empty answer.
+    expect(profile.items).toHaveLength(ENVELOPE_CAPABILITY_KEYS.length);
+    expect(profile.items.every((i) => i.effective === 'denied')).toBe(true);
     expect(select).toHaveBeenCalledWith(
       'v_memberships',
       expect.objectContaining({ id: 'eq.user-1', workspaceId: 'eq.t-1' }),
@@ -47,6 +49,8 @@ describe('CapabilitiesService', () => {
     const profile = await service(jest.fn().mockResolvedValue([]), jest.fn()).getCapabilities(user, 'tok', 't-1');
     expect(profile.membership).toBeNull();
     expect(profile.user.id).toBe('user-1');
+    expect(profile.items).toEqual([]);
+    expect(profile.delegatedSiteIds).toEqual([]);
   });
 
   it('loads entitlements only for an active superadmin', async () => {
@@ -76,6 +80,69 @@ describe('CapabilitiesService', () => {
     await expect(service(select, jest.fn()).getCapabilities(user, 'tok', 't-1')).rejects.toThrow(
       'database_error',
     );
+  });
+
+  it('answers the contracted envelope with one item per key, allowed and denied', async () => {
+    const select = jest.fn().mockResolvedValue([membershipRow]);
+    const rpc = jest.fn().mockImplementation(async (fn: string, args: Record<string, unknown>) => {
+      if (fn === 'effective_permission') {
+        if (args.p_capability === 'hse.inspections.create') return [{ allowed: true, reason_key: 'inherited_allow' }];
+        if (args.p_capability === 'hse.actions.close_review.critical') return [{ allowed: false, reason_key: 'explicit_deny' }];
+        return [{ allowed: false, reason_key: 'inherited_deny' }];
+      }
+      if (fn === 'authorize') return args.p_permission_key === 'hse.dashboard.read';
+      return [];
+    });
+    const profile = await service(select, rpc).getCapabilities(user, 'tok', 't-1');
+
+    expect(profile.items).toHaveLength(ENVELOPE_CAPABILITY_KEYS.length);
+    for (const item of profile.items) {
+      expect(Object.keys(item).sort()).toEqual(
+        ['capabilityKey', 'effective', 'explicitDenyReason', 'reasonKey', 'scopeDetail', 'scopeType'],
+      );
+      expect(['allowed', 'denied', 'expired']).toContain(item.effective);
+    }
+    // An allowed key, decided by the rule evaluator itself.
+    expect(profile.items.find((i) => i.capabilityKey === 'hse.inspections.create')).toEqual({
+      capabilityKey: 'hse.inspections.create',
+      effective: 'allowed',
+      reasonKey: 'inherited_allow',
+      scopeType: 'company',
+      scopeDetail: null,
+      explicitDenyReason: null,
+    });
+    // A denied key: the rule row refuses it outright, and the role path is not consulted.
+    expect(profile.items.find((i) => i.capabilityKey === 'hse.actions.close_review.critical')).toEqual(
+      expect.objectContaining({ effective: 'denied', reasonKey: 'explicit_deny' }),
+    );
+    // An inherited denial the role model allows comes back allowed, from authorize.
+    expect(profile.items.find((i) => i.capabilityKey === 'hse.dashboard.read')).toEqual(
+      expect.objectContaining({ effective: 'allowed', reasonKey: 'inherited_allow' }),
+    );
+    // And one the role model also refuses stays denied with the evaluator's own reason.
+    expect(profile.items.find((i) => i.capabilityKey === 'core.workspace.access')).toEqual(
+      expect.objectContaining({ effective: 'denied', reasonKey: 'inherited_deny' }),
+    );
+    expect(rpc).toHaveBeenCalledWith(
+      'effective_permission',
+      { p_person: 'm-1', p_tenant: 't-1', p_capability: 'core.workspace.access', p_scope_type: 'company', p_scope_id: null },
+      'tok',
+    );
+  });
+
+  it('reports an expired rule as expired rather than a plain denial', async () => {
+    const rpc = jest.fn().mockImplementation(async (fn: string) =>
+      fn === 'effective_permission' ? [{ allowed: false, reason_key: 'expired' }] : false,
+    );
+    const profile = await service(jest.fn().mockResolvedValue([membershipRow]), rpc).getCapabilities(user, 'tok', 't-1');
+    expect(profile.items.every((i) => i.effective === 'expired' && i.reasonKey === 'expired')).toBe(true);
+  });
+
+  it('denies a key the database could not answer instead of omitting it', async () => {
+    const rpc = jest.fn().mockRejectedValue(new PostgrestError(404, 'PGRST202', 'Could not find the function'));
+    const profile = await service(jest.fn().mockResolvedValue([membershipRow]), rpc).getCapabilities(user, 'tok', 't-1');
+    expect(profile.items).toHaveLength(ENVELOPE_CAPABILITY_KEYS.length);
+    expect(profile.items.every((i) => i.effective === 'denied' && i.reasonKey === 'unresolved')).toBe(true);
   });
 
   it('passes authorize arguments through and normalizes the boolean', async () => {
