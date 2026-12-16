@@ -40,7 +40,9 @@ export function enablePortalCors(app: INestApplication): void {
     origin: (origin, callback) => { callback(null, isAllowedOrigin(origin)); },
     allowedHeaders: [...ALLOWED_REQUEST_HEADERS],
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'OPTIONS'], // PUT: PUT /v1/forms/:id (save draft) and PATCH /v1/actions/:id are called from the browser
-    exposedHeaders: ['x-next-cursor'],
+    // The response headers the portal reads across the origin: the next-page cursor on lists, and the file name the
+    // server chose on a CSV export (lib/sentriq/journey/api.ts reads content-disposition). Neither is safelisted.
+    exposedHeaders: ['x-next-cursor', 'content-disposition'],
     maxAge: 600,
   });
 }

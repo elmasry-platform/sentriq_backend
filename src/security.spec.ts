@@ -56,6 +56,13 @@ describe('security self-review', () => {
     expect(allowed).not.toContain('*');
     expect(ALLOWED_REQUEST_HEADERS.length).toBe(5);
   });
+  it('CORS: the portal can read the CSV file name and the next-page cursor from the response', async () => {
+    const pre = await request(app.getHttpServer()).options('/forms').set('Origin', 'https://sentriq-landing.pages.dev').set('Access-Control-Request-Method', 'GET');
+    const exposed = String(pre.headers['access-control-expose-headers']).split(',').map((h: string) => h.trim().toLowerCase());
+    // Without content-disposition the browser hides the name the server chose and a download falls back to a made-up one.
+    expect(exposed).toContain('content-disposition');
+    expect(exposed).toContain('x-next-cursor');
+  });
   it('responses are never cacheable', async () => {
     const r = await request(app.getHttpServer()).get('/forms');
     expect(r.headers['cache-control']).toBe('no-store');
