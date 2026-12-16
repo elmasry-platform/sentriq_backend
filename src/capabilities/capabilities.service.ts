@@ -164,7 +164,7 @@ export class CapabilitiesService {
           accessToken,
         );
       } catch (error) {
-        if (error instanceof PostgrestError && error.code === '42501') {
+        if (error instanceof PostgrestError && (error.code === '42501' || error.status === 401 || error.status === 403)) {
           entitlements = null;
         } else {
           throw this.rethrow(error);
@@ -218,8 +218,9 @@ export class CapabilitiesService {
       rows = Array.isArray(raw) ? raw : [];
     } catch (error) {
       // 42501 is the function's own answer that the caller has no active membership in this company: that is a closed
-      // door, not an empty capability list, so it stays an error.
-      if (error instanceof PostgrestError && error.code === '42501') {
+      // door, not an empty capability list, so it stays an error. A 401/403 from the same call is the same refusal even
+      // when PostgREST does not repeat the SQLSTATE in the body.
+      if (error instanceof PostgrestError && (error.code === '42501' || error.status === 401 || error.status === 403)) {
         throw new ForbiddenException({ code: 'capability_denied' });
       }
       // Anything else (the function is not there yet, a transient failure) denies every key; the request still answers.

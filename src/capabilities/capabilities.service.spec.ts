@@ -169,6 +169,13 @@ describe('CapabilitiesService', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('treats a 403 without the SQLSTATE in the body as the same closed door', async () => {
+    const rpc = jest.fn().mockRejectedValue(new PostgrestError(403, undefined, 'permission denied'));
+    await expect(
+      service(jest.fn().mockResolvedValue([membershipRow]), rpc).getCapabilities(user, 'tok', 't-1'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('denies every key when api.my_capabilities does not answer, instead of failing the request', async () => {
     const rpc = jest.fn().mockRejectedValue(new PostgrestError(404, 'PGRST202', 'Could not find the function'));
     const profile = await service(jest.fn().mockResolvedValue([membershipRow]), rpc).getCapabilities(user, 'tok', 't-1');
