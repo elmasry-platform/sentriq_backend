@@ -1,0 +1,114 @@
+import request from 'supertest';
+import { buildApp, Harness } from '../../test/harness';
+import { PostgrestError } from '../supabase/postgrest.service';
+
+const T = '33333333-3333-4333-8333-333333333333';
+const R = '2f42ca82-3c8d-45ac-8565-1eeb13e44ae3';
+const P = '2f52f0c1-90c1-4546-ad66-f51dc3a03635';
+
+describe('company access, invitations and the module view (CONTRACT §4.3)', () => {
+  let h: Harness;
+  beforeAll(async () => { h = await buildApp(); });
+  afterAll(async () => { await h.close(); });
+  beforeEach(() => { h.rpc.length = 0; h.sel.length = 0; h.setRows([]); h.setRpc(() => null); h.setAuthorize(true); });
+
+  const get = (path: string) => request(h.app.getHttpServer()).get(path).set('Authorization', 'Bearer tok').set('X-Tenant-Id', T);
+  const patch = (path: string, body: unknown) => request(h.app.getHttpServer()).patch(path).set('Authorization', 'Bearer tok').set('X-Tenant-Id', T).send(body as object);
+  const post = (path: string, body?: unknown) => request(h.app.getHttpServer()).post(path).set('Authorization', 'Bearer tok').set('X-Tenant-Id', T).send(body as object);
+
+  it('lists the rules of one person with the bilingual labels and the deny reason', async () => {
+    h.setRows({ v_company_access_rules: [{ id: R, person_id: P, capability_key: 'verify_critical_closure', capability_label: 'Verify critical closure', capability_label_ar: 'اعتماد الإغلاق الحرج', scope_type: 'task', scope_detail: 'Critical and high only', scope_detail_ar: 'الحرج والمرتفع فقط', rule: 'denied', explicit_deny_reason: 'Separation of duties', explicit_deny_reason_ar: 'فصل المهام' }] });
+    const res = await get(`/v1/access-rules?personId=${P}`);
+    expect(res.status).toBe(200);
+    expect(res.body.items[0]).toMatchObject({ capabilityKey: 'verify_critical_closure', capabilityLabelAr: 'اعتماد الإغلاق الحرج', rule: 'denied', explicitDenyReasonAr: 'فصل المهام' });
+
+    // Every catalogue key has an Arabic name (label_ar is NOT NULL), so the screen shows it with the key beside it.
+    h.setRows({ v_company_access_rules: [{ id: R, person_id: P, capability_key: 'export', capability_label: 'Export', capability_label_ar: 'التصدير', scope_type: 'company', rule: 'allowed' }] });
+    const named = await get(`/v1/access-rules?personId=${P}`);
+    expect(named.body.items[0]).toMatchObject({ capabilityKey: 'export', capabilityLabel: 'Export', capabilityLabelAr: 'التصدير' });
+    expect(h.sel[0].query).toMatchObject({ workspaceId: `eq.${T}`, person_id: `eq.${P}` });
+  });
+
+  it('a rule set to denied without a reason is refused before the database', async () => {
+    const res = await patch(`/v1/access-rules/${R}`, { rule: 'denied' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('deny_reason_required');
+    expect(h.rpc.filter((c) => c.fn === 'set_company_access_rule')).toHaveLength(0);
+  });
+
+  it('a denied rule with a reason is written through the database function', async () => {
+    h.setRows({ v_company_access_rules: [{ id: R, rule: 'denied', explicit_deny_reason: 'Separation of duties' }] });
+    const res = await patch(`/v1/access-rules/${R}`, { rule: 'denied', explicitDenyReason: 'Separation of duties' });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ id: R, rule: 'denied' });
+    expect(h.rpc.find((c) => c.fn === 'set_company_access_rule')?.args).toEqual({ p_rule: R, p_rule_state: 'denied', p_reason: 'Separation of duties' });
+  });
+
+  it('a scope the database cannot grant is 409 scope_not_grantable', async () => {
+    h.setRpc((fn) => { if (fn === 'set_company_access_rule') throw new PostgrestError(400, 'P0001', 'scope_not_grantable'); return null; });
+    const res = await patch(`/v1/access-rules/${R}`, { rule: 'allowed' });
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('scope_not_grantable');
+  });
+
+  it('access rule writes need manage_company_access', async () => {
+    h.setAuthorize(false);
+    const res = await patch(`/v1/access-rules/${R}`, { rule: 'allowed' });
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('capability_denied');
+  });
+
+  it('lists and creates company invitations', async () => {
+    h.setRows({ v_company_invitations: [{ id: P, recipient_name: 'Nour', email: 'nour@northstar.demo', role_label: 'Inspector', site_scope: 'NSM-PN', issued_date: '2026-12-15', expires_date: '2026-12-29', status: 'pending' }] });
+    const list = await get('/v1/company-invitations?status=pending');
+    expect(list.status).toBe(200);
+    expect(list.body.items[0]).toMatchObject({ recipientName: 'Nour', roleLabel: 'Inspector', expiresDate: '2026-12-29' });
+
+    h.setRpc((fn) => (fn === 'company_invitation_create' ? P : null));
+    const created = await post('/v1/company-invitations', { recipientName: 'Nour', email: 'Nour@Northstar.demo', roleLabel: 'Inspector', siteScope: 'NSM-PN' });
+    expect(created.status).toBe(201);
+    expect(h.rpc.find((c) => c.fn === 'company_invitation_create')?.args).toEqual({ p_tenant_id: T, p_recipient_name: 'Nour', p_email: 'nour@northstar.demo', p_role_label: 'Inspector', p_site_scope: 'NSM-PN' });
+  });
+
+  it('a second pending invitation for the same email is 409 invitation_pending', async () => {
+    h.setRpc((fn) => { if (fn === 'company_invitation_create') throw new PostgrestError(409, '23505', 'invitation_pending'); return null; });
+    const res = await post('/v1/company-invitations', { recipientName: 'Nour', email: 'nour@northstar.demo', roleLabel: 'Inspector' });
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('invitation_pending');
+  });
+
+  it('only an expired invitation can be resent', async () => {
+    h.setRpc((fn) => { if (fn === 'company_invitation_resend') throw new PostgrestError(400, 'P0001', 'not_resendable'); return null; });
+    const res = await post(`/v1/company-invitations/${P}/resend`);
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('not_resendable');
+  });
+
+  it('a resend returns the refreshed invitation', async () => {
+    h.setRpc((fn) => (fn === 'company_invitation_resend' ? P : null));
+    h.setRows({ v_company_invitations: [{ id: P, status: 'pending', issued_date: '2026-12-15', expires_date: '2026-12-29' }] });
+    const res = await post(`/v1/company-invitations/${P}/resend`);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ id: P, status: 'pending', expiresDate: '2026-12-29' });
+  });
+
+  it('the module view carries the catalogue Arabic name beside the module key', async () => {
+    h.setRows({ v_company_entitlements: [{ id: R, module_key: 'hse', name: 'HSE core', name_ar: 'السلامة والصحة المهنية', state: 'enabled', duration_days: 365 }] });
+    const res = await get('/v1/company/entitlements');
+    expect(res.status).toBe(200);
+    expect(res.body.items[0]).toMatchObject({ moduleKey: 'hse', name: 'HSE core', nameAr: 'السلامة والصحة المهنية', state: 'enabled' });
+  });
+
+  it('the company module view is read-only and needs view_company_entitlements', async () => {
+    h.setRows({ v_company_entitlements: [{ id: R, module_key: 'hse_core', state: 'enabled', duration_days: 365 }] });
+    const ent = await get('/v1/company/entitlements');
+    expect(ent.status).toBe(200);
+    expect(ent.body.items[0]).toMatchObject({ moduleKey: 'hse_core', state: 'enabled', durationDays: 365 });
+    h.rpc.length = 0;
+    await get('/v1/company/exceptions');
+    // The guard asks the deny-aware function first and the read/write evaluation after it (see capability.guard.ts).
+    expect(h.rpc[0]).toMatchObject({ fn: 'effective_permission', args: { p_capability: 'core.entitlements.read' } });
+    expect(h.rpc[1]).toMatchObject({ fn: 'authorize', args: { p_permission_key: 'core.entitlements.read', p_action: 'read' } });
+    expect(h.sel[h.sel.length - 1].resource).toBe('v_superadmin_exceptions');
+  });
+});

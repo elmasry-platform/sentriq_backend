@@ -1,8 +1,12 @@
-import { BadGatewayException, ForbiddenException, HttpException, Injectable, Logger } from '@nestjs/common';
-import { DatabaseTimeoutException, isDbTimeout, normalizePostgrestError, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
-import { ListFindingsQuery } from '../actions/dto';
+import { Injectable, Logger } from '@nestjs/common';
+import { apiError } from '../common/api-error';
+import { mapDbError } from '../common/db-errors';
+import { field, pick } from '../common/row';
+import { PostgrestService } from '../supabase/postgrest.service';
+import { FindingStatusDto, ListFindingsQuery } from '../actions/dto';
 
-/** One row of api.v_findings, named exactly as the view names it. */
+/** One row of api.v_findings. The journey columns (code, severity, traceability) arrive with SCHEMA.md §2.3; the older
+ *  columns (priority) stay readable so a row from before the migration still renders. */
 export interface FindingRow {
   id: string;
   workspaceId: string;
@@ -17,9 +21,71 @@ export interface FindingRow {
   photoRefs: string[];
 }
 
-export const FINDINGS_VIEW = 'v_findings';
-const DEFAULT_LIMIT = 50;
-const MAX_LIMIT = 200;
+export interface FindingDto {
+  id: string | null;
+  companyId: string | null;
+  code: string | null;
+  siteId: string | null;
+  siteName: string | null;
+  severity: string | null;
+  status: string | null;
+  titleEn: string | null;
+  titleAr: string | null;
+  descriptionEn: string | null;
+  descriptionAr: string | null;
+  ownerId: string | null;
+  ownerName: string | null;
+  raisedDate: string | null;
+  dueDate: string | null;
+  closedDate: string | null;
+  sourceInspectionId: string | null;
+  sourceInspectionCode: string | null;
+  sourceFormRevision: number | null;
+  sourceSectionEn: string | null;
+  sourceSectionAr: string | null;
+  sourceQuestionCode: string | null;
+  sourceQuestionEn: string | null;
+  sourceQuestionAr: string | null;
+  sourceAnswer: string | null;
+  linkedActionIds: string[];
+  evidence: unknown[];
+}
+
+
+export function findingDto(row: Record<string, unknown>): FindingDto {
+  const linked = pick<string[]>(row, 'linked_action_ids', 'linkedActionIds');
+  const evidence = pick<unknown[]>(row, 'evidence', 'photo_refs', 'photoRefs');
+  const revision = pick<number>(row, 'source_form_revision', 'sourceFormRevision');
+  return {
+    id: field(row, 'id'),
+    companyId: field(row, 'workspaceId', 'workspace_id', 'tenant_id', 'companyId'),
+    code: field(row, 'code'),
+    siteId: field(row, 'site_id', 'siteId'),
+    siteName: field(row, 'site_name', 'siteName'),
+    severity: field(row, 'severity', 'priority'),
+    status: field(row, 'status'),
+    titleEn: field(row, 'title_en', 'titleEn', 'title'),
+    titleAr: field(row, 'title_ar', 'titleAr', 'title'),
+    descriptionEn: field(row, 'description_en', 'descriptionEn', 'description'),
+    descriptionAr: field(row, 'description_ar', 'descriptionAr', 'description'),
+    ownerId: field(row, 'owner_id', 'ownerId'),
+    ownerName: field(row, 'owner_name', 'ownerName'),
+    raisedDate: field(row, 'raised_date', 'raisedDate', 'createdAt'),
+    dueDate: field(row, 'due_date', 'dueDate'),
+    closedDate: field(row, 'closed_date', 'closedDate'),
+    sourceInspectionId: field(row, 'source_inspection_id', 'sourceInspectionId', 'inspectionId'),
+    sourceInspectionCode: field(row, 'source_inspection_code', 'sourceInspectionCode'),
+    sourceFormRevision: revision === undefined ? null : Number(revision),
+    sourceSectionEn: field(row, 'source_section_en', 'sourceSectionEn'),
+    sourceSectionAr: field(row, 'source_section_ar', 'sourceSectionAr'),
+    sourceQuestionCode: field(row, 'source_question_code', 'sourceQuestionCode'),
+    sourceQuestionEn: field(row, 'source_question_en', 'sourceQuestionEn', 'questionId'),
+    sourceQuestionAr: field(row, 'source_question_ar', 'sourceQuestionAr'),
+    sourceAnswer: field(row, 'source_answer', 'sourceAnswer'),
+    linkedActionIds: Array.isArray(linked) ? linked : [],
+    evidence: Array.isArray(evidence) ? evidence : [],
+  };
+}
 
 /**
  * Findings, read across a company or for one inspection. The rows come from the same api.v_findings view the
@@ -38,30 +104,54 @@ export class FindingsService {
       workspaceId: `eq.${q.tenantId}`,
       select: '*',
       order: 'createdAt.desc',
-      limit: String(Math.min(q.limit ?? DEFAULT_LIMIT, MAX_LIMIT)),
+      limit: String(Math.min(q.limit ?? 50, 200)),
       offset: String(q.offset ?? 0),
     };
     if (q.inspectionId) query.inspectionId = `eq.${q.inspectionId}`;
     if (q.status) query.status = `eq.${q.status}`;
+    // CONTRACT §5.3: the widened filters. severity is the journey column; priority keeps pre-migration rows visible.
+    if (q.severity) query.severity = `eq.${q.severity}`;
+    if (q.siteId) query.site_id = `eq.${q.siteId}`;
+    const text = q.q?.trim();
+    if (text) {
+      const like = `*${text.replace(/[*,()"]/g, '')}*`;
+      query.or = `(title.ilike.${like},description.ilike.${like},code.ilike.${like})`;
+    }
     const rows = await this.run(this.pg.select<FindingRow[]>('v_findings', query, accessToken));
     return Array.isArray(rows) ? rows : [];
   }
 
-  private fail(rawError: unknown): Error {
-    const e = normalizePostgrestError(rawError);
-    if (e instanceof HttpException) return e;
-    if (!(e instanceof PostgrestError)) return e instanceof Error ? e : new Error('unknown_error');
-    if (e.code === '42501' || e.status === 401 || e.status === 403) return new ForbiddenException({ code: 'forbidden' });
-    if (isDbTimeout(e)) return new DatabaseTimeoutException(false);
-    this.logger.warn(`database_error code=${e.code ?? e.status}`);
-    return new BadGatewayException('database_error');
+  /** GET /v1/findings/:id - the case file: the finding, its traceability and its audit timeline. */
+  async get(accessToken: string, tenantId: string, id: string): Promise<FindingDto & { timeline: Record<string, unknown>[] }> {
+    const rows = await this.run(
+      this.pg.select<Record<string, unknown>[]>('v_findings', { workspaceId: `eq.${tenantId}`, id: `eq.${id}`, select: '*', limit: '1' }, accessToken),
+    );
+    const row = rows[0];
+    if (!row) throw apiError('not_found');
+    const timeline = await this.run(
+      this.pg.select<Record<string, unknown>[]>('v_record_timeline', { record_type: 'eq.finding', record_id: `eq.${id}`, select: '*', order: 'created_at.asc' }, accessToken),
+    );
+    return { ...findingDto(row), timeline };
+  }
+
+  /** PATCH /v1/findings/:id - open → under_review → closed only, and only through the database's own function. */
+  async setStatus(accessToken: string, tenantId: string, id: string, d: FindingStatusDto): Promise<FindingDto> {
+    await this.run(
+      this.pg.rpcSingle<null>('hse_finding_set_status', { p_finding: id, p_status: d.status, p_note: d.note.trim(), p_revision: d.revision }, accessToken),
+    );
+    const rows = await this.run(
+      this.pg.select<Record<string, unknown>[]>('v_findings', { workspaceId: `eq.${tenantId}`, id: `eq.${id}`, select: '*', limit: '1' }, accessToken),
+    );
+    const row = rows[0];
+    if (!row) throw apiError('not_found');
+    return findingDto(row);
   }
 
   private async run<T>(p: Promise<T>): Promise<T> {
     try {
       return await p;
     } catch (e) {
-      throw this.fail(e);
+      throw mapDbError(e, this.logger);
     }
   }
 }

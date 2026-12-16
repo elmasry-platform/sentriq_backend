@@ -1,0 +1,154 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { apiError } from '../common/api-error';
+import { mapDbError } from '../common/db-errors';
+import { field } from '../common/row';
+import { PostgrestService } from '../supabase/postgrest.service';
+import { entitlementDto, exceptionDto, EntitlementDto, ExceptionDtoOut } from '../platform/companies.service';
+import { CreateInvitationDto, ListAccessRulesQuery, ListInvitationsQuery, UpdateAccessRuleDto } from './dto';
+
+export interface AccessRuleDto {
+  id: string | null;
+  personId: string | null;
+  capabilityKey: string | null;
+  capabilityLabel: string | null;
+  capabilityLabelAr: string | null;
+  scopeType: string | null;
+  scopeDetail: string | null;
+  scopeDetailAr: string | null;
+  rule: string | null;
+  explicitDenyReason: string | null;
+  explicitDenyReasonAr: string | null;
+}
+
+export interface CompanyInvitationDto {
+  id: string | null;
+  recipientName: string | null;
+  email: string | null;
+  roleLabel: string | null;
+  siteScope: string | null;
+  issuedDate: string | null;
+  expiresDate: string | null;
+  status: string | null;
+}
+
+
+export function accessRuleDto(row: Record<string, unknown>): AccessRuleDto {
+  return {
+    id: field(row, 'id'),
+    personId: field(row, 'person_id', 'personId'),
+    capabilityKey: field(row, 'capability_key', 'capabilityKey'),
+    capabilityLabel: field(row, 'capability_label', 'capabilityLabel'),
+    // The catalogue's Arabic name for the key, shown as the primary label with capabilityKey beside it as the identifier.
+    capabilityLabelAr: field(row, 'capability_label_ar', 'capabilityLabelAr'),
+    scopeType: field(row, 'scope_type', 'scopeType'),
+    scopeDetail: field(row, 'scope_detail', 'scopeDetail'),
+    scopeDetailAr: field(row, 'scope_detail_ar', 'scopeDetailAr'),
+    rule: field(row, 'rule', 'rule_state'),
+    explicitDenyReason: field(row, 'explicit_deny_reason', 'explicitDenyReason'),
+    explicitDenyReasonAr: field(row, 'explicit_deny_reason_ar', 'explicitDenyReasonAr'),
+  };
+}
+
+export function companyInvitationDto(row: Record<string, unknown>): CompanyInvitationDto {
+  return {
+    id: field(row, 'id'),
+    recipientName: field(row, 'recipient_name', 'recipientName'),
+    email: field(row, 'email'),
+    roleLabel: field(row, 'role_label', 'roleLabel'),
+    siteScope: field(row, 'site_scope', 'siteScope'),
+    issuedDate: field(row, 'issued_date', 'issuedDate'),
+    expiresDate: field(row, 'expires_date', 'expiresDate'),
+    status: field(row, 'status'),
+  };
+}
+
+/**
+ * CONTRACT.md §4.3: the Company Access screen's rules and invitations, and the read-only module view. Every write is a
+ * database function: `set_company_access_rule` (SCHEMA §3.1) refuses a deny without a reason and a scope it cannot
+ * grant, and the invitation functions keep the 14-day expiry (SPEC §7.6) in one place.
+ */
+@Injectable()
+export class AccessService {
+  private readonly logger = new Logger(AccessService.name);
+  constructor(private readonly pg: PostgrestService) {}
+
+  async accessRules(accessToken: string, tenantId: string, q: ListAccessRulesQuery): Promise<AccessRuleDto[]> {
+    const query: Record<string, string> = { workspaceId: `eq.${tenantId}`, select: '*', order: 'capability_key.asc' };
+    if (q.personId) query.person_id = `eq.${q.personId}`;
+    const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_company_access_rules', query, accessToken));
+    return rows.map(accessRuleDto);
+  }
+
+  async updateRule(accessToken: string, tenantId: string, id: string, d: UpdateAccessRuleDto): Promise<AccessRuleDto> {
+    const reason = d.explicitDenyReason?.trim() || null;
+    if (d.rule === 'denied' && !reason) throw apiError('deny_reason_required');
+    await this.run(
+      this.pg.rpcSingle<null>('set_company_access_rule', { p_rule: id, p_rule_state: d.rule, p_reason: reason }, accessToken),
+    );
+    const rows = await this.run(
+      this.pg.select<Record<string, unknown>[]>('v_company_access_rules', { workspaceId: `eq.${tenantId}`, id: `eq.${id}`, select: '*', limit: '1' }, accessToken),
+    );
+    const row = rows[0];
+    if (!row) throw apiError('not_found');
+    return accessRuleDto(row);
+  }
+
+  async invitations(accessToken: string, tenantId: string, q: ListInvitationsQuery): Promise<CompanyInvitationDto[]> {
+    const query: Record<string, string> = { workspaceId: `eq.${tenantId}`, select: '*', order: 'issued_date.desc' };
+    if (q.status) query.status = `eq.${q.status}`;
+    const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_company_invitations', query, accessToken));
+    return rows.map(companyInvitationDto);
+  }
+
+  async createInvitation(accessToken: string, tenantId: string, d: CreateInvitationDto): Promise<CompanyInvitationDto> {
+    const id = await this.run(
+      this.pg.rpcSingle<string>('company_invitation_create', {
+        p_tenant_id: tenantId,
+        p_recipient_name: d.recipientName.trim(),
+        p_email: d.email.trim().toLowerCase(),
+        p_role_label: d.roleLabel.trim(),
+        p_site_scope: d.siteScope?.trim() || null,
+      }, accessToken),
+    );
+    return this.oneInvitation(accessToken, tenantId, typeof id === 'string' ? id : field(id, 'id'));
+  }
+
+  async resendInvitation(accessToken: string, tenantId: string, id: string): Promise<CompanyInvitationDto> {
+    const refreshed = await this.run(
+      this.pg.rpcSingle<string | Record<string, unknown>>('company_invitation_resend', { p_tenant_id: tenantId, p_invitation: id }, accessToken),
+    );
+    const newId = typeof refreshed === 'string' ? refreshed : field(refreshed, 'id') ?? id;
+    return this.oneInvitation(accessToken, tenantId, newId);
+  }
+
+  async entitlements(accessToken: string, tenantId: string): Promise<EntitlementDto[]> {
+    const rows = await this.run(
+      this.pg.select<Record<string, unknown>[]>('v_company_entitlements', { tenant_id: `eq.${tenantId}`, select: '*', order: 'module_key.asc' }, accessToken),
+    );
+    return rows.map(entitlementDto);
+  }
+
+  async exceptions(accessToken: string, tenantId: string): Promise<ExceptionDtoOut[]> {
+    const rows = await this.run(
+      this.pg.select<Record<string, unknown>[]>('v_superadmin_exceptions', { tenant_id: `eq.${tenantId}`, select: '*', order: 'expires_date.asc' }, accessToken),
+    );
+    return rows.map(exceptionDto);
+  }
+
+  private async oneInvitation(accessToken: string, tenantId: string, id: string | null | undefined): Promise<CompanyInvitationDto> {
+    const rows = await this.run(
+      this.pg.select<Record<string, unknown>[]>('v_company_invitations', { workspaceId: `eq.${tenantId}`, id: `eq.${id}`, select: '*', limit: '1' }, accessToken),
+    );
+    const row = rows[0];
+    if (!row) throw apiError('not_found');
+    return companyInvitationDto(row);
+  }
+
+  private async run<T>(p: Promise<T>): Promise<T> {
+    try {
+      return await p;
+    } catch (e) {
+      throw mapDbError(e, this.logger);
+    }
+  }
+}

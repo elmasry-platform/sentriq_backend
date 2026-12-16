@@ -1,5 +1,4 @@
-import { Controller, Get, Query, Req, Res, UseGuards } from '@nestjs/common';
-import type { Response } from 'express';
+import { Controller, Get, Query, Req, UseGuards } from '@nestjs/common';
 import { AuthenticatedRequest, SupabaseAuthGuard } from '../identity/supabase-auth.guard';
 import { DashboardQuery, ReportQuery } from './dto';
 import { DashboardService } from './dashboard.service';
@@ -30,31 +29,10 @@ export class ReportsController {
     return this.s.findings(tok(r), q);
   }
 
-  @Get('findings.csv')
-  async findingsCsv(@Req() r: AuthenticatedRequest, @Query() q: ReportQuery, @Res({ passthrough: true }) res: Response) {
-    const body = await this.s.findingsCsv(tok(r), q);
-    this.asFile(res, 'findings.csv');
-    return body;
-  }
-
   @Get('actions')
   actions(@Req() r: AuthenticatedRequest, @Query() q: ReportQuery) {
     return this.s.actions(tok(r), q);
   }
 
-  @Get('actions.csv')
-  async actionsCsv(@Req() r: AuthenticatedRequest, @Query() q: ReportQuery, @Res({ passthrough: true }) res: Response) {
-    const body = await this.s.actionsCsv(tok(r), q);
-    this.asFile(res, 'actions.csv');
-    return body;
-  }
-
-  /**
-   * The download headers are set only once the rows are in hand, so a refusal answers as the JSON error it is
-   * instead of arriving in the browser as a one-line CSV named like a real report.
-   */
-  private asFile(res: Response, filename: string): void {
-    res.setHeader('content-type', 'text/csv; charset=utf-8');
-    res.setHeader('content-disposition', `attachment; filename="${filename}"`);
-  }
+  /** The CSV downloads moved to JourneyReportsController: one route, SPEC S22's column order for all three datasets. */
 }
