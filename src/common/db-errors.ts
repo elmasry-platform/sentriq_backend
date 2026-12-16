@@ -80,6 +80,24 @@ export const DB_ERROR_CODES: Record<string, ErrorCode> = {
  * Timeouts, lock timeouts and transport faults keep the codes the existing routes already use, so the UI behaves the
  * same on the old and the new surface.
  */
+/** The identifiers PostgreSQL puts in an integrity violation's message: they name a column and a constraint, no row data. */
+const VIOLATED_COLUMN = /column "([^"]+)"/;
+const VIOLATED_CONSTRAINT = /constraint "([^"]+)"/;
+
+/**
+ * A NOT NULL, foreign key or CHECK violation is a client mistake, not a database fault: the same request will fail the
+ * same way until the caller changes it. It answers 400 validation_failed with the column and constraint named, so it is
+ * never mistaken for the 502 database_error that a broken database produces.
+ */
+const INTEGRITY_LABELS: Record<string, string> = { '23502': 'not_null', '23503': 'foreign_key', '23514': 'check' };
+
+function integrityError(e: PostgrestError): HttpException {
+  const column = VIOLATED_COLUMN.exec(e.message)?.[1];
+  const constraint = VIOLATED_CONSTRAINT.exec(e.message)?.[1];
+  const label = constraint ?? INTEGRITY_LABELS[e.code ?? ''] ?? 'integrity_violation';
+  return apiError('validation_failed', { fields: [{ field: column ?? constraint ?? 'request', constraints: [label] }] });
+}
+
 export function mapDbError(raw: unknown, logger?: Logger): HttpException {
   const e = normalizePostgrestError(raw);
   if (e instanceof HttpException) return e;
@@ -92,8 +110,9 @@ export function mapDbError(raw: unknown, logger?: Logger): HttpException {
 
   if (e.code === '42501' || e.status === 401 || e.status === 403) return apiError('capability_denied');
   if (e.code === '23505') return apiError('code_taken');
-  if (e.code === '23503') return apiError('validation_failed');
-  if (e.code === '23514') return apiError('validation_failed');
+  if (e.code === '23502') return integrityError(e);
+  if (e.code === '23503') return integrityError(e);
+  if (e.code === '23514') return integrityError(e);
   if (e.code === '22P02' || e.code === '22023') return apiError('validation_failed');
   if (e.code === 'P0002') return apiError('not_found');
 

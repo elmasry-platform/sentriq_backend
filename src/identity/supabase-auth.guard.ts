@@ -5,6 +5,8 @@ export interface AuthenticatedRequest {
   headers: Record<string, string | string[] | undefined>;
   authUser?: AuthUser;
   accessToken?: string;
+  /** The caller's active membership in the request's company, resolved once by CapabilityGuard and reused by handlers. */
+  membershipId?: string | null;
 }
 
 @Injectable()
