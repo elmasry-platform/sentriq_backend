@@ -181,11 +181,12 @@ describe('HSE Readiness Remediation Regression Suite (mocked unit tests, no live
 
       // 5. Verify returned status, revision, and active version snapshot consistency
       const afterUnretire = await svc.get('tok-author', FORM_ID);
-      expect(afterUnretire).toEqual({
+      // CONTRACT §5.1: the form answers the journey shape, so the jsonb title pair arrives as titleEn / titleAr.
+      expect(afterUnretire).toMatchObject({
         id: FORM_ID,
         status: 'published',
         revision: 5,
-        title: { en: 'Edited In-Place v2' },
+        titleEn: 'Edited In-Place v2',
       });
       const versionList = await svc.versions('tok-author', FORM_ID);
       expect(versionList).toHaveLength(2);

@@ -19,6 +19,26 @@ export interface FindingRow {
   status: string;
   createdAt: string;
   photoRefs: string[];
+  // The journey columns, projected by api.v_findings from 202612150012.
+  code?: string | null;
+  title_ar?: string | null;
+  severity?: string | null;
+  owner_id?: string | null;
+  owner_name?: string | null;
+  raised_date?: string | null;
+  due_date?: string | null;
+  closed_date?: string | null;
+  source_inspection_code?: string | null;
+  source_form_revision?: number | null;
+  source_section_en?: string | null;
+  source_section_ar?: string | null;
+  source_question_en?: string | null;
+  source_question_ar?: string | null;
+  source_answer?: string | null;
+  linked_action_ids?: string[];
+  facility_area?: string | null;
+  facility_area_ar?: string | null;
+  site_name?: string | null;
 }
 
 export interface FindingDto {
@@ -99,7 +119,7 @@ export class FindingsService {
   private readonly logger = new Logger(FindingsService.name);
   constructor(private readonly pg: PostgrestService) {}
 
-  async list(accessToken: string, q: ListFindingsQuery): Promise<FindingRow[]> {
+  async list(accessToken: string, q: ListFindingsQuery): Promise<FindingDto[]> {
     const query: Record<string, string> = {
       workspaceId: `eq.${q.tenantId}`,
       select: '*',
@@ -117,8 +137,10 @@ export class FindingsService {
       const like = `*${text.replace(/[*,()"]/g, '')}*`;
       query.or = `(title.ilike.${like},description.ilike.${like},code.ilike.${like})`;
     }
-    const rows = await this.run(this.pg.select<FindingRow[]>('v_findings', query, accessToken));
-    return Array.isArray(rows) ? rows : [];
+    const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_findings', query, accessToken));
+    // CONTRACT §5.3: every finding, on a list or on its own, answers the journey shape - the same mapper the detail and
+    // the status change use, so a screen never gets two different shapes for the same record.
+    return (Array.isArray(rows) ? rows : []).map(findingDto);
   }
 
   /** GET /v1/findings/:id - the case file: the finding, its traceability and its audit timeline. */

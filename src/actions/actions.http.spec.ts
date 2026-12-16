@@ -5,7 +5,7 @@ import request from 'supertest';
 import { AppModule } from '../app.module';
 import { applyHardening } from '../hardening';
 import { PostgrestError, PostgrestService } from '../supabase/postgrest.service';
-import { ActionsService } from './actions.service';
+import { actionSummaryDto, ActionsService } from './actions.service';
 import { FindingsService } from '../findings/findings.service';
 
 const T = '33333333-3333-4333-8333-333333333333';
@@ -36,7 +36,9 @@ describe('ActionsService', () => {
     const out = await new ActionsService(pg).list('tok', { tenantId: T });
     expect(calls[0].resource).toBe('v_actions');
     expect(calls[0].query).toEqual({ workspaceId: `eq.${T}`, select: '*', order: 'createdAt.desc', limit: '50', offset: '0' });
-    expect(out).toEqual([row]);
+    // CONTRACT §5.4: the row leaves the route as the action summary, not as the view's own columns.
+    expect(out).toEqual([actionSummaryDto(row as unknown as Record<string, unknown>)]);
+    expect(out[0]).toMatchObject({ id: row.id, priority: row.priority, status: row.status, siteId: row.siteId, revision: row.revision });
   });
 
   it('filters by inspection, finding and status when asked', async () => {
@@ -144,7 +146,8 @@ describe('FindingsService', () => {
     const out = await new FindingsService(pg).list('tok', { tenantId: T, inspectionId: 'i1' });
     expect(calls[0].resource).toBe('v_findings');
     expect(calls[0].query).toMatchObject({ workspaceId: `eq.${T}`, inspectionId: 'eq.i1', order: 'createdAt.desc' });
-    expect(out).toEqual([{ id: F, title: 'x' }]);
+    // CONTRACT §5.3: a finding list answers finding summaries - the English title is lifted out of `title`.
+    expect(out[0]).toMatchObject({ id: F, titleEn: 'x', severity: null, linkedActionIds: [] });
   });
 });
 
@@ -184,7 +187,7 @@ describe('actions and findings over HTTP (sent to DB (mock))', () => {
   it('GET /v1/actions returns the tenant rows through api.v_actions with the caller token', async () => {
     const res = await request(app.getHttpServer()).get(`/v1/actions?tenantId=${T}`).set('Authorization', 'Bearer tok');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual([row]);
+    expect(res.body[0]).toMatchObject({ id: row.id, priority: row.priority, status: row.status });
     const url = new URL(seen[0].url);
     expect(url.pathname).toBe('/rest/v1/v_actions');
     expect(url.searchParams.get('workspaceId')).toBe(`eq.${T}`);
@@ -203,7 +206,7 @@ describe('actions and findings over HTTP (sent to DB (mock))', () => {
     });
     const res = await request(app.getHttpServer()).get(`/v1/actions?tenantId=${T}&mine=true`).set('Authorization', 'Bearer tok');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual([row]);
+    expect(res.body[0]).toMatchObject({ id: row.id, priority: row.priority, status: row.status });
     const memUrl = new URL(seen[0].url);
     expect(memUrl.pathname).toBe('/rest/v1/v_memberships');
     expect(memUrl.searchParams.get('id')).toBe(`eq.${U}`);

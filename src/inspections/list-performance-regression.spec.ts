@@ -252,7 +252,7 @@ describe('Inspection List Authorization, Tenant Isolation & Keyset Pagination Re
         USERS.userB.id,
       );
       expect(resBonB.rows).toHaveLength(100);
-      expect((resBonB.rows as SyntheticInspection[]).every((r) => r.workspaceId === TENANT_B)).toBe(true);
+      expect((resBonB.rows as unknown as Array<{ companyId: string | null }>).every((r) => r.companyId === TENANT_B)).toBe(true);
     });
 
     it('replaying a cursor minted in Tenant A against Tenant B never leaks Tenant A rows and scopes both range queries to Tenant B', async () => {
@@ -271,7 +271,7 @@ describe('Inspection List Authorization, Tenant Isolation & Keyset Pagination Re
         plainToInstance(ListInspectionsQuery, { tenantId: TENANT_B, limit: 10, cursor: page1A.nextCursor! }),
         USERS.userB.id,
       );
-      expect((replayOnB.rows as SyntheticInspection[]).every((r) => r.workspaceId === TENANT_B)).toBe(true);
+      expect((replayOnB.rows as unknown as Array<{ companyId: string | null }>).every((r) => r.companyId === TENANT_B)).toBe(true);
       for (const call of selectCalls) {
         expect(call.query.workspaceId).toBe(`eq.${TENANT_B}`);
       }
@@ -289,7 +289,7 @@ describe('Inspection List Authorization, Tenant Isolation & Keyset Pagination Re
         USERS.siteScopedA1.id,
       );
       expect(okSite.rows.length).toBe(50);
-      expect((okSite.rows as SyntheticInspection[]).every((r) => r.siteId === SITE_A1 && r.workspaceId === TENANT_A)).toBe(true);
+      expect((okSite.rows as unknown as Array<{ siteId: string | null; companyId: string | null }>).every((r) => r.siteId === SITE_A1 && r.companyId === TENANT_A)).toBe(true);
 
       // Unauthorized site SITE_A2 -> can_list_inspections returns false -> no view query
       selectCalls.length = 0;
@@ -310,7 +310,7 @@ describe('Inspection List Authorization, Tenant Isolation & Keyset Pagination Re
         USERS.siteScopedA1.id,
       );
       expect(res.rows.length).toBe(100);
-      expect((res.rows as SyntheticInspection[]).every((r) => r.siteId === SITE_A1)).toBe(true);
+      expect((res.rows as unknown as Array<{ siteId: string | null }>).every((r) => r.siteId === SITE_A1)).toBe(true);
     });
 
     it('superadmin sees all sites within their own tenant (SITE_A1 and SITE_A2) but zero rows from Tenant B', async () => {
@@ -320,10 +320,10 @@ describe('Inspection List Authorization, Tenant Isolation & Keyset Pagination Re
         plainToInstance(ListInspectionsQuery, { tenantId: TENANT_A, limit: 100 }),
         USERS.superadminA.id,
       );
-      const sites = new Set((res.rows as SyntheticInspection[]).map((r) => r.siteId));
+      const sites = new Set((res.rows as unknown as Array<{ siteId: string | null }>).map((r) => r.siteId));
       expect(sites.has(SITE_A1)).toBe(true);
       expect(sites.has(SITE_A2)).toBe(true);
-      expect((res.rows as SyntheticInspection[]).every((r) => r.workspaceId === TENANT_A)).toBe(true);
+      expect((res.rows as unknown as Array<{ companyId: string | null }>).every((r) => r.companyId === TENANT_A)).toBe(true);
     });
   });
 
