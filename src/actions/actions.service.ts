@@ -58,7 +58,10 @@ export interface ActionSummaryDto {
  */
 const ACTION_JOURNEY_COLUMNS = ['code', 'title_ar', 'scope_description_ar', 'assignee_id', 'assignee_name', 'reviewer_id', 'reviewer_name',
   'created_date', 'response_due_date', 'due_date', 'closed_date', 'last_return_reason', 'source_finding_code', 'source_inspection_code',
-  'facility_area', 'site_name'] as const;
+  'facility_area', 'site_name',
+  // the api views project these in camelCase, so the same names are dropped when the database spells them that way
+  'titleAr', 'scopeDescriptionAr', 'assigneeId', 'assigneeName', 'reviewerId', 'reviewerName', 'createdDate', 'responseDueDate',
+  'dueDate', 'closedDate', 'lastReturnReason', 'sourceFindingCode', 'sourceInspectionCode', 'facilityArea', 'siteName'] as const;
 
 export function actionResponseDto(row: Record<string, unknown>): ActionSummaryDto & Record<string, unknown> {
   return { ...withoutKeys(row, ACTION_JOURNEY_COLUMNS), ...actionSummaryDto(row) };
@@ -76,14 +79,14 @@ export function actionSummaryDto(row: Record<string, unknown>): ActionSummaryDto
     status: field(row, 'status'),
     siteId: field(row, 'site_id', 'siteId'),
     siteName: field(row, 'site_name', 'siteName'),
-    // A pre-journey row stores its assignee as the owner membership's user id; the journey column is the membership.
-    assigneeId: field(row, 'assignee_id', 'assigneeId', 'ownerId'),
+    // No fallback to ownerId: an action with no assignee has none, even when a legacy owner column is set.
+    assigneeId: field(row, 'assignee_id', 'assigneeId'),
     assigneeName: field(row, 'assignee_name', 'assigneeName'),
     reviewerId: field(row, 'reviewer_id', 'reviewerId'),
     reviewerName: field(row, 'reviewer_name', 'reviewerName'),
     sourceFindingCode: field(row, 'source_finding_code', 'sourceFindingCode'),
     sourceInspectionCode: field(row, 'source_inspection_code', 'sourceInspectionCode'),
-    dueDate: field(row, 'due_date', 'dueDate', 'closureDueAt'),
+    dueDate: field(row, 'due_date', 'dueDate'),
     revision: revision === undefined ? null : Number(revision),
     lastReturnReason: field(row, 'last_return_reason', 'lastReturnReason'),
   };

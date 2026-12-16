@@ -50,14 +50,18 @@ export interface InspectionSummaryDto {
  */
 const INSPECTION_JOURNEY_COLUMNS = ['code', 'formCode', 'form_code', 'formTitleEn', 'form_title_en', 'formTitleAr', 'form_title_ar', 'formRevision',
   'form_revision', 'facilityArea', 'facility_area', 'inspectorName', 'inspector_name', 'titleAr', 'title_ar', 'inCurrentCohort',
-  'in_current_cohort', 'scheduledDate', 'scheduled_date', 'completedDate', 'completed_date', 'siteName', 'site_name'] as const;
+  'in_current_cohort', 'scheduledDate', 'scheduled_date', 'completedDate', 'completed_date', 'siteName', 'site_name',
+  // the api views project these in camelCase, so the same names are dropped when the database spells them that way
+  'formCode', 'formTitleEn', 'formTitleAr', 'formRevision', 'facilityArea', 'inspectorName', 'titleAr', 'inCurrentCohort',
+  'scheduledDate', 'completedDate', 'siteName'] as const;
 
 export function inspectionResponseDto(row: Record<string, unknown>): InspectionSummaryDto & Record<string, unknown> {
   return { ...withoutKeys(row, INSPECTION_JOURNEY_COLUMNS), ...inspectionSummaryDto(row) };
 }
 
 export function inspectionSummaryDto(row: Record<string, unknown>): InspectionSummaryDto {
-  const formRevision = pick<number>(row, 'formRevision', 'form_revision', 'templateVersion');
+  // No fallback to templateVersion: it is the form version row's number, not the revision stored on the inspection.
+  const formRevision = pick<number>(row, 'formRevision', 'form_revision');
   const cohort = pick<boolean>(row, 'inCurrentCohort', 'in_current_cohort');
   return {
     id: field(row, 'id'),

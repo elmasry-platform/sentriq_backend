@@ -14,7 +14,9 @@ const DEFAULT_LANGS = ['en', 'ar'];
  * The response a form route answers: the view row as it was (title jsonb, category, definition, ownerMembershipId, ...)
  * with the contracted journey keys added beside it. Nothing is renamed or removed.
  */
-const FORM_JOURNEY_COLUMNS = ['code', 'source_template_id', 'summary_en', 'summary_ar', 'owner_name'] as const;
+const FORM_JOURNEY_COLUMNS = ['code', 'source_template_id', 'summary_en', 'summary_ar', 'owner_name',
+  // the api views project these in camelCase
+  'sourceTemplateId', 'summaryEn', 'summaryAr', 'ownerName'] as const;
 
 export function formResponseDto(row: Record<string, unknown>): Record<string, unknown> {
   return { ...withoutKeys(row, FORM_JOURNEY_COLUMNS), ...formDto(row) };
