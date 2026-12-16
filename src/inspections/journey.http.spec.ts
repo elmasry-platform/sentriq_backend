@@ -23,7 +23,7 @@ describe('the HSE journey routes (CONTRACT §5)', () => {
       const res = await auth(request(h.app.getHttpServer()).get('/v1/library/templates?category=equipment'));
       expect(res.status).toBe(200);
       expect(res.body.items[0]).toMatchObject({ code: 'LIB-EQP-01', titleAr: 'رافعة شوكية', sectionCount: 4, questionCount: 18 });
-      expect(h.sel[0].query).toMatchObject({ category: 'eq.equipment', order: 'code.asc' });
+      expect(h.sel[0].query).toMatchObject({ category: 'eq.equipment', order: 'updated_at.desc,code.asc' });
     });
 
     it('a template that is not there is 404 template_not_found', async () => {

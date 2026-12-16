@@ -46,8 +46,13 @@ export class LibraryService {
   private readonly logger = new Logger(LibraryService.name);
   constructor(private readonly pg: PostgrestService) {}
 
+  /**
+   * Recently updated first, with the code only as a tiebreak. Ordering by `code` put LIB-CHM-05 above LIB-EQP-01,
+   * because the code carries a category prefix and its number is not its sort position; the same class of bug a
+   * four-digit sequence code causes anywhere a code string is the primary sort key.
+   */
   async list(accessToken: string, q: ListTemplatesQuery): Promise<TemplateSummaryDto[]> {
-    const query: Record<string, string> = { select: '*', order: 'code.asc' };
+    const query: Record<string, string> = { select: '*', order: 'updated_at.desc,code.asc' };
     if (q.category) query.category = `eq.${q.category}`;
     const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_library_templates', query, accessToken));
     return rows.map(templateSummary);

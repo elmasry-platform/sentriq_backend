@@ -303,6 +303,12 @@ list and the feature list, so a null in one of those fields is a catalogue bug, 
 compares every capability and module key this API references against a checked-in copy of the database catalogue and
 fails the build on any key without an Arabic name; see `docs/journey-display-copy.md`.
 
+List order: every list in the new surface is ordered by a date or by its record order with an id as the tiebreak, never
+by a code string as the primary key, because a four-digit sequence code (`INS-2026-1000`) sorts before a three-digit one.
+The library catalogue is recently-updated first (`updated_at desc`, code as tiebreak) and the CSV exports are ordered by
+the record's own date (`Date`, `RaisedDate`, `DueDate`) with the code as the tiebreak inside one day, whatever order the
+database function returns.
+
 Two response shapes the runner depends on: `POST /v1/inspections` answers `{id, code, status, responses, revision}` and
 `PUT /v1/inspections/:id/responses` answers `{savedAt, answeredCount, totalCount, revision}`. Start and save both move the
 row's revision and the database functions do not return it, so the routes read it back: send that `revision` with the

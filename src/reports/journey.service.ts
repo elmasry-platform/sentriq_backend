@@ -92,6 +92,41 @@ export const METRIC_DEFINITIONS = [
   { metricKey: 'supervisorCoveragePct', labelEn: 'Supervisor coverage', labelAr: 'تغطية المشرفين', numeratorEn: 'active engagements with an internal supervisor', numeratorAr: 'الارتباطات النشطة التي لها مشرف داخلي', denominatorEn: 'active engagements', denominatorAr: 'الارتباطات النشطة', roundingEn: 'nearest whole percent, 100 when there are none', roundingAr: 'أقرب نسبة صحيحة، و100 عند عدم وجود ارتباطات', source: 'hse.person_engagements' },
 ] as const;
 
+/**
+ * The order of an export row set: the record's own date, ascending, with the code only as a tiebreak. `api.report_rows`
+ * orders by code, which breaks as soon as a code reaches four digits (INS-2026-1000 sorts before INS-2026-999) and puts
+ * a code's lexical order ahead of the dates the report is about.
+ */
+const REPORT_ORDER: Record<(typeof REPORT_DATASETS)[number], (row: ReportRow) => string | null> = {
+  inspections: (r) => r.date,
+  findings: (r) => r.raisedDate,
+  actions: (r) => r.dueDate,
+};
+
+const REPORT_CODE: Record<(typeof REPORT_DATASETS)[number], (row: ReportRow) => string | null> = {
+  inspections: (r) => r.inspectionCode,
+  findings: (r) => r.findingCode,
+  actions: (r) => r.actionCode,
+};
+
+/** Nulls last, then by date, then by code: a row with no date never jumps ahead of dated rows. */
+export function inReportOrder<T extends ReportRow>(dataset: (typeof REPORT_DATASETS)[number], rows: T[]): T[] {
+  const dateOf = REPORT_ORDER[dataset];
+  const codeOf = REPORT_CODE[dataset];
+  return [...rows].sort((a, b) => {
+    const da = dateOf(a);
+    const db = dateOf(b);
+    if (da !== db) {
+      if (da === null || da === undefined) return 1;
+      if (db === null || db === undefined) return -1;
+      return da < db ? -1 : 1;
+    }
+    const ca = codeOf(a) ?? '';
+    const cb = codeOf(b) ?? '';
+    return ca < cb ? -1 : ca > cb ? 1 : 0;
+  });
+}
+
 function reportRow(row: Record<string, unknown>): ReportRow {
   const revision = pick<number>(row, 'form_revision', 'formRevision');
   return {
@@ -157,7 +192,7 @@ export class JourneyReportsService {
     const rows = await this.run(
       this.pg.rpcSingle<Record<string, unknown>[] | null>('report_rows', { p_tenant: tenantId, p_dataset: dataset, p_site: siteId ?? null }, accessToken),
     );
-    const mapped = (Array.isArray(rows) ? rows : []).map(reportRow);
+    const mapped = inReportOrder(dataset, (Array.isArray(rows) ? rows : []).map(reportRow));
     return toCsv(REPORT_COLUMNS[dataset], mapped);
   }
 

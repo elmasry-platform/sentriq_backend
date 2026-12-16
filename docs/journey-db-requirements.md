@@ -63,7 +63,7 @@ Argument names are `p_*`; every function is `security definer`, granted to `auth
 | `hse_inspection_submit` | `p_inspection, p_responses, p_revision` | returns `{finding_ids, codes}`; `already_submitted` |
 | `hse_dashboard_company_home` | `p_tenant` | returns the SPEC S02 object: `readiness` (steps + counts + percentage), `siteRollups`, `entitlements`, `activity`, `asOfDate` |
 | `hse_dashboard_overview` | `p_tenant, p_site` | returns the CONTRACT §6 object: `inspections`, `findings`, `actions`, `pipeline`, `interventionQueue`, `charts`, `asOfDate`. The queue item carries `dueDate` and `daysUntilDue` from the database, and the route adds `dueBucket` (see `docs/journey-display-copy.md`) |
-| `report_rows` | `p_tenant, p_dataset, p_site` | `p_dataset` in `inspections\|findings\|actions`; returns the SPEC S22 column set for that dataset, tenant-filtered and ordered by code |
+| `report_rows` | `p_tenant, p_dataset, `p_site`` | `p_dataset` in `inspections\|findings\|actions`; returns the SPEC S22 column set for that dataset, tenant-filtered. The function orders by code; the export route re-orders by the record's own date with the code only as a tiebreak, because a four-digit code (`INS-2026-1000`) sorts before a three-digit one |
 
 ## Reconciled against the database PR (elmasry-platform/sentriq #47, `feat/new-journey-database`, head 66d0443)
 

@@ -102,6 +102,35 @@ describe('the anchor dashboards, the metric definitions and the CSV exports (CON
     }
   });
 
+  it('an export is ordered by its own date with the code only as a tiebreak, not by the code string', async () => {
+    // The database orders by code; 1023 inspections means four-digit codes, and INS-2026-1000 sorts before INS-2026-999.
+    h.setRpc((fn) => (fn === 'report_rows'
+      ? [
+          { tenant_code: 'NSM-01', inspection_code: 'INS-2026-1000', title: 'December walk', form_code: 'FRM-001', form_revision: 2, site: 'Plant North', inspector: 'Omar Khaled', status: 'completed', in_current_cohort: true, date: '2026-12-02' },
+          { tenant_code: 'NSM-01', inspection_code: 'INS-2026-999', title: 'November walk', form_code: 'FRM-001', form_revision: 1, site: 'Plant North', inspector: 'Omar Khaled', status: 'completed', in_current_cohort: true, date: '2026-12-01' },
+          { tenant_code: 'NSM-01', inspection_code: 'INS-2026-101', title: 'Same day, earlier code', form_code: 'FRM-001', form_revision: 1, site: 'Plant South', inspector: 'Nour Samir', status: 'completed', in_current_cohort: true, date: '2026-12-02' },
+        ]
+      : null));
+    const res = await auth(request(h.app.getHttpServer()).get('/v1/reports/inspections.csv'));
+    expect(res.status).toBe(200);
+    const codes = res.text.trim().split('\r\n').slice(1).map((line) => line.split(',')[1]);
+    // The date decides first (2026-12-01, then the two 2026-12-02 rows); the code is only the tiebreak inside one day,
+    // where its lexical order is what the contract allows it to be.
+    expect(codes).toEqual(['INS-2026-999', 'INS-2026-1000', 'INS-2026-101']);
+  });
+
+  it('an export row with no date goes last, never ahead of dated rows', async () => {
+    h.setRpc((fn) => (fn === 'report_rows'
+      ? [
+          { tenant_code: 'NSM-01', action_code: 'ACT-101', title: 'No due date', priority: 'low', status: 'open', site: 'Plant North', assignee: 'Omar', reviewer_name: 'Mariam', source_finding: 'FND-201', source_inspection: 'INS-2026-101', due_date: null },
+          { tenant_code: 'NSM-01', action_code: 'ACT-999', title: 'Due first', priority: 'high', status: 'open', site: 'Plant North', assignee: 'Omar', reviewer_name: 'Mariam', source_finding: 'FND-201', source_inspection: 'INS-2026-101', due_date: '2026-12-20' },
+        ]
+      : null));
+    const res = await auth(request(h.app.getHttpServer()).get('/v1/reports/actions.csv'));
+    const codes = res.text.trim().split('\r\n').slice(1).map((line) => line.split(',')[1]);
+    expect(codes).toEqual(['ACT-999', 'ACT-101']);
+  });
+
   it('an empty export is a header-only file, and a refusal is a JSON error with no file headers', async () => {
     h.setRpc((fn) => (fn === 'report_rows' ? [] : null));
     const empty = await auth(request(h.app.getHttpServer()).get('/v1/reports/findings.csv'));
