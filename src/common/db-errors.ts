@@ -72,6 +72,7 @@ export const DB_ERROR_CODES: Record<string, ErrorCode> = {
   forbidden: 'forbidden',
   insufficient_privilege: 'forbidden',
   not_permitted: 'capability_denied',
+  permission_catalog_not_allowed: 'capability_denied',
 };
 
 /**

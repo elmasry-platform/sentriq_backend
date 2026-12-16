@@ -303,6 +303,12 @@ list and the feature list, so a null in one of those fields is a catalogue bug, 
 compares every capability and module key this API references against a checked-in copy of the database catalogue and
 fails the build on any key without an Arabic name; see `docs/journey-display-copy.md`.
 
+`GET /v1/access-rules/catalogue` (read-only, guarded like `GET /v1/access-rules`): the capability catalogue the access
+screen offers, so a capability can be named instead of shown as a raw key. Each item is
+`{permissionKey, moduleKey, featureKey, labelEn, labelAr}`, with the catalogue's `label` and `label_ar` passed through
+untouched and the keys kept as identifiers. The database decides who may read it (platform operators and company
+superadmins) and refuses everyone else with `permission_catalog_not_allowed`, which answers 403 `capability_denied`.
+
 List order: every list in the new surface is ordered by a date or by its record order with an id as the tiebreak, never
 by a code string as the primary key, because a four-digit sequence code (`INS-2026-1000`) sorts before a three-digit one.
 The library catalogue is recently-updated first (`updated_at desc`, code as tiebreak) and the CSV exports are ordered by

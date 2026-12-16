@@ -20,6 +20,26 @@ export interface AccessRuleDto {
   explicitDenyReasonAr: string | null;
 }
 
+/** One row of api.list_permission_catalog: the key that identifies a capability, its module, its feature and both names. */
+export interface CatalogueEntryDto {
+  permissionKey: string | null;
+  moduleKey: string | null;
+  featureKey: string | null;
+  labelEn: string | null;
+  labelAr: string | null;
+}
+
+export function catalogueEntryDto(row: Record<string, unknown>): CatalogueEntryDto {
+  return {
+    permissionKey: field(row, 'permission_key', 'permissionKey'),
+    moduleKey: field(row, 'module_key', 'moduleKey'),
+    featureKey: field(row, 'feature_key', 'featureKey'),
+    // The catalogue's own labels, untouched: the Arabic name is the label and the key is the identifier.
+    labelEn: field(row, 'label', 'labelEn'),
+    labelAr: field(row, 'label_ar', 'labelAr'),
+  };
+}
+
 export interface CompanyInvitationDto {
   id: string | null;
   recipientName: string | null;
@@ -119,6 +139,19 @@ export class AccessService {
     );
     const newId = typeof refreshed === 'string' ? refreshed : field(refreshed, 'id') ?? id;
     return this.oneInvitation(accessToken, tenantId, newId);
+  }
+
+  /**
+   * GET /v1/access-rules/catalogue: the capability catalogue the access screen offers, so it can name each capability
+   * instead of showing a raw key. The RPC decides who may read it (platform operators and company superadmins) and
+   * raises `permission_catalog_not_allowed` for anyone else, which answers 403 capability_denied like every other
+   * capability refusal.
+   */
+  async catalogue(accessToken: string): Promise<CatalogueEntryDto[]> {
+    const rows = await this.run(
+      this.pg.rpc<Record<string, unknown>[]>('list_permission_catalog', {}, accessToken),
+    );
+    return (Array.isArray(rows) ? rows : []).map(catalogueEntryDto);
   }
 
   async entitlements(accessToken: string, tenantId: string): Promise<EntitlementDto[]> {
