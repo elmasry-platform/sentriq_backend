@@ -29,6 +29,9 @@ export interface PlatformInvitationDto {
   issuedAt: string | null;
   expiresAt: string | null;
   status: string | null;
+  /** The acceptance token, returned by the issue call only: the invitee's link carries it, and the database
+   *  keeps only its hash, so it can never be read back afterwards. */
+  acceptanceToken?: string | null;
 }
 
 
@@ -52,12 +55,13 @@ export function invitationDto(row: Record<string, unknown>): PlatformInvitationD
     id: field(row, 'id'),
     recipientName: field(row, 'recipient_name', 'recipientName'),
     email: field(row, 'email'),
-    companyId: field(row, 'tenant_id', 'companyId'),
+    companyId: field(row, 'tenant_id', 'tenantId', 'companyId'),
     companyName: field(row, 'company_name', 'companyName'),
     roleScope: field(row, 'role_scope', 'roleScope'),
     issuedAt: field(row, 'issued_at', 'issuedAt'),
     expiresAt: field(row, 'expires_at', 'expiresAt'),
     status: field(row, 'status'),
+    acceptanceToken: field(row, 'acceptanceToken', 'token'),
   };
 }
 
@@ -111,11 +115,16 @@ export class PlatformOperatorsService {
     return this.oneOperator(accessToken, operatorId);
   }
 
+  /**
+   * The platform invitation register is read through api.platform_list_invitations. It used to read the
+   * `v_platform_invitations` view, which still points at iam.platform_invitations: the table nothing accepts from. So
+   * every invitation issued since 202612150059 was invisible here, and the rows the view did carry had no token and
+   * no company name.
+   */
   async listInvitations(accessToken: string, q: ListInvitationsQuery): Promise<PlatformInvitationDto[]> {
-    const query: Record<string, string> = { select: '*', order: 'issued_at.desc' };
-    if (q.status) query.status = `eq.${q.status}`;
-    const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_platform_invitations', query, accessToken));
-    return rows.map(invitationDto);
+    const rows = await this.invitationRows(accessToken);
+    const filtered = q.status ? rows.filter((row) => field(row, 'status') === q.status) : rows;
+    return filtered.map(invitationDto);
   }
 
   async issueInvitation(accessToken: string, d: IssueInvitationDto, idempotencyKey: string): Promise<PlatformInvitationDto> {
@@ -128,8 +137,11 @@ export class PlatformOperatorsService {
         p_client_request_id: idempotencyKey,
       }, accessToken),
     );
-    const id = typeof created === 'string' ? created : field(created, 'id');
-    return this.oneInvitation(accessToken, id);
+    // The function answers the whole invitation, token included. Reading it back instead answered 404 for every
+    // invitation this call had just created, because the read went to the old table.
+    const row = typeof created === 'string' ? null : created;
+    if (!row) throw apiError('not_found');
+    return invitationDto(row);
   }
 
   /**
@@ -151,7 +163,24 @@ export class PlatformOperatorsService {
     );
     const invitationId = field(changed, 'id') ?? id;
     if (!invitationId) throw apiError('not_found');
-    return this.oneInvitation(accessToken, invitationId);
+    const rows = await this.invitationRows(accessToken);
+    const row = rows.find((candidate) => field(candidate, 'id') === invitationId);
+    if (!row) throw apiError('not_found');
+    return invitationDto(row);
+  }
+
+  /** Every page of api.platform_list_invitations, newest first, in the shape invitationDto reads. */
+  private async invitationRows(accessToken: string): Promise<Record<string, unknown>[]> {
+    const out: Record<string, unknown>[] = [];
+    for (let offset = 0; offset < 5000; offset += 100) {
+      const result = await this.run(
+        this.pg.rpcSingle<Record<string, unknown> | Record<string, unknown>[]>('platform_list_invitations', { p_limit: 100, p_offset: offset }, accessToken),
+      );
+      const page = Array.isArray(result) ? result : ((result?.rows as Record<string, unknown>[] | undefined) ?? []);
+      out.push(...page);
+      if (page.length < 100) break;
+    }
+    return out;
   }
 
   private async oneOperator(accessToken: string, id: string | null | undefined): Promise<OperatorDto> {
@@ -161,15 +190,6 @@ export class PlatformOperatorsService {
     const row = rows[0];
     if (!row) throw apiError('not_found');
     return operatorDto(row);
-  }
-
-  private async oneInvitation(accessToken: string, id: string | null | undefined): Promise<PlatformInvitationDto> {
-    const rows = await this.run(
-      this.pg.select<Record<string, unknown>[]>('v_platform_invitations', { id: `eq.${id}`, select: '*', limit: '1' }, accessToken),
-    );
-    const row = rows[0];
-    if (!row) throw apiError('not_found');
-    return invitationDto(row);
   }
 
   /** True only for the Platform Owner, as the database answers it. Used by the route that must not even list for others. */

@@ -37,12 +37,20 @@ describe('the platform control plane (CONTRACT §3)', () => {
     expect(h.rpc.filter((c) => c.fn === 'platform_company_provision')).toHaveLength(0);
   });
 
-  it('lists companies with the contract envelope and the keyset query', async () => {
-    h.setRows({ v_platform_companies: [{ id: C, code: 'NSM-01', name: 'Northstar', name_ar: 'نورث ستار', status: 'active', profile_complete: true, active_module_count: 3 }] });
+  it('lists companies through the platform RPC, with the contract envelope and the filters applied', async () => {
+    // The register is read through api.platform_list_companies: the v_platform_companies view is emptied for an
+    // operator by core.tenants' audit-boundary policy, so reading it answered zero companies.
+    h.setRpc((fn) => (fn === 'platform_list_companies'
+      ? { rows: [
+          { id: C, code: 'NSM-01', name: 'Northstar', name_ar: 'نورث ستار', status: 'active', profile_complete: true, active_module_count: 3 },
+          { id: G, code: 'OTH-02', name: 'Other', name_ar: 'أخرى', status: 'suspended', profile_complete: false, active_module_count: 0 },
+        ] }
+      : null));
     const res = await auth(request(h.app.getHttpServer()).get('/v1/platform/companies?status=active&q=north'));
     expect(res.status).toBe(200);
+    expect(res.body.items).toHaveLength(1);
     expect(res.body.items[0]).toMatchObject({ id: C, code: 'NSM-01', nameAr: 'نورث ستار', profileComplete: true, activeModuleCount: 3 });
-    expect(h.sel[0].query).toMatchObject({ select: '*', order: 'name.asc,id.asc', limit: '50', status: 'eq.active' });
+    expect(h.rpc.find((c) => c.fn === 'platform_list_companies')?.args).toEqual({ p_limit: 100, p_offset: 0 });
   });
 
   it('provisioning needs an Idempotency-Key and then sends it to the database', async () => {
@@ -73,7 +81,7 @@ describe('the platform control plane (CONTRACT §3)', () => {
   it('a status change without a reason is refused; with one it reaches the database', async () => {
     const noReason = await auth(request(h.app.getHttpServer()).patch(`/v1/platform/companies/${C}/status`)).send({ status: 'suspended' });
     expect(noReason.status).toBe(400);
-    h.setRows({ v_platform_companies: [{ id: C, status: 'suspended' }] });
+    h.setRpc((fn) => (fn === 'platform_list_companies' ? { rows: [{ id: C, status: 'suspended' }] } : null));
     const ok = await auth(request(h.app.getHttpServer()).patch(`/v1/platform/companies/${C}/status`)).send({ status: 'suspended', reason: 'non-payment' });
     expect(ok.status).toBe(200);
     expect(h.rpc.find((c) => c.fn === 'platform_company_status')?.args).toEqual({ p_tenant: C, p_status: 'suspended', p_reason: 'non-payment' });
@@ -130,11 +138,15 @@ describe('the platform control plane (CONTRACT §3)', () => {
   it('a platform invitation carries the company and the role scope, with an idempotency key', async () => {
     const missingKey = await auth(request(h.app.getHttpServer()).post('/v1/platform/invitations')).send({ recipientName: 'R', email: 'r@example.com', companyId: C, roleScope: 'company_admin' });
     expect(missingKey.status).toBe(400);
-    h.setRows({ v_platform_invitations: [{ id: P, recipient_name: 'R', email: 'r@example.com', tenant_id: C, company_name: 'Northstar', role_scope: 'company_admin', status: 'pending' }] });
-    h.setRpc((fn) => (fn === 'platform_invitation_issue' ? P : null));
+    // The issue call answers the whole invitation, token included. Reading it back afterwards answered 404 for the
+    // row it had just created, because that read went to the old iam.platform_invitations table.
+    h.setRpc((fn) => (fn === 'platform_invitation_issue'
+      ? { id: P, token: 'a'.repeat(64), tenantId: C, companyName: 'Northstar', recipientName: 'R', email: 'r@example.com', roleScope: 'company_admin', issuedAt: '2026-12-17', expiresAt: '2026-12-31', status: 'pending' }
+      : null));
     const ok = await auth(request(h.app.getHttpServer()).post('/v1/platform/invitations')).set('Idempotency-Key', 'idem-key-0002').send({ recipientName: 'R', email: 'R@Example.com', companyId: C, roleScope: 'company_admin' });
     expect(ok.status).toBe(201);
-    expect(ok.body).toMatchObject({ id: P, recipientName: 'R', companyId: C, status: 'pending' });
+    expect(ok.body).toMatchObject({ id: P, recipientName: 'R', companyId: C, status: 'pending', companyName: 'Northstar' });
+    expect(ok.body.acceptanceToken).toBe('a'.repeat(64));
     expect(h.rpc.find((c) => c.fn === 'platform_invitation_issue')?.args).toEqual({ p_recipient_name: 'R', p_email: 'r@example.com', p_tenant: C, p_role_scope: 'company_admin', p_client_request_id: 'idem-key-0002' });
   });
 
@@ -145,7 +157,7 @@ describe('the platform control plane (CONTRACT §3)', () => {
   });
 
   it('a missing company is 404 company_not_found with both messages', async () => {
-    h.setRows({ v_platform_companies: [] });
+    h.setRpc((fn) => (fn === 'platform_list_companies' ? { rows: [] } : null));
     const res = await auth(request(h.app.getHttpServer()).get(`/v1/platform/companies/${C}`));
     expect(res.status).toBe(404);
     expect(res.body.error).toMatchObject({ code: 'company_not_found' });
@@ -225,8 +237,11 @@ describe('the platform mutations take an id or the identifier the screen shows (
     expect(noCompany.status).toBe(400);
     expect(noCompany.body.code).toBe('validation_failed');
 
-    h.setRpc((fn) => (fn === 'platform_invitation_set_status' ? { id: P, status: 'revoked' } : null));
-    h.setRows({ v_platform_invitations: [{ id: P, status: 'revoked' }] });
+    h.setRpc((fn) => {
+      if (fn === 'platform_invitation_set_status') return { id: P, status: 'revoked' };
+      if (fn === 'platform_list_invitations') return { rows: [{ id: P, status: 'revoked', tenant_id: C, email: 'r@example.com' }] };
+      return null;
+    });
     const ok = await auth(request(h.app.getHttpServer()).patch(`/v1/platform/invitations/${encodeURIComponent('r@example.com')}`)).send({ status: 'revoked', companyId: C });
     expect(ok.status).toBe(200);
     expect(argsOf('platform_invitation_set_status')).toEqual({ p_invitation: null, p_status: 'revoked', p_email: 'r@example.com', p_tenant: C });
