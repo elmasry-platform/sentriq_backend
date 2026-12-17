@@ -61,12 +61,8 @@ export class MeService {
    * company's membership, without it the first active membership (a caller can belong to more than one company).
    */
   async me(user: AuthUser, accessToken: string, companyId: string | undefined, acceptLanguage: string | undefined): Promise<MeResponse> {
-    // Two independent reads. Sequential they cost two round trips to the database, and every screen in the shell waits
-    // on this call before it can render, so they go together.
-    const [membership, platformRole] = await Promise.all([
-      this.membership(user.id, accessToken, companyId),
-      this.platformRole(accessToken),
-    ]);
+    const membership = await this.membership(user.id, accessToken, companyId);
+    const platformRole = await this.platformRole(accessToken);
     const role = membership?.membershipLevel ?? membership?.role ?? null;
     return {
       personId: membership?.membershipId ?? null,
