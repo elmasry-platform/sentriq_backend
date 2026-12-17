@@ -1,5 +1,6 @@
 import request from 'supertest';
 import { buildApp, Harness } from '../../test/harness';
+import { clientRequestId } from '../common/client-request-id';
 import { PostgrestError } from '../supabase/postgrest.service';
 
 const C = '2f42ca82-3c8d-45ac-8565-1eeb13e44ae3';
@@ -59,7 +60,7 @@ describe('the platform control plane (CONTRACT §3)', () => {
     expect(ok.body).toEqual({ id: C, code: 'NSM-01', entitlementId: E, invitationId: P, grantId: G });
     expect(h.rpc.find((c) => c.fn === 'platform_company_provision')?.args).toEqual({
       p_name: 'Northstar', p_name_ar: 'Northstar', p_code: 'NSM-01', p_industry: 'Mining', p_region: 'Riyadh',
-      p_superadmin_name: 'Ahmed', p_superadmin_email: 'a@example.com', p_client_request_id: 'idem-key-0001',
+      p_superadmin_name: 'Ahmed', p_superadmin_email: 'a@example.com', p_client_request_id: clientRequestId('idem-key-0001'),
     });
   });
 
@@ -135,7 +136,7 @@ describe('the platform control plane (CONTRACT §3)', () => {
     const ok = await auth(request(h.app.getHttpServer()).post('/v1/platform/invitations')).set('Idempotency-Key', 'idem-key-0002').send({ recipientName: 'R', email: 'R@Example.com', companyId: C, roleScope: 'company_admin' });
     expect(ok.status).toBe(201);
     expect(ok.body).toMatchObject({ id: P, recipientName: 'R', companyId: C, status: 'pending' });
-    expect(h.rpc.find((c) => c.fn === 'platform_invitation_issue')?.args).toEqual({ p_recipient_name: 'R', p_email: 'r@example.com', p_tenant: C, p_role_scope: 'company_admin', p_client_request_id: 'idem-key-0002' });
+    expect(h.rpc.find((c) => c.fn === 'platform_invitation_issue')?.args).toEqual({ p_recipient_name: 'R', p_email: 'r@example.com', p_tenant: C, p_role_scope: 'company_admin', p_client_request_id: clientRequestId('idem-key-0002') });
   });
 
   it('an invitation can only move to pending or revoked', async () => {

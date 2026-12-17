@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { apiError } from '../common/api-error';
+import { clientRequestId } from '../common/client-request-id';
 import { mapDbError } from '../common/db-errors';
 import { field, pick } from '../common/row';
 import { normalizePostgrestError, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
@@ -29,6 +30,11 @@ export interface PlatformInvitationDto {
   issuedAt: string | null;
   expiresAt: string | null;
   status: string | null;
+  /**
+   * The acceptance token, returned once at issue time. The invitee's page needs it to preview and accept, and nothing
+   * else can read it: the invitation row stores only its hash.
+   */
+  acceptanceToken?: string | null;
 }
 
 
@@ -125,11 +131,13 @@ export class PlatformOperatorsService {
         p_email: d.email.trim().toLowerCase(),
         p_tenant: d.companyId,
         p_role_scope: d.roleScope,
-        p_client_request_id: idempotencyKey,
+        p_client_request_id: clientRequestId(idempotencyKey),
       }, accessToken),
     );
     const id = typeof created === 'string' ? created : field(created, 'id');
-    return this.oneInvitation(accessToken, id);
+    const token = typeof created === 'string' ? null : field(created, 'token');
+    const invitation = await this.oneInvitation(accessToken, id);
+    return token ? { ...invitation, acceptanceToken: token } : invitation;
   }
 
   /**
