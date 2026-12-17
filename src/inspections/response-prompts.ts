@@ -45,7 +45,10 @@ function title(node: Record<string, unknown> | null, flatPrefix: 'title' | 'prom
  */
 export function definitionQuestions(definition: unknown): Map<string, DefinitionQuestion> {
   const out = new Map<string, DefinitionQuestion>();
-  const root = record(definition);
+  // A published form version wraps the definition: { title, category, languages, definition: { sections, questions } }.
+  // The inspection pins the version, so both the wrapper and the bare definition arrive here.
+  const outer = record(definition);
+  const root = record(outer?.definition) ?? outer;
   if (!root) return out;
   const sections = list(root.sections).map(record).filter((s): s is Record<string, unknown> => s !== null);
 

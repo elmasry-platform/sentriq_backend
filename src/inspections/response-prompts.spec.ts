@@ -85,4 +85,12 @@ describe('response prompts', () => {
     expect(needsQuestionText([])).toBe(false);
     expect(needsQuestionText(null)).toBe(false);
   });
+
+  it('reads a published version that wraps the definition', () => {
+    const wrapped = { title: { en: 'QA contract probe' }, category: 'inspection', languages: ['en'], definition: LIBRARY };
+    const questions = definitionQuestions(wrapped);
+    expect(questions.get('q1')).toMatchObject({ promptEn: 'Are guards fitted?', sectionEn: 'Guarding' });
+    const filled = fillResponsePrompts([stored()], wrapped) as Array<Record<string, unknown>>;
+    expect(filled[0].promptEn).toBe('Are guards fitted?');
+  });
 });
