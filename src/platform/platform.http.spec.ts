@@ -37,12 +37,43 @@ describe('the platform control plane (CONTRACT §3)', () => {
     expect(h.rpc.filter((c) => c.fn === 'platform_company_provision')).toHaveLength(0);
   });
 
-  it('lists companies with the contract envelope and the keyset query', async () => {
-    h.setRows({ v_platform_companies: [{ id: C, code: 'NSM-01', name: 'Northstar', name_ar: 'نورث ستار', status: 'active', profile_complete: true, active_module_count: 3 }] });
+  it('lists the portfolio through the platform RPC, with the contract envelope', async () => {
+    // core.tenants is closed to platform operators by the audit-boundary policy, so the portfolio comes from
+    // api.platform_list_companies. The status and search filters are applied to the page it returns.
+    h.setRpc((fn) =>
+      fn === 'platform_list_companies'
+        ? {
+            rows: [
+              { id: C, code: 'NSM-01', name: 'Northstar', name_ar: 'نورث ستار', status: 'active', profile_complete: true, active_module_count: 3, member_count: 2 },
+              { id: '22222222-2222-4222-8222-222222222222', code: 'OTH-02', name: 'Other', status: 'suspended' },
+            ],
+            limit: 100,
+            offset: 0,
+          }
+        : null,
+    );
     const res = await auth(request(h.app.getHttpServer()).get('/v1/platform/companies?status=active&q=north'));
     expect(res.status).toBe(200);
+    expect(res.body.items).toHaveLength(1);
     expect(res.body.items[0]).toMatchObject({ id: C, code: 'NSM-01', nameAr: 'نورث ستار', profileComplete: true, activeModuleCount: 3 });
-    expect(h.sel[0].query).toMatchObject({ select: '*', order: 'name.asc,id.asc', limit: '50', status: 'eq.active' });
+    expect(res.body.nextCursor).toBeNull();
+    expect(h.rpc.find((c) => c.fn === 'platform_list_companies')?.args).toEqual({ p_limit: 100, p_offset: 0 });
+    expect(h.sel.filter((c) => c.resource === 'v_platform_companies')).toHaveLength(0);
+  });
+
+  it('lists the operator roster through the platform RPC, naming the identity user_id as the operator id', async () => {
+    // iam.platform_operators has RLS on with no SELECT policy, so the roster comes from
+    // api.platform_operator_roster: the row carries user_id and the boolean active, not id and status.
+    h.setRpc((fn) =>
+      fn === 'platform_operator_roster'
+        ? { rows: [{ user_id: O, name: 'Salma', email: 'salma@example.com', operator_role: 'owner', active: true, mfa_status: 'verified_aal2' }], limit: 100, offset: 0 }
+        : null,
+    );
+    const res = await auth(request(h.app.getHttpServer()).get('/v1/platform/operators'));
+    expect(res.status).toBe(200);
+    expect(res.body.items[0]).toMatchObject({ id: O, name: 'Salma', email: 'salma@example.com', role: 'owner', status: 'active', mfaStatus: 'verified_aal2' });
+    expect(h.rpc.find((c) => c.fn === 'platform_operator_roster')?.args).toEqual({ p_limit: 100, p_offset: 0 });
+    expect(h.sel.filter((c) => c.resource === 'v_platform_operators')).toHaveLength(0);
   });
 
   it('provisioning needs an Idempotency-Key and then sends it to the database', async () => {

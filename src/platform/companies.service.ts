@@ -1,7 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { apiError } from '../common/api-error';
 import { mapDbError } from '../common/db-errors';
-import { keysetFilter, listBody, nextCursor, PageRequest, pageRequest } from '../common/keyset';
 import { field, pick } from '../common/row';
 import { PostgrestService } from '../supabase/postgrest.service';
 import { CompanyStatusDto, EntitlementPatchDto, ExceptionDto, ListCompaniesQuery, ProvisionCompanyDto, UpdateCompanyDto } from './dto';
@@ -116,24 +115,31 @@ export class PlatformCompaniesService {
   private readonly logger = new Logger(PlatformCompaniesService.name);
   constructor(private readonly pg: PostgrestService) {}
 
+  /**
+   * The tenant table is closed to platform operators on purpose: core.tenants carries the audit-boundary policy
+   * USING (NOT private.is_platform_operator()), so the invoker-side view answers nothing for the operator it is meant
+   * for. The portfolio is therefore read through api.platform_list_companies, which is the platform path for it, runs
+   * as definer and writes its own audit row for the read.
+   *
+   * The page size is the RPC's own bound (1 to 100) and the status and search filters are applied to the returned
+   * page, because the RPC pages by offset. nextCursor stays null until the RPC grows a keyset cursor.
+   */
   async list(accessToken: string, q: ListCompaniesQuery): Promise<{ items: CompanyDto[]; nextCursor: string | null }> {
-    const page: PageRequest = pageRequest(q.limit, q.cursor);
-    const query: Record<string, string> = {
-      select: '*',
-      order: 'name.asc,id.asc',
-      limit: String(page.limit),
-      ...keysetFilter('name', page.cursor, 'asc'),
-    };
-    if (q.status) query.status = `eq.${q.status}`;
-    const text = q.q?.trim();
-    if (text) {
-      const like = `*${text.replace(/[*,()"]/g, '')}*`;
-      const search = `name.ilike.${like},code.ilike.${like}`;
-      query.or = query.or ? `(${query.or.slice(1, -1)},${search})` : `(${search})`;
-    }
-    const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_platform_companies', query, accessToken));
-    const items = rows.map(companyDto);
-    return listBody(items, nextCursor(rows, page, 'name'));
+    const limit = Math.min(Math.max(q.limit ?? 100, 1), 100);
+    const raw = await this.run(
+      this.pg.rpc<{ rows?: Record<string, unknown>[] } | null>('platform_list_companies', { p_limit: limit, p_offset: 0 }, accessToken),
+    );
+    const rows = Array.isArray(raw?.rows) ? (raw as { rows: Record<string, unknown>[] }).rows : [];
+    const status = q.status;
+    const text = q.q?.trim().toLowerCase();
+    const items = rows
+      .filter((row) => {
+        if (status && row.status !== status) return false;
+        if (!text) return true;
+        return String(row.name ?? '').toLowerCase().includes(text) || String(row.code ?? '').toLowerCase().includes(text);
+      })
+      .map(companyDto);
+    return { items, nextCursor: null };
   }
 
   async get(accessToken: string, id: string): Promise<CompanyDto & { entitlements: EntitlementDto[]; exceptions: ExceptionDtoOut[] }> {
