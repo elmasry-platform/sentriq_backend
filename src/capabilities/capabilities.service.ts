@@ -1,6 +1,6 @@
 import { BadGatewayException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { AuthUser } from '../identity/identity.service';
-import { DatabaseTimeoutException, isDbTimeout, normalizePostgrestError, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
+import { CATALOGUE_RPC_TIMEOUT_MS, DatabaseTimeoutException, isDbTimeout, normalizePostgrestError, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 
 export interface MembershipRow {
   id: string;
@@ -213,7 +213,9 @@ export class CapabilitiesService {
   private async envelope(accessToken: string, tenantId: string, scope: CapabilityScope = {}): Promise<CapabilityItemDto[]> {
     let rows: CapabilityRow[];
     try {
-      const raw = await this.postgrest.rpc<CapabilityRow[] | null>(
+      // One attempt with the catalogue ceiling: this RPC evaluates every enabled key through the resolver, so it is
+      // slow by nature (2.76 s measured) and a 3 s retry loop only turned that into an intermittent 504.
+      const raw = await this.postgrest.rpcSingle<CapabilityRow[] | null>(
         'my_capabilities',
         {
           p_tenant: tenantId,
@@ -223,6 +225,7 @@ export class CapabilitiesService {
           p_task_id: scope.taskId ?? null,
         },
         accessToken,
+        CATALOGUE_RPC_TIMEOUT_MS,
       );
       rows = Array.isArray(raw) ? raw : [];
     } catch (error) {

@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { apiError } from '../common/api-error';
+import { clientRequestId } from '../common/client-request-id';
 import { mapDbError } from '../common/db-errors';
 import { listBody, nextCursor, PageRequest, pageRequest } from '../common/keyset';
 import { field, pick } from '../common/row';
@@ -179,7 +180,7 @@ export class PlatformCompaniesService {
         p_region: d.region?.trim() || null,
         p_superadmin_name: d.superadminName.trim(),
         p_superadmin_email: d.superadminEmail.trim().toLowerCase(),
-        p_client_request_id: idempotencyKey,
+        p_client_request_id: clientRequestId(idempotencyKey),
       }, accessToken),
     );
     const row = (Array.isArray(result) ? result[0] : result) as Record<string, unknown> | null;
