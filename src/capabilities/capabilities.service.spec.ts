@@ -1,5 +1,5 @@
 import { BadGatewayException, ForbiddenException } from '@nestjs/common';
-import { CapabilitiesService, ENVELOPE_CAPABILITY_KEYS } from './capabilities.service';
+import { CapabilitiesService, ENVELOPE_CAPABILITY_KEYS, PLATFORM_ENVELOPE_KEYS } from './capabilities.service';
 import { CATALOGUE_RPC_TIMEOUT_MS, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 
 const user = { id: 'user-1', email: 'u@example.com' };
@@ -233,5 +233,25 @@ describe('CapabilitiesService', () => {
       action: 'write',
     });
     expect(result).toEqual({ allowed: false });
+  });
+
+  it('answers the platform envelope without a company, from the tenantless RPC', async () => {
+    const rpc = jest.fn().mockResolvedValue([
+      { capability_key: 'platform.invitations.manage', effective: 'allowed', reason_key: 'platform_operator', scope_type: 'platform', can_write: true },
+      { capability_key: 'platform.operators.manage', effective: 'denied', reason_key: 'no_grant' },
+    ]);
+    const profile = await service(jest.fn(), rpc).getPlatformCapabilities(user, 'tok');
+    expect(rpc).toHaveBeenCalledWith('my_platform_capabilities', {}, 'tok');
+    expect(profile.tenantId).toBeNull();
+    expect(profile.membership).toBeNull();
+    expect(profile.delegatedSiteIds).toEqual([]);
+    expect(profile.items).toHaveLength(PLATFORM_ENVELOPE_KEYS.length);
+    expect(profile.items.find((i) => i.capabilityKey === 'platform.invitations.manage')?.effective).toBe('allowed');
+    expect(profile.items.find((i) => i.capabilityKey === 'platform.operators.manage')?.effective).toBe('denied');
+  });
+
+  it('a caller with no operator row is refused, not given an empty platform envelope', async () => {
+    const rpc = jest.fn().mockRejectedValue(new PostgrestError(403, '42501', 'capability_denied'));
+    await expect(service(jest.fn(), rpc).getPlatformCapabilities(user, 'tok')).rejects.toBeInstanceOf(ForbiddenException);
   });
 });

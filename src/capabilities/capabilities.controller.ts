@@ -31,6 +31,15 @@ export class CapabilitiesController {
     );
   }
 
+  /**
+   * The platform workspace asks for its envelope without a company: a platform operator cannot hold a membership, so
+   * there is no tenant to scope the question to. The database answers the four platform keys, or refuses.
+   */
+  @Get('me/platform-capabilities')
+  getPlatformCapabilities(@Req() req: AuthenticatedRequest) {
+    return this.capabilities.getPlatformCapabilities(req.authUser as AuthUser, req.accessToken as string);
+  }
+
   @Post('authorize')
   @HttpCode(200)
   authorize(@Req() req: AuthenticatedRequest, @Body() dto: AuthorizeDto) {

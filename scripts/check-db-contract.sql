@@ -79,9 +79,7 @@ with expected(kind, caller, name, expected_args, required_grant, expected_securi
 
     -- New journey surface (CONTRACT.md §2-§6). Created by the database PR written from SCHEMA.md; PENDING until it lands.
     ('view', 'backend', 'v_my_tenants',                                            null, 'authenticated',           'security_invoker', '202612150001-017'),
-    ('view', 'backend', 'v_platform_companies',                                    null, 'authenticated',           'security_invoker', '202612150001-017'),
     ('view', 'backend', 'v_platform_operators',                                    null, 'authenticated',           'security_invoker', '202612150001-017'),
-    ('view', 'backend', 'v_platform_invitations',                                  null, 'authenticated',           'security_invoker', '202612150001-017'),
     ('view', 'backend', 'v_company_entitlements',                                  null, 'authenticated',           'security_invoker', '202612150001-017'),
     ('view', 'backend', 'v_superadmin_exceptions',                                 null, 'authenticated',           'security_invoker', '202612150001-017'),
     ('view', 'backend', 'v_org_units',                                             null, 'authenticated',           'security_invoker', '202612150001-017'),
@@ -100,6 +98,9 @@ with expected(kind, caller, name, expected_args, required_grant, expected_securi
     ('rpc',  'backend', 'platform_operator_add',                                   'p_name,p_email', 'authenticated', 'security_definer', '202612150001-017'),
     ('rpc',  'backend', 'platform_operator_status',          'p_operator,p_status,p_operator_email', 'authenticated', 'security_definer', '202612150001-017'),
     ('rpc',  'backend', 'platform_invitation_issue',                               'p_recipient_name,p_email,p_tenant,p_role_scope,p_client_request_id', 'authenticated', 'security_definer', '202612150001-017'),
+    ('rpc',  'backend', 'platform_list_companies',                                 'p_limit,p_offset', 'authenticated', 'security_definer', '202612150001-017'),
+    ('rpc',  'backend', 'platform_list_invitations',                               'p_limit,p_offset', 'authenticated', 'security_definer', '202612150059'),
+    ('rpc',  'backend', 'my_platform_capabilities',                                '', 'authenticated', 'security_definer', '202612150062'),
     ('rpc',  'backend', 'platform_invitation_set_status',    'p_invitation,p_status,p_email,p_tenant', 'authenticated', 'security_definer', '202612150001-017'),
     ('rpc',  'backend', 'site_create',                                             'p_tenant_id,p_name,p_name_ar,p_code,p_location,p_location_ar,p_site_lead_name,p_status', 'authenticated', 'security_definer', '202612150001-017'),
     ('rpc',  'backend', 'site_update',                                             'p_tenant_id,p_site_id,p_name,p_name_ar,p_code,p_location,p_location_ar,p_site_lead_name,p_status', 'authenticated', 'security_definer', '202612150001-017'),
