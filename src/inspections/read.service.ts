@@ -3,6 +3,7 @@ import { DatabaseTimeoutException, isDbTimeout, normalizePostgrestError, Postgre
 import { decodeCursor, encodeCursor } from '../common/keyset-cursor';
 import { field, pick, withoutKeys } from '../common/row';
 import { withInspectionStatus, withInspectionStatuses } from '../common/inspection-status';
+import { fillResponsePrompts, needsQuestionText } from './response-prompts';
 import { DEFAULT_LIST_LIMIT, ListInspectionsQuery, ReviewQueueQuery } from './read.dto';
 
 /**
@@ -196,8 +197,36 @@ export class InspectionReadService {
   async get(token: string, id: string) {
     const rows = await this.run(this.pg.select<unknown[]>('v_inspections', { select: '*', id: `eq.${id}`, limit: '1' }, token));
     if (!rows.length) throw new NotFoundException({ code: 'inspection_not_found' });
+    const row = rows[0] as Record<string, unknown>;
+    await this.fillQuestionText(token, row);
     // submitted/approved are the journey's completed on the wire (the database keeps them as a superset).
-    return withInspectionStatus(rows[0]);
+    return withInspectionStatus(row);
+  }
+
+  /**
+   * An inspection started before 202612150064 was seeded with no question text, so its record reads an answer
+   * against a dash. The stored value always wins here; this only fills what is empty, from the form version the
+   * inspection was pinned to, and it never writes anything back: a submitted inspection's evidence is not rewritten
+   * for a display fix.
+   *
+   * The pinned version is read as the caller (api.form_version_get is security invoker), and hse.form_versions has
+   * a policy that lets anyone who can see an inspection read the version it is pinned to, so an inspector gets the
+   * same fill their reviewer does. A caller who cannot read it keeps the stored response rather than a failed route.
+   */
+  private async fillQuestionText(token: string, row: Record<string, unknown>): Promise<void> {
+    if (!needsQuestionText(row.responses) && !needsQuestionText(row.answers)) return;
+    const templateId = field(row, 'templateId', 'template_id');
+    const version = pick<number>(row, 'templateVersion', 'template_version');
+    if (!templateId || version === undefined || version === null) return;
+    let definition: unknown;
+    try {
+      definition = await this.pg.rpc<unknown>('form_version_get', { p_template_id: templateId, p_version: Number(version) }, token);
+    } catch {
+      // A display fill that is not available is not a reason to fail the record.
+      return;
+    }
+    if (row.responses !== undefined) row.responses = fillResponsePrompts(row.responses, definition);
+    if (row.answers !== undefined) row.answers = fillResponsePrompts(row.answers, definition);
   }
   reviews(token: string, id: string) {
     return this.run(this.pg.select<unknown[]>('v_inspection_reviews', { select: '*', inspectionId: `eq.${id}`, order: 'at.asc,id.asc' }, token));
