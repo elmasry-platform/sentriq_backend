@@ -28,6 +28,10 @@ describe('GET /v1/me and /v1/me/tenants (CONTRACT §2)', () => {
     const res = await me('', 'ar-EG');
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ platformRole: 'platform_owner', defaultRoute: '/platform/overview', locale: 'ar', personId: null });
+    // The database keys permissions in dotted form. Asking with the contract's flat spelling made a real Platform
+    // Owner read as no operator at all, so the exact key the catalogue knows is part of the contract here.
+    expect(h.rpc.filter((call) => call.fn === 'authorize').map((call) => call.args.p_permission_key))
+      .toEqual(['platform.operators.manage']);
   });
 
   it('refuses a companyId that is not a uuid before any read', async () => {
