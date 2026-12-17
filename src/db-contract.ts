@@ -789,6 +789,26 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_definer',
     classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
+  platform_list_companies: {
+    kind: 'rpc',
+    caller: 'backend',
+    migration: '202612150058_platform_rpc_portfolio_columns',
+    status: 'pending',
+    args: ['p_limit', 'p_offset'],
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
+  },
+  platform_operator_roster: {
+    kind: 'rpc',
+    caller: 'backend',
+    migration: '202612150058_platform_rpc_portfolio_columns',
+    status: 'pending',
+    args: ['p_limit', 'p_offset'],
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
+  },
   platform_operator_add: {
     kind: 'rpc',
     caller: 'backend',
@@ -1085,6 +1105,11 @@ export const JOURNEY_PENDING_OBJECTS: readonly string[] = [
   // The capability envelope's single call: api.my_capabilities is in the database PR #59 migration source
   // (202612150053) and its signature has been read back from it, but nothing has been applied to a hosted project.
   'my_capabilities',
+  // The platform portfolio and the operator roster are read through these two, because the invoker-side views
+  // answer nothing for the operator they are meant for (audit-boundary policy on core.tenants, and RLS with no
+  // SELECT policy on iam.platform_operators). The column extension is migration 202612150058.
+  'platform_list_companies',
+  'platform_operator_roster',
 ];
 
 export const pendingDbObjects = () =>

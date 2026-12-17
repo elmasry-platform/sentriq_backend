@@ -34,13 +34,15 @@ export interface PlatformInvitationDto {
 
 export function operatorDto(row: Record<string, unknown>): OperatorDto {
   return {
-    id: field(row, 'id'),
+    // The roster RPC names the operator's identity user_id; the view names it id.
+    id: field(row, 'id', 'user_id'),
     name: field(row, 'name', 'display_name'),
     nameAr: field(row, 'name_ar', 'nameAr'),
     email: field(row, 'email'),
     role: field(row, 'role', 'operator_role'),
     mfaStatus: field(row, 'mfa_status', 'mfaStatus'),
-    status: field(row, 'status'),
+    // The roster RPC carries the boolean the table holds; the view spells it active/deactivated.
+    status: field(row, 'status') ?? (pick<boolean>(row, 'active') === true ? 'active' : 'deactivated'),
     addedAt: field(row, 'added_at', 'addedAt', 'created_at'),
     lastActionEn: field(row, 'last_action_en', 'lastActionEn'),
     lastActionAr: field(row, 'last_action_ar', 'lastActionAr'),
@@ -68,8 +70,16 @@ export class PlatformOperatorsService {
   private readonly logger = new Logger(PlatformOperatorsService.name);
   constructor(private readonly pg: PostgrestService) {}
 
+  /**
+   * The roster is read through api.platform_operator_roster: iam.platform_operators has row level security on with no
+   * SELECT policy, so the invoker-side view answers nothing even for the operator it is meant for. The RPC runs as
+   * definer, checks the operator itself and writes its own audit row.
+   */
   async listOperators(accessToken: string): Promise<OperatorDto[]> {
-    const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_platform_operators', { select: '*', order: 'added_at.asc' }, accessToken));
+    const raw = await this.run(
+      this.pg.rpc<{ rows?: Record<string, unknown>[] } | null>('platform_operator_roster', { p_limit: 100, p_offset: 0 }, accessToken),
+    );
+    const rows = Array.isArray(raw?.rows) ? (raw as { rows: Record<string, unknown>[] }).rows : [];
     return rows.map(operatorDto);
   }
 
