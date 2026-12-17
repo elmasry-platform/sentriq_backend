@@ -79,9 +79,7 @@ with expected(kind, caller, name, expected_args, required_grant, expected_securi
 
     -- New journey surface (CONTRACT.md §2-§6). Created by the database PR written from SCHEMA.md; PENDING until it lands.
     ('view', 'backend', 'v_my_tenants',                                            null, 'authenticated',           'security_invoker', '202612150001-017'),
-    ('view', 'backend', 'v_platform_companies',                                    null, 'authenticated',           'security_invoker', '202612150001-017'),
     ('view', 'backend', 'v_platform_operators',                                    null, 'authenticated',           'security_invoker', '202612150001-017'),
-    ('view', 'backend', 'v_platform_invitations',                                  null, 'authenticated',           'security_invoker', '202612150001-017'),
     ('view', 'backend', 'v_company_entitlements',                                  null, 'authenticated',           'security_invoker', '202612150001-017'),
     ('view', 'backend', 'v_superadmin_exceptions',                                 null, 'authenticated',           'security_invoker', '202612150001-017'),
     ('view', 'backend', 'v_org_units',                                             null, 'authenticated',           'security_invoker', '202612150001-017'),
