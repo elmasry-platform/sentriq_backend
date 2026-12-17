@@ -1,6 +1,6 @@
 import { BadGatewayException, ForbiddenException } from '@nestjs/common';
 import { CapabilitiesService, ENVELOPE_CAPABILITY_KEYS } from './capabilities.service';
-import { PostgrestError, PostgrestService } from '../supabase/postgrest.service';
+import { CATALOGUE_RPC_TIMEOUT_MS, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 
 const user = { id: 'user-1', email: 'u@example.com' };
 const membershipRow = {
@@ -17,7 +17,7 @@ const membershipRow = {
 };
 
 function service(selectImpl: jest.Mock, rpcImpl: jest.Mock) {
-  const postgrest = { select: selectImpl, rpc: rpcImpl } as unknown as PostgrestService;
+  const postgrest = { select: selectImpl, rpc: rpcImpl, rpcSingle: rpcImpl } as unknown as PostgrestService;
   return new CapabilitiesService(postgrest);
 }
 
@@ -111,6 +111,7 @@ describe('CapabilitiesService', () => {
       'my_capabilities',
       { p_tenant: 't-1', p_site_id: null, p_org_unit_id: null, p_task_kind: null, p_task_id: null },
       'tok',
+      CATALOGUE_RPC_TIMEOUT_MS,
     );
     expect(rpc.mock.calls.some(([fn]) => fn !== 'my_capabilities')).toBe(false);
     expect(profile.items).toHaveLength(ENVELOPE_CAPABILITY_KEYS.length);
@@ -167,6 +168,7 @@ describe('CapabilitiesService', () => {
       'my_capabilities',
       { p_tenant: 't-1', p_site_id: 's-9', p_org_unit_id: null, p_task_kind: null, p_task_id: null },
       'tok',
+      CATALOGUE_RPC_TIMEOUT_MS,
     );
   });
 
