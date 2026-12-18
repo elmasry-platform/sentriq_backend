@@ -1,6 +1,6 @@
 import { BadGatewayException, Injectable } from '@nestjs/common';
 import { pick, withoutKeys } from '../common/row';
-import { PostgrestService } from '../supabase/postgrest.service';
+import { LIST_READ_TIMEOUT_MS, PostgrestService } from '../supabase/postgrest.service';
 import { mapFormError } from './form-errors';
 import { ApproveFormDto, CloneFormDto, CreateFormDto, ReturnFormDto, SaveFormDto, StatusFormDto, SubmitFormDto, ValidateFormDto, ListFormsQuery } from './dto';
 
@@ -145,7 +145,7 @@ export class FormsService {
   }
 
   async list(token: string, q: ListFormsQuery) {
-    const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_forms', { select: '*', workspaceId: `eq.${q.tenantId}`, order: 'updatedAt.desc,id.desc', limit: String(q.limit ?? 200), offset: String(q.offset ?? 0) }, token));
+    const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_forms', { select: '*', workspaceId: `eq.${q.tenantId}`, order: 'updatedAt.desc,id.desc', limit: String(q.limit ?? 200), offset: String(q.offset ?? 0) }, token, 'api', LIST_READ_TIMEOUT_MS));
     return (Array.isArray(rows) ? rows : []).map(formSummaryResponseDto);
   }
   async get(token: string, id: string) {

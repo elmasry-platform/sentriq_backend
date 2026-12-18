@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { apiError } from '../common/api-error';
 import { mapDbError } from '../common/db-errors';
 import { field, pick } from '../common/row';
-import { PostgrestService } from '../supabase/postgrest.service';
+import { LIST_READ_TIMEOUT_MS, PostgrestService } from '../supabase/postgrest.service';
 import { ListTemplatesQuery } from './dto';
 
 export interface TemplateSummaryDto {
@@ -54,7 +54,7 @@ export class LibraryService {
   async list(accessToken: string, q: ListTemplatesQuery): Promise<TemplateSummaryDto[]> {
     const query: Record<string, string> = { select: '*', order: 'updated_at.desc,code.asc' };
     if (q.category) query.category = `eq.${q.category}`;
-    const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_library_templates', query, accessToken));
+    const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_library_templates', query, accessToken, 'api', LIST_READ_TIMEOUT_MS));
     return rows.map(templateSummary);
   }
 

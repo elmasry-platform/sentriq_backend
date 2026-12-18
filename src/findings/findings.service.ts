@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { apiError } from '../common/api-error';
 import { mapDbError } from '../common/db-errors';
 import { field, pick, withoutKeys } from '../common/row';
-import { PostgrestService } from '../supabase/postgrest.service';
+import { LIST_READ_TIMEOUT_MS, PostgrestService } from '../supabase/postgrest.service';
 import { FindingStatusDto, ListFindingsQuery } from '../actions/dto';
 
 /** One row of api.v_findings. The journey columns (code, severity, traceability) arrive with SCHEMA.md §2.3; the older
@@ -151,7 +151,7 @@ export class FindingsService {
       const like = `*${text.replace(/[*,()"]/g, '')}*`;
       query.or = `(title.ilike.${like},description.ilike.${like},code.ilike.${like})`;
     }
-    const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_findings', query, accessToken));
+    const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_findings', query, accessToken, 'api', LIST_READ_TIMEOUT_MS));
     // CONTRACT §5.3: every finding, on a list or on its own, answers the journey shape - the same mapper the detail and
     // the status change use, so a screen never gets two different shapes for the same record.
     return (Array.isArray(rows) ? rows : []).map(findingResponseDto);
