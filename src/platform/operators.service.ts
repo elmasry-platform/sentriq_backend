@@ -130,6 +130,26 @@ export class PlatformOperatorsService {
     return filtered.map(invitationDto);
   }
 
+  /**
+   * A fresh acceptance token for one pending platform invitation. The database rotates the hash and returns the new
+   * token; this service never mints or stores one. The database refuses an accepted, revoked or expired invitation
+   * rather than reviving it.
+   */
+  async invitationLink(accessToken: string, id: string): Promise<{ id: string; token: string; email: string; companyId: string | null; companyName: string | null; expiresAt: string | null }> {
+    const row = await this.run(
+      this.pg.rpcSingle<Record<string, unknown> | null>('platform_invitation_link', { p_invitation: id }, accessToken),
+    );
+    if (!row) throw apiError('not_found');
+    return {
+      id: String(field(row, 'id') ?? id),
+      token: String(field(row, 'token') ?? ''),
+      email: String(field(row, 'email') ?? ''),
+      companyId: (field(row, 'companyId') as string | null) ?? null,
+      companyName: (field(row, 'companyName') as string | null) ?? null,
+      expiresAt: (field(row, 'expiresAt') as string | null) ?? null,
+    };
+  }
+
   async issueInvitation(accessToken: string, d: IssueInvitationDto, idempotencyKey: string): Promise<PlatformInvitationDto> {
     const created = await this.run(
       this.pg.rpcSingle<Record<string, unknown> | string>('platform_invitation_issue', {
