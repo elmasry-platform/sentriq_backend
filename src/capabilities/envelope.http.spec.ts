@@ -170,6 +170,9 @@ describe('GET /v1/me/capabilities envelope and companyId alias (real AppModule, 
       const u = String(url);
       if (u.includes('/auth/v1/user')) return res(200, { id: USER, email: 'u@example.com' });
       if (u.includes('/rest/v1/v_memberships')) return res(200, []);
+      // The database is what refuses a caller with no membership: api.my_capabilities raises 42501 for anyone who is
+      // neither a member nor the owner who has entered. A 200 here would be a shape the function never returns.
+      if (u.includes('/rest/v1/rpc/my_capabilities')) return res(403, { code: '42501', message: 'capability_denied' });
       return res(200, []);
     });
     const r = await get(`?tenantId=${TENANT}`);

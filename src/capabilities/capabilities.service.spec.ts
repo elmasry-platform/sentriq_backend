@@ -45,12 +45,33 @@ describe('CapabilitiesService', () => {
     );
   });
 
-  it('refuses a caller with no membership in the requested tenant instead of answering an empty envelope', async () => {
-    // The cross-tenant case: a signed-in user whose only membership is elsewhere. items: [] would read as "this company
-    // grants nothing" and hide a closed door, so it is the same 403 api.my_capabilities answers with 42501.
-    await expect(
-      service(jest.fn().mockResolvedValue([]), jest.fn()).getCapabilities(user, 'tok', 't-1'),
-    ).rejects.toMatchObject({ status: 403, response: { code: 'capability_denied' } });
+  it('refuses a caller with no membership when the database refuses it', async () => {
+    // The cross-tenant case: a signed-in user whose only membership is elsewhere. The view cannot tell that apart from
+    // the platform owner who has entered, so the database is asked - and it answers 42501, which is the same 403.
+    const rpc = jest.fn().mockRejectedValue(new PostgrestError(403, '42501', 'capability_denied'));
+    await expect(service(jest.fn().mockResolvedValue([]), rpc).getCapabilities(user, 'tok', 't-1')).rejects.toMatchObject({
+      status: 403,
+      response: { code: 'capability_denied' },
+    });
+    expect(rpc).toHaveBeenCalled();
+  });
+
+  it('answers the platform owner who has entered the company, with no membership and the envelope the gate returned', async () => {
+    // The owner holds no membership by design: the entry session is the grant, and api.my_capabilities is the thing
+    // that reads it. This is the branch that lets the platform screen enter a company and see it, read-only.
+    const rows = ENVELOPE_CAPABILITY_KEYS.map((key) => ({
+      capability_key: key,
+      effective: 'allowed',
+      reason_key: 'platform_owner_read',
+      scope_type: 'tenant',
+    }));
+    const rpc = jest.fn().mockResolvedValue(rows);
+    const profile = await service(jest.fn().mockResolvedValue([]), rpc).getCapabilities(user, 'tok', 't-1');
+    expect(profile.membership).toBeNull();
+    expect(profile.entitlements).toBeNull();
+    expect(profile.tenantId).toBe('t-1');
+    expect(profile.items).toHaveLength(ENVELOPE_CAPABILITY_KEYS.length);
+    expect(profile.items.every((i) => i.effective === 'allowed' && i.reasonKey === 'platform_owner_read')).toBe(true);
   });
 
   it('refuses a suspended membership the same way, and never calls the function for it', async () => {
@@ -59,6 +80,16 @@ describe('CapabilitiesService', () => {
       service(jest.fn().mockResolvedValue([{ ...membershipRow, status: 'suspended' }]), rpc).getCapabilities(user, 'tok', 't-1'),
     ).rejects.toMatchObject({ status: 403, response: { code: 'capability_denied' } });
     expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('refuses a platform subowner who is not the owner, even with no membership to fail on', async () => {
+    // A subowner is a platform operator too, and holds no membership either. The entry gate names the owner alone, so
+    // the database refuses it exactly as it refuses a stranger: this branch must not become a door for rank.
+    const rpc = jest.fn().mockRejectedValue(new PostgrestError(403, '42501', 'capability_denied'));
+    await expect(service(jest.fn().mockResolvedValue([]), rpc).getCapabilities(user, 'tok', 't-1')).rejects.toMatchObject({
+      status: 403,
+      response: { code: 'capability_denied' },
+    });
   });
 
   it('loads entitlements only for an active superadmin', async () => {
