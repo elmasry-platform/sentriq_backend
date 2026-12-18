@@ -803,6 +803,16 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_definer',
     classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
+  platform_invitation_link: {
+    kind: 'rpc',
+    caller: 'backend',
+    migration: '202612180101_platform_invitation_link',
+    status: 'on_test',
+    args: ['p_invitation'],
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
+  },
   platform_list_companies: {
     kind: 'rpc',
     caller: 'backend',
