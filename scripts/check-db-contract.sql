@@ -98,6 +98,7 @@ with expected(kind, caller, name, expected_args, required_grant, expected_securi
     ('rpc',  'backend', 'platform_operator_add',                                   'p_name,p_email', 'authenticated', 'security_definer', '202612150001-017'),
     ('rpc',  'backend', 'platform_operator_status',          'p_operator,p_status,p_operator_email', 'authenticated', 'security_definer', '202612150001-017'),
     ('rpc',  'backend', 'platform_invitation_issue',                               'p_recipient_name,p_email,p_tenant,p_role_scope,p_client_request_id', 'authenticated', 'security_definer', '202612150001-017'),
+    ('rpc',  'backend', 'platform_invitation_link',     'p_invitation', 'authenticated', 'security_definer', '202612180101'),
     ('rpc',  'backend', 'platform_list_companies',                                 'p_limit,p_offset', 'authenticated', 'security_definer', '202612150001-017'),
     ('rpc',  'backend', 'platform_list_invitations',                               'p_limit,p_offset', 'authenticated', 'security_definer', '202612150059'),
     ('rpc',  'backend', 'my_platform_capabilities',                                '', 'authenticated', 'security_definer', '202612150062'),
