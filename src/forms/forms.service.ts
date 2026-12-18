@@ -59,9 +59,18 @@ function questionForJourney(raw: unknown): Record<string, unknown> | null {
   const config = obj(q.config);
   const scoring = obj(q.scoring);
   const type = typeof q.type === 'string' ? q.type : 'text';
+  // The definition stores a select's answers as config.choices ({id, label:{en,ar}}); config.options is the
+  // older flat form. Reading only config.options meant a select saved by the builder came back with no options
+  // at all, and the next save replaced the author's answers with the defaults.
+  const storedChoices = Array.isArray(config.choices) ? config.choices : null;
+  const choiceLabels = (language: 'en' | 'ar') =>
+    storedChoices ? storedChoices.map((choice) => pair(obj(choice).label)[language] ?? '') : null;
   const options = Array.isArray(config.options)
     ? config.options.map((option) => (typeof option === 'string' ? option : pair(option).en ?? ''))
-    : null;
+    : choiceLabels('en');
+  const optionsAr = Array.isArray(config.optionsAr)
+    ? config.optionsAr.map((option) => (typeof option === 'string' ? option : pair(option).ar ?? ''))
+    : choiceLabels('ar');
   return {
     id: q.id ?? null,
     code: typeof q.code === 'string' ? q.code : '',
@@ -72,6 +81,7 @@ function questionForJourney(raw: unknown): Record<string, unknown> | null {
     fieldType: FIELD_TYPE[type] ?? type,
     required: q.required === true,
     options,
+    optionsAr,
     autoFlagOnUnsafe: config.findingOn === true,
     unsafeTriggerValue: typeof config.unsafeTriggerValue === 'string' ? config.unsafeTriggerValue : null,
     defaultFindingSeverity: typeof config.findingSeverity === 'string' ? config.findingSeverity : null,
