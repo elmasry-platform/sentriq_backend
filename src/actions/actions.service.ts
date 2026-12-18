@@ -1,5 +1,5 @@
 import { BadGatewayException, BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { BusyException, DatabaseTimeoutException, isDbTimeout, isLockTimeout, normalizePostgrestError, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
+import { BusyException, DatabaseTimeoutException, isDbTimeout, isLockTimeout, LIST_READ_TIMEOUT_MS, normalizePostgrestError, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 import { ActionCommentDto, ActionTransitionDto, CreateActionDto, ListActionsQuery, UpdateActionDto } from './dto';
 import { DB_ERROR_CODES, mapDbError } from '../common/db-errors';
 import { field, pick, withoutKeys } from '../common/row';
@@ -148,7 +148,7 @@ export class ActionsService {
       if (!membershipId) return [];
       query.ownerMembershipId = `eq.${membershipId}`;
     }
-    const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_actions', query, accessToken));
+    const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_actions', query, accessToken, 'api', LIST_READ_TIMEOUT_MS));
     return (Array.isArray(rows) ? rows : []).map(actionResponseDto);
   }
 
