@@ -127,7 +127,20 @@ export function inReportOrder<T extends ReportRow>(dataset: (typeof REPORT_DATAS
   });
 }
 
-function reportRow(row: Record<string, unknown>): ReportRow {
+/**
+ * api.report_rows answers with SPEC S22's own column names, which are PascalCase (FindingCode, TenantCode, Site), while
+ * every mapper in this file reads camelCase. The first letter is lowered once here, so a row from the database and a row
+ * from a test fixture with camelCase keys are read the same way; without it every cell in every export came out blank
+ * and the download was a header row and nothing else.
+ */
+function exportRow(row: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(row).map(([k, v]) => [k.charAt(0).toLowerCase() + k.slice(1), v]),
+  );
+}
+
+function reportRow(input: Record<string, unknown>): ReportRow {
+  const row = exportRow(input);
   const revision = pick<number>(row, 'form_revision', 'formRevision');
   return {
     tenantCode: pick(row, 'tenant_code', 'tenantCode') ?? null,
@@ -144,15 +157,15 @@ function reportRow(row: Record<string, unknown>): ReportRow {
     status: pick(row, 'status') ?? null,
     site: pick(row, 'site', 'site_name') ?? null,
     owner: pick(row, 'owner', 'owner_name') ?? null,
-    sourceInspection: pick(row, 'source_inspection', 'source_inspection_code') ?? null,
-    sourceQuestion: pick(row, 'source_question', 'source_question_code') ?? null,
+    sourceInspection: pick(row, 'source_inspection', 'source_inspection_code', 'sourceInspection') ?? null,
+    sourceQuestion: pick(row, 'source_question', 'source_question_code', 'sourceQuestion') ?? null,
     raisedDate: pick(row, 'raised_date', 'raisedDate') ?? null,
     dueDate: pick(row, 'due_date', 'dueDate') ?? null,
     actionCode: pick(row, 'action_code', 'actionCode') ?? null,
     priority: pick(row, 'priority') ?? null,
     assignee: pick(row, 'assignee', 'assignee_name') ?? null,
-    independentReviewer: pick(row, 'independent_reviewer', 'reviewer_name') ?? null,
-    sourceFinding: pick(row, 'source_finding', 'source_finding_code') ?? null,
+    independentReviewer: pick(row, 'independent_reviewer', 'reviewer_name', 'independentReviewer') ?? null,
+    sourceFinding: pick(row, 'source_finding', 'source_finding_code', 'sourceFinding') ?? null,
   };
 }
 
