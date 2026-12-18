@@ -1,5 +1,5 @@
 import { BadGatewayException, BadRequestException, ForbiddenException, HttpException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
-import { DatabaseTimeoutException, isDbTimeout, normalizePostgrestError, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
+import { DatabaseTimeoutException, isDbTimeout, normalizePostgrestError, PostgrestError, PostgrestService, LIST_READ_TIMEOUT_MS } from '../supabase/postgrest.service';
 import { decodeCursor, encodeCursor } from '../common/keyset-cursor';
 import { field, pick, withoutKeys } from '../common/row';
 import { withInspectionStatus, withInspectionStatuses } from '../common/inspection-status';
@@ -146,6 +146,12 @@ export class InspectionReadService {
     };
     if (q.siteId) query.siteId = `eq.${q.siteId}`;
     if (q.status?.length) query.status = `in.(${q.status.join(',')})`;
+    // CONTRACT §5.2: the register's search box. Same shape as the actions register (v_actions): one ilike across the
+    // columns a person searches by. `or` is free on this route (keyset paging does not use it).
+    if (q.q && q.q.trim()) {
+      const like = `*${q.q.trim().replace(/[*,()"]/g, '')}*`;
+      query.or = `(title.ilike.${like},code.ilike.${like},inspectorName.ilike.${like},siteName.ilike.${like})`;
+    }
     let cur: { t: string | null; i: string } | undefined;
     if (q.cursor !== undefined) {
       if (q.offset !== undefined) throw new BadRequestException({ code: 'cursor_with_offset' });
@@ -163,13 +169,13 @@ export class InspectionReadService {
     if (cur) {
       // Same rows and order as (updatedAt < t) OR (updatedAt = t AND id < i), run as two plain range queries instead of one OR predicate:
       // first the rest of the cursor's own updatedAt group, then (only if the page is not full) the older rows.
-      rows = await this.run(this.pg.select<Row[]>('v_inspections', { ...query, updatedAt: `eq.${cur.t as string}`, id: `lt.${cur.i}`, offset: '0' }, token));
+      rows = await this.run(this.pg.select<Row[]>('v_inspections', { ...query, updatedAt: `eq.${cur.t as string}`, id: `lt.${cur.i}`, offset: '0' }, token, 'api', LIST_READ_TIMEOUT_MS));
       if (rows.length < limit) {
-        const older = await this.run(this.pg.select<Row[]>('v_inspections', { ...query, updatedAt: `lt.${cur.t as string}`, limit: String(limit - rows.length), offset: '0' }, token));
+        const older = await this.run(this.pg.select<Row[]>('v_inspections', { ...query, updatedAt: `lt.${cur.t as string}`, limit: String(limit - rows.length), offset: '0' }, token, 'api', LIST_READ_TIMEOUT_MS));
         rows = rows.concat(older);
       }
     } else {
-      rows = await this.run(this.pg.select<Row[]>('v_inspections', query, token));
+      rows = await this.run(this.pg.select<Row[]>('v_inspections', query, token, 'api', LIST_READ_TIMEOUT_MS));
     }
     const last = rows[rows.length - 1];
     const nextCursor = rows.length === limit && last?.id && last.updatedAt ? encodeCursor('list', { t: last.updatedAt, i: last.id }) : null;
@@ -188,7 +194,7 @@ export class InspectionReadService {
       else query.or = `(submittedAt.gt.${c.t},and(submittedAt.eq.${c.t},id.gt.${c.i}),submittedAt.is.null)`;
     }
     if (!(await this.canList(token, q.tenantId, q.siteId))) return { rows: [], nextCursor: null };
-    const rows = await this.run(this.pg.select<Array<{ id?: string; submittedAt?: string | null }>>('v_review_queue', query, token));
+    const rows = await this.run(this.pg.select<Array<{ id?: string; submittedAt?: string | null }>>('v_review_queue', query, token, 'api', LIST_READ_TIMEOUT_MS));
     const last = rows[rows.length - 1];
     const nextCursor = rows.length === limit && last?.id ? encodeCursor('queue', { t: last.submittedAt ?? null, i: last.id }) : null;
     return { rows: withInspectionStatuses(rows), nextCursor };
