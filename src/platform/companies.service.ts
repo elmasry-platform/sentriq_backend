@@ -221,10 +221,14 @@ export class PlatformCompaniesService {
   }
 
   async entitlements(accessToken: string, companyId: string): Promise<EntitlementDto[]> {
+    // api.v_company_entitlements is a security_invoker view over core.tenant_entitlements, and a platform operator
+    // holds no membership by design (private.guard_operator_membership_separation), so the row policies answered
+    // zero rows and every company screen showed no modules at all. The definer RPC answers the same rows for an
+    // active operator, which is the reason the register itself is read through api.platform_list_companies.
     const rows = await this.run(
-      this.pg.select<Record<string, unknown>[]>('v_company_entitlements', { tenant_id: `eq.${companyId}`, select: '*', order: 'module_key.asc' }, accessToken),
+      this.pg.rpc<Record<string, unknown>[]>('platform_list_company_entitlements', { p_tenant: companyId }, accessToken),
     );
-    return rows.map(entitlementDto);
+    return (rows ?? []).map(entitlementDto);
   }
 
   /**
