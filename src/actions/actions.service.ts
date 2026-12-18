@@ -138,8 +138,10 @@ export class ActionsService {
     // CONTRACT §5.4: the register's "overdue" tab and its search box.
     if (q.overdue === 'true') query.closureDueAt = `lt.${new Date().toISOString().slice(0, 10)}`;
     if (q.q && q.q.trim()) {
+      // The register's own placeholder promises "Search ID, title, assignee", so the code and both people are
+      // searched beside the text: typing an action's code into that box used to answer nothing.
       const like = `*${q.q.trim().replace(/[*,()"]/g, '')}*`;
-      query.or = `(title.ilike.${like},description.ilike.${like})`;
+      query.or = `(code.ilike.${like},title.ilike.${like},description.ilike.${like},"assigneeName".ilike.${like},"reviewerName".ilike.${like})`;
     }
     // mine=true narrows to the caller's own assignments; the owner column is the membership id, so the
     // caller's membership is resolved first. RLS still decides whether the row is visible at all.
