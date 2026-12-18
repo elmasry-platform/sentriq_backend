@@ -19,7 +19,8 @@ function makeApp() {
   let rows: Record<string, unknown>[] = [];
   let createAnswer: unknown = S;
   const pg = {
-    rpc: jest.fn(async (fn: string, args: Record<string, unknown>): Promise<unknown> => { rpc.push({ fn, args }); return fn === 'authorize' ? true : null; }),
+    rpc: jest.fn(async (fn: string, args: Record<string, unknown>): Promise<unknown> => { rpc.push({ fn, args }); if (fn === 'authorize' || fn === 'route_authorize') return fn === 'authorize' ? true : [{ allowed: true, reason_key: 'allowed' }];
+      return null; }),
     rpcSingle: jest.fn(async (fn: string, args: Record<string, unknown>): Promise<unknown> => { rpc.push({ fn, args }); return fn === 'site_create' ? createAnswer : null; }),
     select: jest.fn(async (resource: string, query: Record<string, string>, _t: string, profile?: string): Promise<unknown> => { sel.push({ resource, query, profile }); return rows; }),
   };

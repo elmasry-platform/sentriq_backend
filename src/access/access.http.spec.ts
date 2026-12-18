@@ -151,9 +151,9 @@ describe('company access, invitations and the module view (CONTRACT §4.3)', () 
     expect(ent.body.items[0]).toMatchObject({ moduleKey: 'hse_core', state: 'enabled', durationDays: 365 });
     h.rpc.length = 0;
     await get('/v1/company/exceptions');
-    // The guard asks the deny-aware function first and the read/write evaluation after it (see capability.guard.ts).
-    expect(h.rpc[0]).toMatchObject({ fn: 'effective_permission', args: { p_capability: 'core.entitlements.read' } });
-    expect(h.rpc[1]).toMatchObject({ fn: 'authorize', args: { p_permission_key: 'core.entitlements.read', p_action: 'read' } });
+    // One composed question carries both the rule-row and the role-model decision (see capability.guard.ts).
+    expect(h.rpc[0]).toMatchObject({ fn: 'route_authorize', args: { p_capability: 'core.entitlements.read', p_action: 'read' } });
+    expect(h.rpc.filter((c) => c.fn === 'authorize')).toEqual([]);
     expect(h.sel[h.sel.length - 1].resource).toBe('v_superadmin_exceptions');
   });
 });

@@ -63,12 +63,14 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_definer',
     classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'grant_verified', 'real_route_verified'],
   },
-  effective_permission: {
+  route_authorize: {
     kind: 'rpc',
     caller: 'backend',
-    migration: '202612150005_iam_company_access (database PR #47, 66d0443)',
-    status: 'on_test',
-    args: ['p_person', 'p_tenant', 'p_capability', 'p_scope_type', 'p_scope_id'],
+    migration: '202612180097_route_authorize (database PR #71, 74259b7)',
+    // Applied to staging by the deploy-migrations job on merge; until that run lands, this is the one entry the guard
+    // depends on that the database still owes.
+    status: 'pending',
+    args: ['p_tenant', 'p_membership', 'p_capability', 'p_action'],
     requiredGrant: 'authenticated',
     securityModel: 'security_definer',
     classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
@@ -1097,6 +1099,9 @@ export const JOURNEY_PENDING_OBJECTS: readonly string[] = [
   // The capability envelope's single call: api.my_capabilities is in the database PR #59 migration source
   // (202612150053) and its signature has been read back from it, but nothing has been applied to a hosted project.
   'my_capabilities',
+  // The composed route question (database PR #71, migration 202612180097). Pending until the deploy-migrations job has
+  // applied it and the ledger shows it; the guard is the only caller.
+  'route_authorize',
 ];
 
 export const pendingDbObjects = () =>
