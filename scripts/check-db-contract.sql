@@ -93,6 +93,7 @@ with expected(kind, caller, name, expected_args, required_grant, expected_securi
     ('rpc',  'backend', 'platform_company_provision',                              'p_name,p_name_ar,p_code,p_industry,p_region,p_superadmin_name,p_superadmin_email,p_client_request_id', 'authenticated', 'security_definer', '202612150001-017'),
     ('rpc',  'backend', 'platform_company_update',                                 'p_tenant,p_name,p_name_ar,p_industry,p_region,p_profile_complete', 'authenticated', 'security_definer', '202612150001-017'),
     ('rpc',  'backend', 'platform_company_status',                                 'p_tenant,p_status,p_reason', 'authenticated', 'security_definer', '202612150001-017'),
+    ('rpc',  'backend', 'platform_enter_company',       'p_tenant', 'authenticated', 'security_definer', '202612180099'),
     ('rpc',  'backend', 'platform_entitlement_patch',        'p_tenant,p_entitlement,p_state,p_duration_days,p_expires_date,p_module_key', 'authenticated', 'security_definer', '202612150001-017'),
     ('rpc',  'backend', 'platform_exception_create',         'p_tenant,p_target_person,p_capability_name,p_rationale,p_expires_date,p_target_email', 'authenticated', 'security_definer', '202612150001-017'),
     ('rpc',  'backend', 'platform_operator_add',                                   'p_name,p_email', 'authenticated', 'security_definer', '202612150001-017'),
