@@ -133,6 +133,15 @@ export const DB_CALL_TIMEOUT_MS = 3000;
  * retrying a call that is only slow, not stuck.
  */
 export const CATALOGUE_RPC_TIMEOUT_MS = 6000;
+/**
+ * A list read that is only slow is not a failed read. Measured on staging 2026-12-18: api.v_inspections answers a
+ * 22-row page in 2.4-3.1 s with RLS applied, so it sat exactly on DB_CALL_TIMEOUT_MS and every concurrent page load
+ * (the register plus the shell's own calls) lost that race and answered 504 database_timeout, which the register renders
+ * as "could not load". Same reasoning as CATALOGUE_RPC_TIMEOUT_MS: one attempt with a longer ceiling, still inside the
+ * 10 s function budget (identity 2.5 s + 6 s). Writes keep DB_CALL_TIMEOUT_MS: their outcome is unknown, so a slow
+ * write is never waited on for longer.
+ */
+export const LIST_READ_TIMEOUT_MS = 6000;
 export const LOCK_RETRIES = 1;
 export const LOCK_RETRY_WAIT_MS = 250;
 
@@ -156,11 +165,11 @@ export class PostgrestService {
   }
 
   /** `profile` picks the PostgREST schema (Accept-Profile). It defaults to `api`, the schema every other read uses. */
-  async select<T>(resource: string, query: Record<string, string>, accessToken: string, profile = 'api'): Promise<T> {
+  async select<T>(resource: string, query: Record<string, string>, accessToken: string, profile = 'api', timeoutMs: number = DB_CALL_TIMEOUT_MS): Promise<T> {
     const params = new URLSearchParams(query);
     const res = await this.timed(() => fetch(`${this.config.supabaseUrl}/rest/v1/${resource}?${params.toString()}`, {
       headers: this.headers(accessToken, profile),
-      signal: AbortSignal.timeout(DB_CALL_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     }));
     if (!res.ok) {
       throw await this.toError(res);
