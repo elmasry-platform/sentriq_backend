@@ -45,6 +45,12 @@ export async function buildApp(options: { authorize?: boolean } = {}): Promise<H
     rpc: jest.fn(async (fn: string, args: Record<string, unknown>): Promise<unknown> => {
       rpc.push({ fn, args });
       if (fn === 'authorize') return authorizeAnswer;
+      // The composed route question the capability guard asks. A spec that stubs it wins; otherwise it answers like
+      // api.authorize, so a route's own logic is what the spec is testing.
+      if (fn === 'route_authorize') {
+        const stubbed = rpcAnswer(fn, args);
+        return stubbed ?? [{ allowed: authorizeAnswer, reason_key: authorizeAnswer ? 'allowed' : 'inherited_deny' }];
+      }
       return rpcAnswer(fn, args);
     }),
     rpcSingle: jest.fn(async (fn: string, args: Record<string, unknown>): Promise<unknown> => {

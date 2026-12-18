@@ -60,7 +60,7 @@ describe('the anchor dashboards, the metric definitions and the CSV exports (CON
       dueDate: '2026-12-06', daysUntilDue: -9, route: '/hse/actions/act-101', dueBucket: 'overdue',
     });
     expect(res.body.interventionQueue[0]).not.toHaveProperty('dueLabel');
-    expect(h.rpc[0]).toMatchObject({ fn: 'authorize', args: { p_permission_key: 'hse.dashboard.read', p_action: 'read' } });
+    expect(h.rpc[0]).toMatchObject({ fn: 'route_authorize', args: { p_capability: 'hse.dashboard.read', p_action: 'read' } });
     expect(h.rpc.find((c) => c.fn === 'hse_dashboard_overview')?.args).toEqual({ p_tenant: T, p_site: S });
 
     h.setAuthorize(false);
@@ -155,6 +155,6 @@ describe('the anchor dashboards, the metric definitions and the CSV exports (CON
     const res = await auth(request(h.app.getHttpServer()).get('/v1/reports/actions.csv'));
     expect(res.status).toBe(403);
     expect(res.body.error.code).toBe('capability_denied');
-    expect(h.rpc.find((c) => c.fn === 'authorize')?.args).toMatchObject({ p_permission_key: 'export', p_action: 'read' });
+    expect(h.rpc.find((c) => c.fn === 'route_authorize')?.args).toMatchObject({ p_capability: 'export', p_action: 'read' });
   });
 });
