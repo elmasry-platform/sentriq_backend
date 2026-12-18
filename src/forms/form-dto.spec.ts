@@ -51,3 +51,42 @@ describe('formDto sections', () => {
     expect(formDto(row).sections).toEqual([]);
   });
 });
+
+describe('formDto select choices', () => {
+  const section = (config: Record<string, unknown>) => ({
+    sections: [{ id: 's1', title: { en: 'S', ar: 'س' }, description: { en: '', ar: '' }, questionIds: ['q1'] }],
+    questions: [
+      { id: 'q1', title: { en: 'Pick', ar: 'اختر' }, help: { en: '', ar: '' }, type: 'multi_select', required: true, config, sectionId: 's1' },
+    ],
+  });
+
+  it('lifts the stored choices into options and optionsAr, in both languages', () => {
+    // The builder writes config.choices; the mapper used to read only config.options, so a saved select came
+    // back with no answers at all and the next save replaced them with the defaults.
+    const questions = (sectionsForJourney(section({
+      choices: [
+        { id: 'choice_1', label: { en: '1111', ar: 'ألف' } },
+        { id: 'choice_2', label: { en: '5555', ar: 'خمسة' } },
+      ],
+    })) as Array<Record<string, unknown>>)[0].questions as Array<Record<string, unknown>>;
+    expect(questions[0].options).toEqual(['1111', '5555']);
+    expect(questions[0].optionsAr).toEqual(['ألف', 'خمسة']);
+    expect(questions[0].fieldType).toBe('multi_select');
+  });
+
+  it('prefers the flat options when the definition still carries them', () => {
+    const questions = (sectionsForJourney(section({
+      options: ['A', 'B'],
+      optionsAr: ['أ', 'ب'],
+      choices: [{ id: 'choice_1', label: { en: 'ignored', ar: 'متجاهل' } }],
+    })) as Array<Record<string, unknown>>)[0].questions as Array<Record<string, unknown>>;
+    expect(questions[0].options).toEqual(['A', 'B']);
+    expect(questions[0].optionsAr).toEqual(['أ', 'ب']);
+  });
+
+  it('answers null options for a question that has none', () => {
+    const questions = (sectionsForJourney(section({})) as Array<Record<string, unknown>>)[0].questions as Array<Record<string, unknown>>;
+    expect(questions[0].options).toBeNull();
+    expect(questions[0].optionsAr).toBeNull();
+  });
+});
