@@ -220,15 +220,33 @@ export class PlatformCompaniesService {
     return this.one(accessToken, id);
   }
 
-  async entitlements(accessToken: string, companyId: string): Promise<EntitlementDto[]> {
-    // api.v_company_entitlements is a security_invoker view over core.tenant_entitlements, and a platform operator
-    // holds no membership by design (private.guard_operator_membership_separation), so the row policies answered
-    // zero rows and every company screen showed no modules at all. The definer RPC answers the same rows for an
-    // active operator, which is the reason the register itself is read through api.platform_list_companies.
-    const rows = await this.run(
-      this.pg.rpc<Record<string, unknown>[]>('platform_list_company_entitlements', { p_tenant: companyId }, accessToken),
+  /**
+   * SPEC S27: the owner's read-only entry into a company. api.platform_enter_company answers the company it entered
+   * and records the entry in audit.events under action_key platform.company.enter; it raises capability_denied for
+   * any caller who is not the platform owner, so there is no second rule to keep in step here.
+   */
+  async enterCompany(
+    accessToken: string,
+    companyId: string,
+  ): Promise<{ tenantId: string; name: string; code: string; access: string; enteredAt: string }> {
+    const row = await this.run(
+      this.pg.rpcSingle<Record<string, unknown> | null>('platform_enter_company', { p_tenant: companyId }, accessToken),
     );
-    return (rows ?? []).map(entitlementDto);
+    if (!row) throw apiError('not_found');
+    return {
+      tenantId: field(row, 'tenantId', 'tenant_id') as string,
+      name: field(row, 'name') as string,
+      code: field(row, 'code') as string,
+      access: field(row, 'access') as string,
+      enteredAt: field(row, 'enteredAt', 'entered_at') as string,
+    };
+  }
+
+  async entitlements(accessToken: string, companyId: string): Promise<EntitlementDto[]> {
+    const rows = await this.run(
+      this.pg.select<Record<string, unknown>[]>('v_company_entitlements', { tenant_id: `eq.${companyId}`, select: '*', order: 'module_key.asc' }, accessToken),
+    );
+    return rows.map(entitlementDto);
   }
 
   /**
