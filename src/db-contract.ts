@@ -743,6 +743,16 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_definer',
     classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
+  platform_enter_company: {
+    kind: 'rpc',
+    caller: 'backend',
+    migration: '202612180099_platform_owner_company_entry',
+    status: 'on_test',
+    args: ['p_tenant'],
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
+  },
   platform_company_status: {
     kind: 'rpc',
     caller: 'backend',
