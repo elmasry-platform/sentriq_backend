@@ -39,6 +39,7 @@ export type ErrorCode =
   | 'company_not_found'
   | 'finding_not_found'
   | 'person_not_found'
+  | 'person_without_membership'
   | 'ambiguous_person'
   | 'entitlement_not_found'
   | 'ambiguous_entitlement'
@@ -107,6 +108,8 @@ export const ERROR_SPECS: Record<ErrorCode, ErrorSpec> = {
   not_found: { status: 404, message: 'This item was not found in the active company.', messageAr: 'هذا العنصر غير موجود في الشركة النشطة.' },
   company_not_found: { status: 404, message: 'This company was not found.', messageAr: 'هذه الشركة غير موجودة.' },
   person_not_found: { status: 404, message: 'No person with that address was found in this company.', messageAr: 'لا يوجد شخص بهذا البريد الإلكتروني في هذه الشركة.' },
+  // A person row exists but carries no membership in this company, so nothing can be attached to them yet.
+  person_without_membership: { status: 409, message: 'This person has no access to the company yet, so a capability rule cannot be attached to them.', messageAr: 'هذا الشخص ليس لديه وصول إلى الشركة بعد، لذلك لا يمكن إسناد قاعدة صلاحية إليه.' },
   ambiguous_person: { status: 409, message: 'More than one person in this company uses that address. Choose the person by their id.', messageAr: 'أكثر من شخص في هذه الشركة يستخدم هذا البريد الإلكتروني. اختر الشخص بمعرّفه.' },
   entitlement_not_found: { status: 404, message: 'This company has no module row for that key.', messageAr: 'لا يوجد لهذه الشركة صف وحدة بهذا المفتاح.' },
   ambiguous_entitlement: { status: 409, message: 'More than one module row matches that key. Choose the row by its id.', messageAr: 'أكثر من صف وحدة يطابق هذا المفتاح. اختر الصف بمعرّفه.' },

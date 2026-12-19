@@ -99,9 +99,30 @@ export class AccessService {
 
   async accessRules(accessToken: string, tenantId: string, q: ListAccessRulesQuery): Promise<AccessRuleDto[]> {
     const query: Record<string, string> = { workspaceId: `eq.${tenantId}`, select: '*', order: 'capability_key.asc' };
-    if (q.personId) query.person_id = `eq.${q.personId}`;
+    if (q.personId) {
+      // The screen holds a person id; the rules are keyed on the membership. A person with no membership carries no
+      // rules, so the answer is an empty list rather than a refusal: reading is not the place to argue about that.
+      const membership = await this.membershipOf(accessToken, tenantId, q.personId);
+      if (!membership) return [];
+      query.person_id = `eq.${membership}`;
+    }
     const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_company_access_rules', query, accessToken));
     return rows.map(accessRuleDto);
+  }
+
+  /**
+   * The journey is people-centric: GET /v1/people hands out person ids, and every other screen names a person. The
+   * access-rule functions key their subject on the membership, which the rest of the API never exposes. Resolve one to
+   * the other here, once, so no caller has to know the difference. Null means the person exists but carries no
+   * membership in this company - the honest state for a directory entry that has not been given access yet.
+   */
+  private async membershipOf(accessToken: string, tenantId: string, personId: string): Promise<string | null> {
+    const rows = await this.run(
+      this.pg.select<Record<string, unknown>[]>('v_people', { workspaceId: `eq.${tenantId}`, id: `eq.${personId}`, select: 'id,membership_id', limit: '1' }, accessToken),
+    );
+    const row = rows[0];
+    if (!row) throw apiError('not_found');
+    return field(row, 'membership_id', 'membershipId');
   }
 
   /**
@@ -154,10 +175,14 @@ export class AccessService {
   async createRule(accessToken: string, tenantId: string, d: CreateAccessRuleDto): Promise<AccessRuleDto> {
     const reason = d.explicitDenyReason?.trim() || null;
     if (d.rule === 'denied' && !reason) throw apiError('deny_reason_required');
+    const membership = await this.membershipOf(accessToken, tenantId, d.personId);
+    // The person exists in the directory but has no access to the company, so there is no membership to carry a rule.
+    // Refused with its own code, because "not found" would be a lie about a person the caller can see.
+    if (!membership) throw apiError('person_without_membership');
     const created = await this.run(
       this.pg.rpcSingle<Record<string, unknown>>('company_access_rule_set', {
         p_tenant_id: tenantId,
-        p_person_id: d.personId,
+        p_person_id: membership,
         p_capability_key: d.capabilityKey,
         p_scope_type: d.scopeType ?? 'company',
         p_scope_id: d.scopeId ?? null,
