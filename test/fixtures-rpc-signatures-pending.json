@@ -1,1005 +1,1005 @@
 {
-  "note": "Signatures of DB functions that are NOT on TEST yet. Fill required/optional from the DE migration (CREATE FUNCTION ...) and set verified:true. Until then the spec for that function is skipped. 'sent' is what the API sends today (a guess, not a signature).",
-  "functions": {
-    "inspection_sync": {
-      "verified": true,
-      "required": [
-        "p_ops"
-      ],
-      "optional": [],
-      "sent": [
-        "p_ops"
-      ],
-      "migration": "061/067",
-      "source": "DE API_CONTRACT_060_067 (local PG16, not TEST)"
-    },
-    "inspection_review_decide": {
-      "verified": true,
-      "required": [
-        "p_id",
-        "p_expected_revision",
-        "p_decision",
-        "p_reason"
-      ],
-      "optional": [
-        "p_flagged_question_ids"
-      ],
-      "sent": [
-        "p_id",
-        "p_expected_revision",
-        "p_decision",
-        "p_reason",
-        "p_flagged_question_ids"
-      ],
-      "migration": "062",
-      "source": "DE API_CONTRACT_060_067"
-    },
-    "inspection_resubmit": {
-      "verified": true,
-      "required": [
-        "p_id",
-        "p_expected_revision"
-      ],
-      "optional": [
-        "p_reply"
-      ],
-      "sent": [
-        "p_id",
-        "p_expected_revision",
-        "p_reply"
-      ],
-      "migration": "062",
-      "source": "DE API_CONTRACT_060_067"
-    },
-    "evidence_create_intent": {
-      "verified": true,
-      "required": [
-        "p_tenant_id",
-        "p_linked_type",
-        "p_linked_id",
-        "p_file_name",
-        "p_mime_type",
-        "p_size_bytes"
-      ],
-      "optional": [
-        "p_original_sha256",
-        "p_supersedes",
-        "p_client_request_id"
-      ],
-      "sent": [
-        "p_tenant_id",
-        "p_linked_type",
-        "p_linked_id",
-        "p_file_name",
-        "p_mime_type",
-        "p_size_bytes",
-        "p_original_sha256",
-        "p_supersedes",
-        "p_client_request_id"
-      ],
-      "migration": "063/068",
-      "source": "Verified in DB_CONTRACT and scripts/check-db-contract.sql"
-    },
-    "evidence_confirm": {
-      "verified": true,
-      "required": [
-        "p_tenant_id",
-        "p_evidence_id",
-        "p_sha256"
-      ],
-      "optional": [],
-      "sent": [
-        "p_tenant_id",
-        "p_evidence_id",
-        "p_sha256"
-      ],
-      "migration": "063/068",
-      "source": "Verified in DB_CONTRACT and scripts/check-db-contract.sql"
-    },
-    "evidence_get_download": {
-      "verified": true,
-      "required": [
-        "p_tenant_id",
-        "p_evidence_id"
-      ],
-      "optional": [],
-      "sent": [
-        "p_evidence_id",
-        "p_tenant_id"
-      ],
-      "migration": "063/068",
-      "source": "Verified in DB_CONTRACT and scripts/check-db-contract.sql"
-    },
-    "schedule_create": {
-      "verified": true,
-      "required": [
-        "p_tenant_id",
-        "p_site_id",
-        "p_template_id",
-        "p_title",
-        "p_frequency",
-        "p_interval",
-        "p_start_date",
-        "p_end_date",
-        "p_timezone",
-        "p_due_after_days",
-        "p_inspector_membership_id"
-      ],
-      "optional": [
-        "p_reviewer_membership_id"
-      ],
-      "sent": [
-        "p_tenant_id",
-        "p_site_id",
-        "p_template_id",
-        "p_title",
-        "p_frequency",
-        "p_interval",
-        "p_start_date",
-        "p_end_date",
-        "p_timezone",
-        "p_due_after_days",
-        "p_inspector_membership_id",
-        "p_reviewer_membership_id"
-      ],
-      "migration": "069",
-      "source": "DE 069 draft v3 patch (local, NOT on TEST): 0001-069-scheduling-M07..."
-    },
-    "schedule_cancel": {
-      "verified": true,
-      "required": [
-        "p_id",
-        "p_expected_revision",
-        "p_reason"
-      ],
-      "optional": [],
-      "sent": [
-        "p_id",
-        "p_expected_revision",
-        "p_reason"
-      ],
-      "migration": "069",
-      "source": "DE 069 draft v3 patch (local, NOT on TEST): 0001-069-scheduling-M07..."
-    },
-    "schedule_reassign": {
-      "verified": true,
-      "required": [
-        "p_id",
-        "p_expected_revision",
-        "p_membership_id"
-      ],
-      "optional": [],
-      "sent": [
-        "p_id",
-        "p_expected_revision",
-        "p_membership_id"
-      ],
-      "migration": "069",
-      "source": "DE 069 draft v3 patch (local, NOT on TEST): 0001-069-scheduling-M07..."
-    },
-    "inspection_reassign": {
-      "verified": true,
-      "required": [
-        "p_id",
-        "p_expected_revision",
-        "p_membership_id"
-      ],
-      "optional": [],
-      "sent": [
-        "p_id",
-        "p_expected_revision",
-        "p_membership_id"
-      ],
-      "migration": "062",
-      "source": "DB read contracts (M062 lines 483-513)"
-    },
-    "evidence_discard": {
-      "verified": true,
-      "required": [
-        "p_tenant_id",
-        "p_evidence_id"
-      ],
-      "optional": [],
-      "sent": [
-        "p_tenant_id",
-        "p_evidence_id"
-      ],
-      "migration": "068",
-      "source": "DB read contracts (M068 lines 249-262)"
-    },
-    "schedule_upgrade": {
-      "verified": true,
-      "required": [
-        "p_id",
-        "p_expected_revision"
-      ],
-      "optional": [],
-      "sent": [
-        "p_id",
-        "p_expected_revision"
-      ],
-      "migration": "069",
-      "source": "DE 069 draft v3 patch (local, NOT on TEST): 0001-069-scheduling-M07..."
-    },
-    "action_create": {
-      "verified": true,
-      "required": [
-        "p_tenant_id",
-        "p_finding_id",
-        "p_owner_membership_id"
-      ],
-      "optional": [
-        "p_title",
-        "p_description",
-        "p_priority",
-        "p_response_due_at",
-        "p_plan_due_at",
-        "p_closure_due_at"
-      ],
-      "sent": [
-        "p_tenant_id",
-        "p_finding_id",
-        "p_owner_membership_id",
-        "p_title",
-        "p_description",
-        "p_priority",
-        "p_response_due_at",
-        "p_plan_due_at",
-        "p_closure_due_at"
-      ],
-      "migration": "202612050004",
-      "source": "DE PR #45 ca0e5fc 202612050004/0006/0007 (CREATE FUNCTION)"
-    },
-    "action_update": {
-      "verified": true,
-      "required": [
-        "p_tenant_id",
-        "p_action_id",
-        "p_expected_revision"
-      ],
-      "optional": [
-        "p_status",
-        "p_owner_membership_id",
-        "p_response_due_at",
-        "p_plan_due_at",
-        "p_closure_due_at"
-      ],
-      "sent": [
-        "p_tenant_id",
-        "p_action_id",
-        "p_expected_revision",
-        "p_status",
-        "p_owner_membership_id",
-        "p_response_due_at",
-        "p_plan_due_at",
-        "p_closure_due_at"
-      ],
-      "migration": "202612050004",
-      "source": "DE PR #45 ca0e5fc 202612050004/0006/0007 (CREATE FUNCTION)"
-    },
-    "action_comment": {
-      "verified": true,
-      "required": [
-        "p_tenant_id",
-        "p_action_id",
-        "p_comment"
-      ],
-      "optional": [],
-      "sent": [
-        "p_tenant_id",
-        "p_action_id",
-        "p_comment"
-      ],
-      "migration": "202612050004",
-      "source": "DE PR #45 ca0e5fc 202612050004/0006/0007 (CREATE FUNCTION)"
-    },
-    "dashboard_summary": {
-      "verified": true,
-      "required": [
-        "p_tenant_id"
-      ],
-      "optional": [],
-      "sent": [
-        "p_tenant_id"
-      ],
-      "migration": "202612050006/0007",
-      "source": "DE PR #45 ca0e5fc 202612050004/0006/0007 (CREATE FUNCTION)"
-    },
-    "report_findings": {
-      "verified": true,
-      "required": [
-        "p_tenant_id"
-      ],
-      "optional": [
-        "p_site_id",
-        "p_from",
-        "p_to"
-      ],
-      "sent": [
-        "p_tenant_id",
-        "p_site_id",
-        "p_from",
-        "p_to"
-      ],
-      "migration": "202612050006",
-      "source": "DE PR #45 ca0e5fc 202612050004/0006/0007 (CREATE FUNCTION)"
-    },
-    "report_actions": {
-      "verified": true,
-      "required": [
-        "p_tenant_id"
-      ],
-      "optional": [
-        "p_site_id",
-        "p_from",
-        "p_to"
-      ],
-      "sent": [
-        "p_tenant_id",
-        "p_site_id",
-        "p_from",
-        "p_to"
-      ],
-      "migration": "202612050006",
-      "source": "DE PR #45 ca0e5fc 202612050004/0006/0007 (CREATE FUNCTION)"
-    },
-    "platform_company_provision": {
-      "verified": true,
-      "required": [
-        "p_name",
-        "p_name_ar",
-        "p_code",
-        "p_industry",
-        "p_region",
-        "p_superadmin_name",
-        "p_superadmin_email",
-        "p_client_request_id"
-      ],
-      "optional": [],
-      "sent": [
-        "p_name",
-        "p_name_ar",
-        "p_code",
-        "p_industry",
-        "p_region",
-        "p_superadmin_name",
-        "p_superadmin_email",
-        "p_client_request_id"
-      ],
-      "migration": "202612150018_platform_idempotency",
-      "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-    },
-    "platform_company_update": {
-      "verified": true,
-      "required": [
-        "p_tenant",
-        "p_name",
-        "p_name_ar",
-        "p_industry",
-        "p_region",
-        "p_profile_complete"
-      ],
-      "optional": [],
-      "sent": [
-        "p_tenant",
-        "p_name",
-        "p_name_ar",
-        "p_industry",
-        "p_region",
-        "p_profile_complete"
-      ],
-      "migration": "202612150022_platform_mutations",
-      "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-    },
-    "platform_company_status": {
-      "verified": true,
-      "required": [
-        "p_tenant",
-        "p_status",
-        "p_reason"
-      ],
-      "optional": [],
-      "sent": [
-        "p_tenant",
-        "p_status",
-        "p_reason"
-      ],
-      "migration": "202612150022_platform_mutations",
-      "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-    },
-    "platform_entitlement_patch": {
-      "verified": true,
-      "required": [
-        "p_tenant",
-        "p_entitlement",
-        "p_state",
-        "p_duration_days",
-        "p_expires_date"
-      ],
-      "optional": [
-        "p_module_key"
-      ],
-      "sent": [
-        "p_tenant",
-        "p_entitlement",
-        "p_state",
-        "p_duration_days",
-        "p_expires_date",
-        "p_module_key"
-      ],
-      "migration": "202612150028_platform_identifier_resolution (database PR #47, b249cb5)",
-      "source": "read back from the migration source on branch b249cb5 (database PR #47)"
-    },
-    "platform_exception_create": {
-      "verified": true,
-      "required": [
-        "p_tenant",
-        "p_target_person",
-        "p_capability_name",
-        "p_rationale",
-        "p_expires_date"
-      ],
-      "optional": [
-        "p_target_email"
-      ],
-      "sent": [
-        "p_tenant",
-        "p_target_person",
-        "p_capability_name",
-        "p_rationale",
-        "p_expires_date",
-        "p_target_email"
-      ],
-      "migration": "202612150028_platform_identifier_resolution (database PR #47, b249cb5)",
-      "source": "read back from the migration source on branch b249cb5 (database PR #47)"
-    },
-    "platform_operator_add": {
-      "verified": true,
-      "required": [
-        "p_name",
-        "p_email"
-      ],
-      "optional": [],
-      "sent": [
-        "p_name",
-        "p_email"
-      ],
-      "migration": "202612150022_platform_mutations",
-      "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-    },
-    "platform_operator_status": {
-      "verified": true,
-      "required": [
-        "p_operator",
-        "p_status"
-      ],
-      "optional": [
-        "p_operator_email"
-      ],
-      "sent": [
-        "p_operator",
-        "p_status",
-        "p_operator_email"
-      ],
-      "migration": "202612150028_platform_identifier_resolution (database PR #47, b249cb5)",
-      "source": "read back from the migration source on branch b249cb5 (database PR #47)"
-    },
-    "platform_invitation_issue": {
-      "verified": true,
-      "required": [
-        "p_recipient_name",
-        "p_email",
-        "p_tenant",
-        "p_role_scope",
-        "p_client_request_id"
-      ],
-      "optional": [],
-      "sent": [
-        "p_recipient_name",
-        "p_email",
-        "p_tenant",
-        "p_role_scope",
-        "p_client_request_id"
-      ],
-      "migration": "202612150018_platform_idempotency",
-      "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-    },
-    "platform_invitation_set_status": {
-      "verified": true,
-      "required": [
-        "p_invitation",
-        "p_status"
-      ],
-      "optional": [
-        "p_email",
-        "p_tenant"
-      ],
-      "sent": [
-        "p_invitation",
-        "p_status",
-        "p_email",
-        "p_tenant"
-      ],
-      "migration": "202612150028_platform_identifier_resolution (database PR #47, b249cb5)",
-      "source": "read back from the migration source on branch b249cb5 (database PR #47)"
-    },
-    "site_create": {
-      "verified": true,
-      "required": [
-        "p_tenant_id",
-        "p_name",
-        "p_name_ar",
-        "p_code",
-        "p_location",
-        "p_location_ar",
-        "p_site_lead_name",
-        "p_status"
-      ],
-      "optional": [],
-      "sent": [
-        "p_tenant_id",
-        "p_name",
-        "p_name_ar",
-        "p_code",
-        "p_location",
-        "p_location_ar",
-        "p_site_lead_name",
-        "p_status"
-      ],
-      "migration": "202612150023_company_workspace_rpcs",
-      "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-    },
-    "site_update": {
-      "verified": true,
-      "required": [
-        "p_tenant_id",
-        "p_site_id",
-        "p_name",
-        "p_name_ar",
-        "p_code",
-        "p_location",
-        "p_location_ar",
-        "p_site_lead_name",
-        "p_status"
-      ],
-      "optional": [],
-      "sent": [
-        "p_tenant_id",
-        "p_site_id",
-        "p_name",
-        "p_name_ar",
-        "p_code",
-        "p_location",
-        "p_location_ar",
-        "p_site_lead_name",
-        "p_status"
-      ],
-      "migration": "202612150023_company_workspace_rpcs",
-      "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-    },
-    "org_unit_create": {
-      "verified": true,
-      "required": [
-        "p_tenant_id",
-        "p_code",
-        "p_name",
-        "p_name_ar",
-        "p_description",
-        "p_description_ar",
-        "p_site_ids"
-      ],
-      "optional": [],
-      "sent": [
-        "p_tenant_id",
-        "p_code",
-        "p_name",
-        "p_name_ar",
-        "p_description",
-        "p_description_ar",
-        "p_site_ids"
-      ],
-      "migration": "202612150023_company_workspace_rpcs",
-      "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-    },
-    "org_unit_update": {
-      "verified": true,
-      "required": [
-        "p_tenant_id",
-        "p_org_unit_id",
-        "p_code",
-        "p_name",
-        "p_name_ar",
-        "p_description",
-        "p_description_ar",
-        "p_site_ids"
-      ],
-      "optional": [],
-      "sent": [
-        "p_tenant_id",
-        "p_org_unit_id",
-        "p_code",
-        "p_name",
-        "p_name_ar",
-        "p_description",
-        "p_description_ar",
-        "p_site_ids"
-      ],
-      "migration": "202612150023_company_workspace_rpcs",
-      "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-    },
-    "org_unit_set_sites": {
-      "verified": true,
-      "required": [
-        "p_tenant_id",
-        "p_org_unit_id",
-        "p_site_ids"
-      ],
-      "optional": [],
-      "sent": [
-        "p_tenant_id",
-        "p_org_unit_id",
-        "p_site_ids"
-      ],
-      "migration": "202612150023_company_workspace_rpcs",
-      "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-    },
-    "person_create": {
-      "verified": true,
-      "required": [
-        "p_tenant_id",
-        "p_badge_code",
-        "p_name",
-        "p_name_ar",
-        "p_email",
-        "p_job_title",
-        "p_job_title_ar",
-        "p_membership_role",
-        "p_primary_site_id"
-      ],
-      "optional": [],
-      "sent": [
-        "p_tenant_id",
-        "p_badge_code",
-        "p_name",
-        "p_name_ar",
-        "p_email",
-        "p_job_title",
-        "p_job_title_ar",
-        "p_membership_role",
-        "p_primary_site_id"
-      ],
-      "migration": "202612150023_company_workspace_rpcs",
-      "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-    },
-    "person_set_status": {
-      "verified": true,
-      "required": [
-        "p_tenant_id",
-        "p_person_id",
-        "p_status"
-      ],
-      "optional": [],
-      "sent": [
-        "p_tenant_id",
-        "p_person_id",
-        "p_status"
-      ],
-      "migration": "202612150023_company_workspace_rpcs",
-      "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-    },
-    "engagement_create": {
-      "verified": true,
-      "required": [
-        "p_tenant_id",
-        "p_person_id",
-        "p_engagement_type",
-        "p_is_primary",
-        "p_site_id",
-        "p_org_unit_id",
-        "p_contractor_company",
-        "p_requires_internal_supervisor",
-        "p_internal_supervisor_id",
-        "p_start_date",
-        "p_end_date"
-      ],
-      "optional": [],
-      "sent": [
-        "p_tenant_id",
-        "p_person_id",
-        "p_engagement_type",
-        "p_is_primary",
-        "p_site_id",
-        "p_org_unit_id",
-        "p_contractor_company",
-        "p_requires_internal_supervisor",
-        "p_internal_supervisor_id",
-        "p_start_date",
-        "p_end_date"
-      ],
-      "migration": "202612150023_company_workspace_rpcs",
-      "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-    },
-    "engagement_update": {
-      "verified": true,
-      "required": [
-        "p_tenant_id",
-        "p_engagement_id",
-        "p_expected_revision",
-        "p_engagement_type",
-        "p_is_primary",
-        "p_site_id",
-        "p_org_unit_id",
-        "p_contractor_company",
-        "p_requires_internal_supervisor",
-        "p_internal_supervisor_id",
-        "p_start_date",
-        "p_end_date",
-        "p_status"
-      ],
-      "optional": [],
-      "sent": [
-        "p_tenant_id",
-        "p_engagement_id",
-        "p_expected_revision",
-        "p_engagement_type",
-        "p_is_primary",
-        "p_site_id",
-        "p_org_unit_id",
-        "p_contractor_company",
-        "p_requires_internal_supervisor",
-        "p_internal_supervisor_id",
-        "p_start_date",
-        "p_end_date",
-        "p_status"
-      ],
-      "migration": "202612150023_company_workspace_rpcs",
-      "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-    },
-    "engagement_note_add": {
-      "verified": true,
-      "required": [
-        "p_tenant_id",
-        "p_engagement_id",
-        "p_text"
-      ],
-      "optional": [],
-      "sent": [
-        "p_tenant_id",
-        "p_engagement_id",
-        "p_text"
-      ],
-      "migration": "202612150023_company_workspace_rpcs",
-      "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-    },
-    "company_invitation_create": {
-      "verified": true,
-      "required": [
-        "p_tenant_id",
-        "p_recipient_name",
-        "p_email",
-        "p_role_label",
-        "p_site_scope"
-      ],
-      "optional": [],
-      "sent": [
-        "p_tenant_id",
-        "p_recipient_name",
-        "p_email",
-        "p_role_label",
-        "p_site_scope"
-      ],
-      "migration": "202612150023_company_workspace_rpcs",
-      "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-    },
-    "company_invitation_resend": {
-      "verified": true,
-      "required": [
-        "p_tenant_id",
-        "p_invitation"
-      ],
-      "optional": [],
-      "sent": [
-        "p_tenant_id",
-        "p_invitation"
-      ],
-      "migration": "202612150023_company_workspace_rpcs",
-      "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-    },
-    "hse_form_from_template": {
-      "verified": true,
-      "required": [
-        "p_tenant",
-        "p_template",
-        "p_title_en",
-        "p_title_ar"
-      ],
-      "optional": [],
-      "sent": [
-        "p_tenant",
-        "p_template",
-        "p_title_en",
-        "p_title_ar"
-      ],
-      "migration": "202612150024_journey_rpcs",
-      "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-    },
-    "hse_form_publish": {
-      "verified": true,
-      "required": [
-        "p_form",
-        "p_revision"
-      ],
-      "optional": [],
-      "sent": [
-        "p_form",
-        "p_revision"
-      ],
-      "migration": "202612150024_journey_rpcs",
-      "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-    },
-    "hse_finding_set_status": {
-      "verified": true,
-      "required": [
-        "p_finding",
-        "p_status",
-        "p_note"
-      ],
-      "optional": [
-        "p_revision"
-      ],
-      "sent": [
-        "p_finding",
-        "p_status",
-        "p_note",
-        "p_revision"
-      ],
-      "migration": "202612150024_journey_rpcs",
-      "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-    },
-    "hse_action_create": {
-      "verified": true,
-      "required": [
-        "p_finding",
-        "p_title_en",
-        "p_title_ar",
-        "p_scope_en",
-        "p_priority",
-        "p_assignee",
-        "p_reviewer",
-        "p_due_date"
-      ],
-      "optional": [],
-      "sent": [
-        "p_finding",
-        "p_title_en",
-        "p_title_ar",
-        "p_scope_en",
-        "p_priority",
-        "p_assignee",
-        "p_reviewer",
-        "p_due_date"
-      ],
-      "migration": "202612150024_journey_rpcs",
-      "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-    },
-    "hse_action_transition": {
-      "verified": true,
-      "required": [
-        "p_action",
-        "p_to",
-        "p_note",
-        "p_reason",
-        "p_attach_evidence",
-        "p_revision"
-      ],
-      "optional": [],
-      "sent": [
-        "p_action",
-        "p_to",
-        "p_note",
-        "p_reason",
-        "p_attach_evidence",
-        "p_revision"
-      ],
-      "migration": "202612150019_hse_action_transition",
-      "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-    },
-    "hse_inspection_start": {
-      "verified": true,
-      "required": [
-        "p_tenant",
-        "p_form",
-        "p_site",
-        "p_facility_area",
-        "p_inspector"
-      ],
-      "optional": [
-        "p_title_en"
-      ],
-      "sent": [
-        "p_tenant",
-        "p_form",
-        "p_site",
-        "p_facility_area",
-        "p_inspector",
-        "p_title_en"
-      ],
-      "migration": "202612150024_journey_rpcs",
-      "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-    },
-    "hse_inspection_save_responses": {
-      "verified": true,
-      "required": [
-        "p_inspection",
-        "p_responses",
-        "p_revision"
-      ],
-      "optional": [],
-      "sent": [
-        "p_inspection",
-        "p_responses",
-        "p_revision"
-      ],
-      "migration": "202612150024_journey_rpcs",
-      "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-    },
-    "hse_inspection_submit": {
-      "verified": true,
-      "required": [
-        "p_inspection",
-        "p_responses",
-        "p_revision"
-      ],
-      "optional": [],
-      "sent": [
-        "p_inspection",
-        "p_responses",
-        "p_revision"
-      ],
-      "migration": "202612150024_journey_rpcs",
-      "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-    },
-    "hse_dashboard_company_home": {
-      "verified": true,
-      "required": [
-        "p_tenant"
-      ],
-      "optional": [],
-      "sent": [
-        "p_tenant"
-      ],
-      "migration": "SCHEMA.md §3 (database PR)",
-      "source": "this backend's requirement"
-    },
-    "hse_dashboard_overview": {
-      "verified": true,
-      "required": [
-        "p_tenant",
-        "p_site"
-      ],
-      "optional": [],
-      "sent": [
-        "p_tenant",
-        "p_site"
-      ],
-      "migration": "SCHEMA.md §3 (database PR)",
-      "source": "this backend's requirement"
-    },
-    "report_rows": {
-      "verified": true,
-      "required": [
-        "p_tenant",
-        "p_dataset",
-        "p_site"
-      ],
-      "optional": [],
-      "sent": [
-        "p_tenant",
-        "p_dataset",
-        "p_site"
-      ],
-      "migration": "SCHEMA.md §3 (database PR)",
-      "source": "this backend's requirement"
-    }
+ "note": "Signatures of DB functions that are NOT on TEST yet. Fill required/optional from the DE migration (CREATE FUNCTION ...) and set verified:true. Until then the spec for that function is skipped. 'sent' is what the API sends today (a guess, not a signature).",
+ "functions": {
+  "inspection_sync": {
+   "verified": true,
+   "required": [
+    "p_ops"
+   ],
+   "optional": [],
+   "sent": [
+    "p_ops"
+   ],
+   "migration": "061/067",
+   "source": "DE API_CONTRACT_060_067 (local PG16, not TEST)"
+  },
+  "inspection_review_decide": {
+   "verified": true,
+   "required": [
+    "p_id",
+    "p_expected_revision",
+    "p_decision",
+    "p_reason"
+   ],
+   "optional": [
+    "p_flagged_question_ids"
+   ],
+   "sent": [
+    "p_id",
+    "p_expected_revision",
+    "p_decision",
+    "p_reason",
+    "p_flagged_question_ids"
+   ],
+   "migration": "062",
+   "source": "DE API_CONTRACT_060_067"
+  },
+  "inspection_resubmit": {
+   "verified": true,
+   "required": [
+    "p_id",
+    "p_expected_revision"
+   ],
+   "optional": [
+    "p_reply"
+   ],
+   "sent": [
+    "p_id",
+    "p_expected_revision",
+    "p_reply"
+   ],
+   "migration": "062",
+   "source": "DE API_CONTRACT_060_067"
+  },
+  "evidence_create_intent": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_linked_type",
+    "p_linked_id",
+    "p_file_name",
+    "p_mime_type",
+    "p_size_bytes"
+   ],
+   "optional": [
+    "p_original_sha256",
+    "p_supersedes",
+    "p_client_request_id"
+   ],
+   "sent": [
+    "p_tenant_id",
+    "p_linked_type",
+    "p_linked_id",
+    "p_file_name",
+    "p_mime_type",
+    "p_size_bytes",
+    "p_original_sha256",
+    "p_supersedes",
+    "p_client_request_id"
+   ],
+   "migration": "063/068",
+   "source": "Verified in DB_CONTRACT and scripts/check-db-contract.sql"
+  },
+  "evidence_confirm": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_evidence_id",
+    "p_sha256"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant_id",
+    "p_evidence_id",
+    "p_sha256"
+   ],
+   "migration": "063/068",
+   "source": "Verified in DB_CONTRACT and scripts/check-db-contract.sql"
+  },
+  "evidence_get_download": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_evidence_id"
+   ],
+   "optional": [],
+   "sent": [
+    "p_evidence_id",
+    "p_tenant_id"
+   ],
+   "migration": "063/068",
+   "source": "Verified in DB_CONTRACT and scripts/check-db-contract.sql"
+  },
+  "schedule_create": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_site_id",
+    "p_template_id",
+    "p_title",
+    "p_frequency",
+    "p_interval",
+    "p_start_date",
+    "p_end_date",
+    "p_timezone",
+    "p_due_after_days",
+    "p_inspector_membership_id"
+   ],
+   "optional": [
+    "p_reviewer_membership_id"
+   ],
+   "sent": [
+    "p_tenant_id",
+    "p_site_id",
+    "p_template_id",
+    "p_title",
+    "p_frequency",
+    "p_interval",
+    "p_start_date",
+    "p_end_date",
+    "p_timezone",
+    "p_due_after_days",
+    "p_inspector_membership_id",
+    "p_reviewer_membership_id"
+   ],
+   "migration": "069",
+   "source": "DE 069 draft v3 patch (local, NOT on TEST): 0001-069-scheduling-M07..."
+  },
+  "schedule_cancel": {
+   "verified": true,
+   "required": [
+    "p_id",
+    "p_expected_revision",
+    "p_reason"
+   ],
+   "optional": [],
+   "sent": [
+    "p_id",
+    "p_expected_revision",
+    "p_reason"
+   ],
+   "migration": "069",
+   "source": "DE 069 draft v3 patch (local, NOT on TEST): 0001-069-scheduling-M07..."
+  },
+  "schedule_reassign": {
+   "verified": true,
+   "required": [
+    "p_id",
+    "p_expected_revision",
+    "p_membership_id"
+   ],
+   "optional": [],
+   "sent": [
+    "p_id",
+    "p_expected_revision",
+    "p_membership_id"
+   ],
+   "migration": "069",
+   "source": "DE 069 draft v3 patch (local, NOT on TEST): 0001-069-scheduling-M07..."
+  },
+  "inspection_reassign": {
+   "verified": true,
+   "required": [
+    "p_id",
+    "p_expected_revision",
+    "p_membership_id"
+   ],
+   "optional": [],
+   "sent": [
+    "p_id",
+    "p_expected_revision",
+    "p_membership_id"
+   ],
+   "migration": "062",
+   "source": "DB read contracts (M062 lines 483-513)"
+  },
+  "evidence_discard": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_evidence_id"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant_id",
+    "p_evidence_id"
+   ],
+   "migration": "068",
+   "source": "DB read contracts (M068 lines 249-262)"
+  },
+  "schedule_upgrade": {
+   "verified": true,
+   "required": [
+    "p_id",
+    "p_expected_revision"
+   ],
+   "optional": [],
+   "sent": [
+    "p_id",
+    "p_expected_revision"
+   ],
+   "migration": "069",
+   "source": "DE 069 draft v3 patch (local, NOT on TEST): 0001-069-scheduling-M07..."
+  },
+  "action_create": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_finding_id",
+    "p_owner_membership_id"
+   ],
+   "optional": [
+    "p_title",
+    "p_description",
+    "p_priority",
+    "p_response_due_at",
+    "p_plan_due_at",
+    "p_closure_due_at"
+   ],
+   "sent": [
+    "p_tenant_id",
+    "p_finding_id",
+    "p_owner_membership_id",
+    "p_title",
+    "p_description",
+    "p_priority",
+    "p_response_due_at",
+    "p_plan_due_at",
+    "p_closure_due_at"
+   ],
+   "migration": "202612050004",
+   "source": "DE PR #45 ca0e5fc 202612050004/0006/0007 (CREATE FUNCTION)"
+  },
+  "action_update": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_action_id",
+    "p_expected_revision"
+   ],
+   "optional": [
+    "p_status",
+    "p_owner_membership_id",
+    "p_response_due_at",
+    "p_plan_due_at",
+    "p_closure_due_at"
+   ],
+   "sent": [
+    "p_tenant_id",
+    "p_action_id",
+    "p_expected_revision",
+    "p_status",
+    "p_owner_membership_id",
+    "p_response_due_at",
+    "p_plan_due_at",
+    "p_closure_due_at"
+   ],
+   "migration": "202612050004",
+   "source": "DE PR #45 ca0e5fc 202612050004/0006/0007 (CREATE FUNCTION)"
+  },
+  "action_comment": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_action_id",
+    "p_comment"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant_id",
+    "p_action_id",
+    "p_comment"
+   ],
+   "migration": "202612050004",
+   "source": "DE PR #45 ca0e5fc 202612050004/0006/0007 (CREATE FUNCTION)"
+  },
+  "dashboard_summary": {
+   "verified": true,
+   "required": [
+    "p_tenant_id"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant_id"
+   ],
+   "migration": "202612050006/0007",
+   "source": "DE PR #45 ca0e5fc 202612050004/0006/0007 (CREATE FUNCTION)"
+  },
+  "report_findings": {
+   "verified": true,
+   "required": [
+    "p_tenant_id"
+   ],
+   "optional": [
+    "p_site_id",
+    "p_from",
+    "p_to"
+   ],
+   "sent": [
+    "p_tenant_id",
+    "p_site_id",
+    "p_from",
+    "p_to"
+   ],
+   "migration": "202612050006",
+   "source": "DE PR #45 ca0e5fc 202612050004/0006/0007 (CREATE FUNCTION)"
+  },
+  "report_actions": {
+   "verified": true,
+   "required": [
+    "p_tenant_id"
+   ],
+   "optional": [
+    "p_site_id",
+    "p_from",
+    "p_to"
+   ],
+   "sent": [
+    "p_tenant_id",
+    "p_site_id",
+    "p_from",
+    "p_to"
+   ],
+   "migration": "202612050006",
+   "source": "DE PR #45 ca0e5fc 202612050004/0006/0007 (CREATE FUNCTION)"
+  },
+  "platform_company_provision": {
+   "verified": true,
+   "required": [
+    "p_name",
+    "p_name_ar",
+    "p_code",
+    "p_industry",
+    "p_region",
+    "p_superadmin_name",
+    "p_superadmin_email",
+    "p_client_request_id"
+   ],
+   "optional": [],
+   "sent": [
+    "p_name",
+    "p_name_ar",
+    "p_code",
+    "p_industry",
+    "p_region",
+    "p_superadmin_name",
+    "p_superadmin_email",
+    "p_client_request_id"
+   ],
+   "migration": "202612150018_platform_idempotency",
+   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+  },
+  "platform_company_update": {
+   "verified": true,
+   "required": [
+    "p_tenant",
+    "p_name",
+    "p_name_ar",
+    "p_industry",
+    "p_region",
+    "p_profile_complete"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant",
+    "p_name",
+    "p_name_ar",
+    "p_industry",
+    "p_region",
+    "p_profile_complete"
+   ],
+   "migration": "202612150022_platform_mutations",
+   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+  },
+  "platform_company_status": {
+   "verified": true,
+   "required": [
+    "p_tenant",
+    "p_status",
+    "p_reason"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant",
+    "p_status",
+    "p_reason"
+   ],
+   "migration": "202612150022_platform_mutations",
+   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+  },
+  "platform_entitlement_patch": {
+   "verified": true,
+   "required": [
+    "p_tenant",
+    "p_entitlement",
+    "p_state",
+    "p_duration_days",
+    "p_expires_date"
+   ],
+   "optional": [
+    "p_module_key"
+   ],
+   "sent": [
+    "p_tenant",
+    "p_entitlement",
+    "p_state",
+    "p_duration_days",
+    "p_expires_date",
+    "p_module_key"
+   ],
+   "migration": "202612150028_platform_identifier_resolution (database PR #47, b249cb5)",
+   "source": "read back from the migration source on branch b249cb5 (database PR #47)"
+  },
+  "platform_exception_create": {
+   "verified": true,
+   "required": [
+    "p_tenant",
+    "p_target_person",
+    "p_capability_name",
+    "p_rationale",
+    "p_expires_date"
+   ],
+   "optional": [
+    "p_target_email"
+   ],
+   "sent": [
+    "p_tenant",
+    "p_target_person",
+    "p_capability_name",
+    "p_rationale",
+    "p_expires_date",
+    "p_target_email"
+   ],
+   "migration": "202612150028_platform_identifier_resolution (database PR #47, b249cb5)",
+   "source": "read back from the migration source on branch b249cb5 (database PR #47)"
+  },
+  "platform_operator_add": {
+   "verified": true,
+   "required": [
+    "p_name",
+    "p_email"
+   ],
+   "optional": [],
+   "sent": [
+    "p_name",
+    "p_email"
+   ],
+   "migration": "202612150022_platform_mutations",
+   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+  },
+  "platform_operator_status": {
+   "verified": true,
+   "required": [
+    "p_operator",
+    "p_status"
+   ],
+   "optional": [
+    "p_operator_email"
+   ],
+   "sent": [
+    "p_operator",
+    "p_status",
+    "p_operator_email"
+   ],
+   "migration": "202612150028_platform_identifier_resolution (database PR #47, b249cb5)",
+   "source": "read back from the migration source on branch b249cb5 (database PR #47)"
+  },
+  "platform_invitation_issue": {
+   "verified": true,
+   "required": [
+    "p_recipient_name",
+    "p_email",
+    "p_tenant",
+    "p_role_scope",
+    "p_client_request_id"
+   ],
+   "optional": [],
+   "sent": [
+    "p_recipient_name",
+    "p_email",
+    "p_tenant",
+    "p_role_scope",
+    "p_client_request_id"
+   ],
+   "migration": "202612150018_platform_idempotency",
+   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+  },
+  "platform_invitation_set_status": {
+   "verified": true,
+   "required": [
+    "p_invitation",
+    "p_status"
+   ],
+   "optional": [
+    "p_email",
+    "p_tenant"
+   ],
+   "sent": [
+    "p_invitation",
+    "p_status",
+    "p_email",
+    "p_tenant"
+   ],
+   "migration": "202612150028_platform_identifier_resolution (database PR #47, b249cb5)",
+   "source": "read back from the migration source on branch b249cb5 (database PR #47)"
+  },
+  "site_create": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_name",
+    "p_name_ar",
+    "p_code",
+    "p_location",
+    "p_location_ar",
+    "p_site_lead_name",
+    "p_status"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant_id",
+    "p_name",
+    "p_name_ar",
+    "p_code",
+    "p_location",
+    "p_location_ar",
+    "p_site_lead_name",
+    "p_status"
+   ],
+   "migration": "202612150023_company_workspace_rpcs",
+   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+  },
+  "site_update": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_site_id",
+    "p_name",
+    "p_name_ar",
+    "p_code",
+    "p_location",
+    "p_location_ar",
+    "p_site_lead_name",
+    "p_status"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant_id",
+    "p_site_id",
+    "p_name",
+    "p_name_ar",
+    "p_code",
+    "p_location",
+    "p_location_ar",
+    "p_site_lead_name",
+    "p_status"
+   ],
+   "migration": "202612150023_company_workspace_rpcs",
+   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+  },
+  "org_unit_create": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_code",
+    "p_name",
+    "p_name_ar",
+    "p_description",
+    "p_description_ar",
+    "p_site_ids"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant_id",
+    "p_code",
+    "p_name",
+    "p_name_ar",
+    "p_description",
+    "p_description_ar",
+    "p_site_ids"
+   ],
+   "migration": "202612150023_company_workspace_rpcs",
+   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+  },
+  "org_unit_update": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_org_unit_id",
+    "p_code",
+    "p_name",
+    "p_name_ar",
+    "p_description",
+    "p_description_ar",
+    "p_site_ids"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant_id",
+    "p_org_unit_id",
+    "p_code",
+    "p_name",
+    "p_name_ar",
+    "p_description",
+    "p_description_ar",
+    "p_site_ids"
+   ],
+   "migration": "202612150023_company_workspace_rpcs",
+   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+  },
+  "org_unit_set_sites": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_org_unit_id",
+    "p_site_ids"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant_id",
+    "p_org_unit_id",
+    "p_site_ids"
+   ],
+   "migration": "202612150023_company_workspace_rpcs",
+   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+  },
+  "person_create": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_badge_code",
+    "p_name",
+    "p_name_ar",
+    "p_email",
+    "p_job_title",
+    "p_job_title_ar",
+    "p_membership_role",
+    "p_primary_site_id"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant_id",
+    "p_badge_code",
+    "p_name",
+    "p_name_ar",
+    "p_email",
+    "p_job_title",
+    "p_job_title_ar",
+    "p_membership_role",
+    "p_primary_site_id"
+   ],
+   "migration": "202612150023_company_workspace_rpcs",
+   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+  },
+  "person_set_status": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_person_id",
+    "p_status"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant_id",
+    "p_person_id",
+    "p_status"
+   ],
+   "migration": "202612150023_company_workspace_rpcs",
+   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+  },
+  "engagement_create": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_person_id",
+    "p_engagement_type",
+    "p_is_primary",
+    "p_site_id",
+    "p_org_unit_id",
+    "p_contractor_company",
+    "p_requires_internal_supervisor",
+    "p_internal_supervisor_id",
+    "p_start_date",
+    "p_end_date"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant_id",
+    "p_person_id",
+    "p_engagement_type",
+    "p_is_primary",
+    "p_site_id",
+    "p_org_unit_id",
+    "p_contractor_company",
+    "p_requires_internal_supervisor",
+    "p_internal_supervisor_id",
+    "p_start_date",
+    "p_end_date"
+   ],
+   "migration": "202612150023_company_workspace_rpcs",
+   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+  },
+  "engagement_update": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_engagement_id",
+    "p_expected_revision",
+    "p_engagement_type",
+    "p_is_primary",
+    "p_site_id",
+    "p_org_unit_id",
+    "p_contractor_company",
+    "p_requires_internal_supervisor",
+    "p_internal_supervisor_id",
+    "p_start_date",
+    "p_end_date",
+    "p_status"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant_id",
+    "p_engagement_id",
+    "p_expected_revision",
+    "p_engagement_type",
+    "p_is_primary",
+    "p_site_id",
+    "p_org_unit_id",
+    "p_contractor_company",
+    "p_requires_internal_supervisor",
+    "p_internal_supervisor_id",
+    "p_start_date",
+    "p_end_date",
+    "p_status"
+   ],
+   "migration": "202612150023_company_workspace_rpcs",
+   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+  },
+  "engagement_note_add": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_engagement_id",
+    "p_text"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant_id",
+    "p_engagement_id",
+    "p_text"
+   ],
+   "migration": "202612150023_company_workspace_rpcs",
+   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+  },
+  "company_invitation_create": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_recipient_name",
+    "p_email",
+    "p_role_label",
+    "p_site_scope"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant_id",
+    "p_recipient_name",
+    "p_email",
+    "p_role_label",
+    "p_site_scope"
+   ],
+   "migration": "202612150023_company_workspace_rpcs",
+   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+  },
+  "company_invitation_resend": {
+   "verified": true,
+   "required": [
+    "p_tenant_id",
+    "p_invitation"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant_id",
+    "p_invitation"
+   ],
+   "migration": "202612150023_company_workspace_rpcs",
+   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+  },
+  "hse_form_from_template": {
+   "verified": true,
+   "required": [
+    "p_tenant",
+    "p_template",
+    "p_title_en",
+    "p_title_ar"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant",
+    "p_template",
+    "p_title_en",
+    "p_title_ar"
+   ],
+   "migration": "202612150024_journey_rpcs",
+   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+  },
+  "hse_form_publish": {
+   "verified": true,
+   "required": [
+    "p_form",
+    "p_revision"
+   ],
+   "optional": [],
+   "sent": [
+    "p_form",
+    "p_revision"
+   ],
+   "migration": "202612150024_journey_rpcs",
+   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+  },
+  "hse_finding_set_status": {
+   "verified": true,
+   "required": [
+    "p_finding",
+    "p_status",
+    "p_note"
+   ],
+   "optional": [
+    "p_revision"
+   ],
+   "sent": [
+    "p_finding",
+    "p_status",
+    "p_note",
+    "p_revision"
+   ],
+   "migration": "202612150024_journey_rpcs",
+   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+  },
+  "hse_action_create": {
+   "verified": true,
+   "required": [
+    "p_finding",
+    "p_title_en",
+    "p_title_ar",
+    "p_scope_en",
+    "p_priority",
+    "p_assignee",
+    "p_reviewer",
+    "p_due_date"
+   ],
+   "optional": [],
+   "sent": [
+    "p_finding",
+    "p_title_en",
+    "p_title_ar",
+    "p_scope_en",
+    "p_priority",
+    "p_assignee",
+    "p_reviewer",
+    "p_due_date"
+   ],
+   "migration": "202612150024_journey_rpcs",
+   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+  },
+  "hse_action_transition": {
+   "verified": true,
+   "required": [
+    "p_action",
+    "p_to",
+    "p_note",
+    "p_reason",
+    "p_attach_evidence",
+    "p_revision"
+   ],
+   "optional": [],
+   "sent": [
+    "p_action",
+    "p_to",
+    "p_note",
+    "p_reason",
+    "p_attach_evidence",
+    "p_revision"
+   ],
+   "migration": "202612150019_hse_action_transition",
+   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+  },
+  "hse_inspection_start": {
+   "verified": true,
+   "required": [
+    "p_tenant",
+    "p_form",
+    "p_site",
+    "p_facility_area",
+    "p_inspector"
+   ],
+   "optional": [
+    "p_title_en"
+   ],
+   "sent": [
+    "p_tenant",
+    "p_form",
+    "p_site",
+    "p_facility_area",
+    "p_inspector",
+    "p_title_en"
+   ],
+   "migration": "202612150024_journey_rpcs",
+   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+  },
+  "hse_inspection_save_responses": {
+   "verified": true,
+   "required": [
+    "p_inspection",
+    "p_responses",
+    "p_revision"
+   ],
+   "optional": [],
+   "sent": [
+    "p_inspection",
+    "p_responses",
+    "p_revision"
+   ],
+   "migration": "202612150024_journey_rpcs",
+   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+  },
+  "hse_inspection_submit": {
+   "verified": true,
+   "required": [
+    "p_inspection",
+    "p_responses",
+    "p_revision"
+   ],
+   "optional": [],
+   "sent": [
+    "p_inspection",
+    "p_responses",
+    "p_revision"
+   ],
+   "migration": "202612150024_journey_rpcs",
+   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
+  },
+  "hse_dashboard_company_home": {
+   "verified": true,
+   "required": [
+    "p_tenant"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant"
+   ],
+   "migration": "SCHEMA.md §3 (database PR)",
+   "source": "this backend's requirement"
+  },
+  "hse_dashboard_overview": {
+   "verified": true,
+   "required": [
+    "p_tenant",
+    "p_site"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant",
+    "p_site"
+   ],
+   "migration": "SCHEMA.md §3 (database PR)",
+   "source": "this backend's requirement"
+  },
+  "report_rows": {
+   "verified": true,
+   "required": [
+    "p_tenant",
+    "p_dataset",
+    "p_site"
+   ],
+   "optional": [],
+   "sent": [
+    "p_tenant",
+    "p_dataset",
+    "p_site"
+   ],
+   "migration": "SCHEMA.md §3 (database PR)",
+   "source": "this backend's requirement"
   }
+ }
 }
