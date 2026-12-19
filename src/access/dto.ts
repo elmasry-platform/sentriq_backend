@@ -25,6 +25,24 @@ export class UpdateAccessRuleDto {
   @IsOptional() @IsString() @MinLength(3) @MaxLength(500) explicitDenyReason?: string;
 }
 
+export class CreateAccessRuleDto {
+  @IsUUID() personId!: string;
+  /**
+   * The catalogue key, deliberately not a closed list here: the database function refuses a key the catalogue does
+   * not carry, and the catalogue is the only list that stays true as capabilities are added.
+   */
+  @IsString() @MinLength(1) @MaxLength(120) capabilityKey!: string;
+  /** `company` when omitted. `site` and `task` need scopeId, which the function checks against this tenant. */
+  @IsOptional() @IsIn(['company', 'site', 'task']) scopeType?: 'company' | 'site' | 'task';
+  @IsOptional() @IsUUID() scopeId?: string;
+  /** `inherited` is not offered: creating an inherited rule deletes the row, and that is the PATCH route's job. */
+  @IsIn(['allowed', 'denied']) rule!: 'allowed' | 'denied';
+  /** Required when the rule is `denied` (SPEC S07). */
+  @IsOptional() @IsString() @MinLength(3) @MaxLength(500) explicitDenyReason?: string;
+  /** Optional `YYYY-MM-DD`. An expired row refuses rather than grants (the precedence 202612150005 documents). */
+  @IsOptional() @IsString() @MaxLength(10) expiresAt?: string;
+}
+
 export class ListInvitationsQuery {
   /** The pre-journey spelling of the same tenant (CONTRACT §0 carries it in X-Tenant-Id; both are accepted, never two different ones). */
   @IsOptional() @IsString() @MaxLength(40) tenantId?: string;
