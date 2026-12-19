@@ -33,19 +33,42 @@ describe('company access, invitations and the module view (CONTRACT §4.3)', () 
     const res = await patch(`/v1/access-rules/${R}`, { rule: 'denied' });
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('deny_reason_required');
-    expect(h.rpc.filter((c) => c.fn === 'set_company_access_rule')).toHaveLength(0);
+    expect(h.rpc.filter((c) => c.fn === 'company_access_rule_set')).toHaveLength(0);
   });
 
-  it('a denied rule with a reason is written through the database function', async () => {
-    h.setRows({ v_company_access_rules: [{ id: R, rule: 'denied', explicit_deny_reason: 'Separation of duties' }] });
+  it('a denied rule with a reason is written through the one writer the create uses', async () => {
+    const row = { id: R, person_id: P, capability_key: 'manage_inspections', scope_type: 'company', scope_id: null, expires_at: '2027-01-31', rule: 'allowed' };
+    h.setRows({ v_company_access_rules: [{ ...row, rule: 'denied', explicit_deny_reason: 'Separation of duties' }] });
     const res = await patch(`/v1/access-rules/${R}`, { rule: 'denied', explicitDenyReason: 'Separation of duties' });
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ id: R, rule: 'denied' });
-    expect(h.rpc.find((c) => c.fn === 'set_company_access_rule')?.args).toEqual({ p_rule: R, p_rule_state: 'denied', p_reason: 'Separation of duties' });
+    // One writer owns the table: the PATCH goes through company_access_rule_set, addressed by the row's own identity,
+    // and carries the rule's expiry forward so a state change never silently drops it.
+    expect(h.rpc.find((c) => c.fn === 'company_access_rule_set')?.args).toEqual({
+      p_tenant_id: T,
+      p_person_id: P,
+      p_capability_key: 'manage_inspections',
+      p_scope_type: 'company',
+      p_scope_id: null,
+      p_rule: 'denied',
+      p_reason: 'Separation of duties',
+      p_expires_at: '2027-01-31',
+    });
+    expect(h.rpc.filter((c) => c.fn === 'set_company_access_rule')).toHaveLength(0);
+  });
+
+  it('setting a rule back to inherited deletes it through the same function', async () => {
+    h.setRows({ v_company_access_rules: [{ id: R, person_id: P, capability_key: 'manage_inspections', scope_type: 'company', scope_id: null, rule: 'allowed' }] });
+    const res = await patch(`/v1/access-rules/${R}`, { rule: 'inherited' });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ id: R, personId: P, capabilityKey: 'manage_inspections', rule: 'inherited' });
+    expect(h.rpc.find((c) => c.fn === 'company_access_rule_set')?.args).toMatchObject({ p_person_id: P, p_capability_key: 'manage_inspections', p_rule: 'inherited', p_reason: null });
+    expect(h.rpc.filter((c) => c.fn === 'set_company_access_rule')).toHaveLength(0);
   });
 
   it('a scope the database cannot grant is 409 scope_not_grantable', async () => {
-    h.setRpc((fn) => { if (fn === 'set_company_access_rule') throw new PostgrestError(400, 'P0001', 'scope_not_grantable'); return null; });
+    h.setRows({ v_company_access_rules: [{ id: R, person_id: P, capability_key: 'verify_critical_closure', scope_type: 'task', scope_id: null, rule: 'inherited' }] });
+    h.setRpc((fn) => { if (fn === 'company_access_rule_set') throw new PostgrestError(400, 'P0001', 'scope_not_grantable'); return null; });
     const res = await patch(`/v1/access-rules/${R}`, { rule: 'allowed' });
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('scope_not_grantable');

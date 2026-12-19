@@ -963,16 +963,6 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_definer',
     classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
-  set_company_access_rule: {
-    kind: 'rpc',
-    caller: 'backend',
-    migration: '202612150023_company_workspace_rpcs (database PR #47, 66d0443)',
-    status: 'on_test',
-    args: ['p_rule', 'p_rule_state', 'p_reason'],
-    requiredGrant: 'authenticated',
-    securityModel: 'security_definer',
-    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
-  },
   company_access_rule_set: {
     kind: 'rpc',
     caller: 'backend',
