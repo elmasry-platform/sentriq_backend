@@ -5,6 +5,9 @@ import { PostgrestError } from '../supabase/postgrest.service';
 const T = '33333333-3333-4333-8333-333333333333';
 const R = '2f42ca82-3c8d-45ac-8565-1eeb13e44ae3';
 const P = '2f52f0c1-90c1-4546-ad66-f51dc3a03635';
+// The membership the person carries: what the access-rule functions key on.
+const M = '9c1f6b0a-3d2e-4b7f-9a55-1f0d2c3b4a69';
+const personRow = { id: P, membership_id: M };
 
 describe('company access, invitations and the module view (CONTRACT §4.3)', () => {
   let h: Harness;
@@ -17,16 +20,18 @@ describe('company access, invitations and the module view (CONTRACT §4.3)', () 
   const post = (path: string, body?: unknown) => request(h.app.getHttpServer()).post(path).set('Authorization', 'Bearer tok').set('X-Tenant-Id', T).send(body as object);
 
   it('lists the rules of one person with the bilingual labels and the deny reason', async () => {
-    h.setRows({ v_company_access_rules: [{ id: R, person_id: P, capability_key: 'verify_critical_closure', capability_label: 'Verify critical closure', capability_label_ar: 'اعتماد الإغلاق الحرج', scope_type: 'task', scope_detail: 'Critical and high only', scope_detail_ar: 'الحرج والمرتفع فقط', rule: 'denied', explicit_deny_reason: 'Separation of duties', explicit_deny_reason_ar: 'فصل المهام' }] });
+    h.setRows({ v_people: [personRow], v_company_access_rules: [{ id: R, person_id: M, capability_key: 'verify_critical_closure', capability_label: 'Verify critical closure', capability_label_ar: 'اعتماد الإغلاق الحرج', scope_type: 'task', scope_detail: 'Critical and high only', scope_detail_ar: 'الحرج والمرتفع فقط', rule: 'denied', explicit_deny_reason: 'Separation of duties', explicit_deny_reason_ar: 'فصل المهام' }] });
     const res = await get(`/v1/access-rules?personId=${P}`);
     expect(res.status).toBe(200);
     expect(res.body.items[0]).toMatchObject({ capabilityKey: 'verify_critical_closure', capabilityLabelAr: 'اعتماد الإغلاق الحرج', rule: 'denied', explicitDenyReasonAr: 'فصل المهام' });
 
     // Every catalogue key has an Arabic name (label_ar is NOT NULL), so the screen shows it with the key beside it.
-    h.setRows({ v_company_access_rules: [{ id: R, person_id: P, capability_key: 'export', capability_label: 'Export', capability_label_ar: 'التصدير', scope_type: 'company', rule: 'allowed' }] });
+    h.setRows({ v_people: [personRow], v_company_access_rules: [{ id: R, person_id: M, capability_key: 'export', capability_label: 'Export', capability_label_ar: 'التصدير', scope_type: 'company', rule: 'allowed' }] });
     const named = await get(`/v1/access-rules?personId=${P}`);
     expect(named.body.items[0]).toMatchObject({ capabilityKey: 'export', capabilityLabel: 'Export', capabilityLabelAr: 'التصدير' });
-    expect(h.sel[0].query).toMatchObject({ workspaceId: `eq.${T}`, person_id: `eq.${P}` });
+    // The read resolves the person to the membership before it filters, so the screen's person id works.
+    expect(h.sel[0].query).toMatchObject({ workspaceId: `eq.${T}`, id: `eq.${P}` });
+    expect(h.sel[1].query).toMatchObject({ workspaceId: `eq.${T}`, person_id: `eq.${M}` });
   });
 
   it('a rule set to denied without a reason is refused before the database', async () => {
@@ -37,7 +42,7 @@ describe('company access, invitations and the module view (CONTRACT §4.3)', () 
   });
 
   it('a denied rule with a reason is written through the one writer the create uses', async () => {
-    const row = { id: R, person_id: P, capability_key: 'manage_inspections', scope_type: 'company', scope_id: null, expires_at: '2027-01-31', rule: 'allowed' };
+    const row = { id: R, person_id: M, capability_key: 'manage_inspections', scope_type: 'company', scope_id: null, expires_at: '2027-01-31', rule: 'allowed' };
     h.setRows({ v_company_access_rules: [{ ...row, rule: 'denied', explicit_deny_reason: 'Separation of duties' }] });
     const res = await patch(`/v1/access-rules/${R}`, { rule: 'denied', explicitDenyReason: 'Separation of duties' });
     expect(res.status).toBe(200);
@@ -46,7 +51,7 @@ describe('company access, invitations and the module view (CONTRACT §4.3)', () 
     // and carries the rule's expiry forward so a state change never silently drops it.
     expect(h.rpc.find((c) => c.fn === 'company_access_rule_set')?.args).toEqual({
       p_tenant_id: T,
-      p_person_id: P,
+      p_person_id: M,
       p_capability_key: 'manage_inspections',
       p_scope_type: 'company',
       p_scope_id: null,
@@ -83,13 +88,13 @@ describe('company access, invitations and the module view (CONTRACT §4.3)', () 
 
   it('creates a rule through the database function and answers it with the catalogue names', async () => {
     h.setRpc((fn) => (fn === 'company_access_rule_set' ? { id: R } : null));
-    h.setRows({ v_company_access_rules: [{ id: R, person_id: P, capability_key: 'manage_inspections', capability_label: 'Manage inspections', capability_label_ar: 'إدارة التفتيشات', scope_type: 'company', rule: 'allowed' }] });
+    h.setRows({ v_people: [personRow], v_company_access_rules: [{ id: R, person_id: M, capability_key: 'manage_inspections', capability_label: 'Manage inspections', capability_label_ar: 'إدارة التفتيشات', scope_type: 'company', rule: 'allowed' }] });
     const res = await post('/v1/access-rules', { personId: P, capabilityKey: 'manage_inspections', rule: 'allowed' });
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({ id: R, capabilityKey: 'manage_inspections', capabilityLabelAr: 'إدارة التفتيشات', rule: 'allowed' });
     expect(h.rpc.find((c) => c.fn === 'company_access_rule_set')?.args).toEqual({
       p_tenant_id: T,
-      p_person_id: P,
+      p_person_id: M,
       p_capability_key: 'manage_inspections',
       p_scope_type: 'company',
       p_scope_id: null,
@@ -103,6 +108,15 @@ describe('company access, invitations and the module view (CONTRACT §4.3)', () 
     const res = await post('/v1/access-rules', { personId: P, capabilityKey: 'manage_inspections', rule: 'denied' });
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('deny_reason_required');
+    expect(h.rpc.filter((c) => c.fn === 'company_access_rule_set')).toHaveLength(0);
+  });
+
+  it('a person with no membership in the company is refused with its own code, not not_found', async () => {
+    h.setRows({ v_people: [{ id: P, membership_id: null }] });
+    const res = await post('/v1/access-rules', { personId: P, capabilityKey: 'manage_inspections', rule: 'allowed' });
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('person_without_membership');
+    expect(res.body.error.messageAr).toBeTruthy();
     expect(h.rpc.filter((c) => c.fn === 'company_access_rule_set')).toHaveLength(0);
   });
 
