@@ -973,6 +973,16 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_definer',
     classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
+  company_access_rule_set: {
+    kind: 'rpc',
+    caller: 'backend',
+    migration: '202612180112_company_access_rule_set (database PR #88, 3b94b41)',
+    status: 'on_test',
+    args: ['p_tenant_id', 'p_person_id', 'p_capability_key', 'p_scope_type', 'p_scope_id', 'p_rule', 'p_reason', 'p_expires_at'],
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
+  },
   company_invitation_create: {
     kind: 'rpc',
     caller: 'backend',

@@ -58,6 +58,38 @@ describe('company access, invitations and the module view (CONTRACT §4.3)', () 
     expect(res.body.error.code).toBe('capability_denied');
   });
 
+  it('creates a rule through the database function and answers it with the catalogue names', async () => {
+    h.setRpc((fn) => (fn === 'company_access_rule_set' ? { id: R } : null));
+    h.setRows({ v_company_access_rules: [{ id: R, person_id: P, capability_key: 'manage_inspections', capability_label: 'Manage inspections', capability_label_ar: 'إدارة التفتيشات', scope_type: 'company', rule: 'allowed' }] });
+    const res = await post('/v1/access-rules', { personId: P, capabilityKey: 'manage_inspections', rule: 'allowed' });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ id: R, capabilityKey: 'manage_inspections', capabilityLabelAr: 'إدارة التفتيشات', rule: 'allowed' });
+    expect(h.rpc.find((c) => c.fn === 'company_access_rule_set')?.args).toEqual({
+      p_tenant_id: T,
+      p_person_id: P,
+      p_capability_key: 'manage_inspections',
+      p_scope_type: 'company',
+      p_scope_id: null,
+      p_rule: 'allowed',
+      p_reason: null,
+      p_expires_at: null,
+    });
+  });
+
+  it('a new deny without a reason is refused before the database', async () => {
+    const res = await post('/v1/access-rules', { personId: P, capabilityKey: 'manage_inspections', rule: 'denied' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('deny_reason_required');
+    expect(h.rpc.filter((c) => c.fn === 'company_access_rule_set')).toHaveLength(0);
+  });
+
+  it('creating a rule needs manage_company_access', async () => {
+    h.setAuthorize(false);
+    const res = await post('/v1/access-rules', { personId: P, capabilityKey: 'manage_inspections', rule: 'allowed' });
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('capability_denied');
+  });
+
   it('lists and creates company invitations', async () => {
     h.setRows({ v_company_invitations: [{ id: P, recipient_name: 'Nour', email: 'nour@northstar.demo', role_label: 'Inspector', site_scope: 'NSM-PN', issued_date: '2026-12-15', expires_date: '2026-12-29', status: 'pending' }] });
     const list = await get('/v1/company-invitations?status=pending');

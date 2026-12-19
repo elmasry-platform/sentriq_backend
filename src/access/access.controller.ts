@@ -4,7 +4,7 @@ import { CapabilityGuard, RequireCapability } from '../common/capability.guard';
 import { tenantIdOf } from '../common/tenant';
 import { AuthenticatedRequest, SupabaseAuthGuard } from '../identity/supabase-auth.guard';
 import { AccessService } from './access.service';
-import { CreateInvitationDto, ListAccessRulesQuery, ListInvitationsQuery, UpdateAccessRuleDto } from './dto';
+import { CreateAccessRuleDto, CreateInvitationDto, ListAccessRulesQuery, ListInvitationsQuery, UpdateAccessRuleDto } from './dto';
 
 const tok = (r: AuthenticatedRequest) => r.accessToken as string;
 const tenant = (r: AuthenticatedRequest) => tenantIdOf(r);
@@ -34,6 +34,18 @@ export class AccessController {
   @RequireCapability('manage_company_access', 'write')
   updateRule(@Req() r: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() d: UpdateAccessRuleDto) {
     return this.s.updateRule(tok(r), tenant(r), id, d);
+  }
+
+  /**
+   * Create the rule the Access screen shows. api.company_access_rule_set is the only writer, so authority
+   * (iam.access_rules.manage), the deny reason, the catalogue key, the scope target and the expiry are all decided
+   * there, and a refusal arrives as the same capability_denied or validation_failed every other route answers.
+   */
+  @Post('access-rules')
+  @HttpCode(201)
+  @RequireCapability('manage_company_access', 'write')
+  createRule(@Req() r: AuthenticatedRequest, @Body() d: CreateAccessRuleDto) {
+    return this.s.createRule(tok(r), tenant(r), d);
   }
 
   @Get('company-invitations')
