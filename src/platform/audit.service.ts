@@ -35,8 +35,8 @@ export class PlatformAuditService {
   constructor(private readonly pg: PostgrestService) {}
 
   /**
-   * Read-only. Two views an operator can already read: `v_audit_events` carries the event, `v_platform_operators`
-   * carries the identity and platform role of every operator. Joining them here means the console shows a real actor
+   * Read-only. Three views an operator can read: `v_platform_audit_events` carries the platform-plane event
+   * (action_key like platform.%), `v_platform_operators` carries the identity and platform role of every operator. Joining them here means the console shows a real actor
    * instead of a bare uuid, and nothing is written to the database to make the screen work.
    *
    * There is no mutation path: this service only ever calls `select`, and the table behind the view has no write
@@ -47,7 +47,7 @@ export class PlatformAuditService {
     const query: Record<string, string> = { select: '*', order: 'at.desc', limit: String(limit) };
     if (q.action) query.action = `eq.${q.action}`;
 
-    const rows = await this.pg.select<Record<string, unknown>[]>('v_audit_events', query, accessToken);
+    const rows = await this.pg.select<Record<string, unknown>[]>('v_platform_audit_events', query, accessToken);
     if (rows.length === 0) return [];
 
     const [operators, companies] = await Promise.all([
