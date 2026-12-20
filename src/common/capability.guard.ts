@@ -65,13 +65,6 @@ export const RequireCapability = (capabilityKey: string, action: CapabilityActio
 export const RequirePlatformOperator = (action: CapabilityAction = 'read') =>
   SetMetadata(CAPABILITY, { capabilityKey: PLATFORM_CAPABILITY_KEY, action, tenantScoped: false } satisfies CapabilityRequirement);
 
-/**
- * The answers `api.effective_permission` gives when a rule row in `iam.company_access_rules` refuses the caller
- * (SPEC §4.3's precedence, evaluated in the database). Any other refusal is `inherited_deny`: no rule row exists and
- * the caller's role bindings grant nothing, which is the case `api.authorize` answers precisely.
- */
-const RULE_DENIALS = new Set(['expired', 'task_deny_overrides_broader_allow', 'explicit_deny']);
-
 /** A request that remembers the membership it resolved, so a guard and a handler never ask twice. */
 interface CapabilityRequest extends AuthenticatedRequest {
   membershipId?: string | null;
@@ -116,12 +109,10 @@ export class CapabilityGuard implements CanActivate {
 
     const tenantId = tenantIdOf(req);
     const membershipId = await this.membershipId(req, accessToken, tenantId);
-    if (membershipId) {
-      const verdict = await this.effectivePermission(accessToken, membershipId, tenantId, capability);
-      if (verdict.allowed) return true;
-      if (verdict.refused) throw apiError('capability_denied');
-    }
-    if (await this.allowedByRole(accessToken, tenantId, capability, requirement.action)) return true;
+    // One round trip for the whole route question. api.route_authorize() asks api.effective_permission and
+    // api.authorize in that order and with the precedence this guard used to apply by hand, so the answer is the same
+    // one the two separate calls gave - it just does not resolve the permission catalogue twice per request.
+    if (await this.routeAuthorize(accessToken, tenantId, membershipId, capability, requirement.action)) return true;
     throw apiError('capability_denied');
   }
 
@@ -142,28 +133,31 @@ export class CapabilityGuard implements CanActivate {
     return req.membershipId;
   }
 
-  /** `api.effective_permission` returns `(allowed, reason_key)`. `refused` is true only for a rule row's refusal. */
-  private async effectivePermission(
+  /**
+   * The composed route question: `api.route_authorize` answers the guard's two questions in one call. The database
+   * applies the precedence this guard used to apply here - an allow row opens the call, a rule row's refusal closes it,
+   * and `inherited_deny` hands the decision to the role model with the request's action. Anything other than a literal
+   * `true` denies.
+   */
+  private async routeAuthorize(
     accessToken: string,
-    membershipId: string,
     tenantId: string,
+    membershipId: string | null,
     capability: string,
-  ): Promise<{ allowed: boolean; refused: boolean }> {
+    action: CapabilityAction,
+  ): Promise<boolean> {
     let raw: unknown;
     try {
       raw = await this.postgrest.rpc<unknown>(
-        'effective_permission',
-        { p_person: membershipId, p_tenant: tenantId, p_capability: capability, p_scope_type: 'company', p_scope_id: null },
+        'route_authorize',
+        { p_tenant: tenantId, p_membership: membershipId, p_capability: capability, p_action: action },
         accessToken,
       );
     } catch (e) {
       throw mapDbError(e, this.logger);
     }
-    const row = (Array.isArray(raw) ? raw[0] : raw) as { allowed?: unknown; reason_key?: unknown } | null | undefined;
-    if (!row) return { allowed: false, refused: false };
-    if (row.allowed === true) return { allowed: true, refused: false };
-    const reason = typeof row.reason_key === 'string' ? row.reason_key : '';
-    return { allowed: false, refused: RULE_DENIALS.has(reason) };
+    const row = (Array.isArray(raw) ? raw[0] : raw) as { allowed?: unknown } | null | undefined;
+    return row?.allowed === true;
   }
 
   private async allowedByRole(

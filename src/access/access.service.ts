@@ -4,7 +4,7 @@ import { mapDbError } from '../common/db-errors';
 import { field } from '../common/row';
 import { PostgrestService } from '../supabase/postgrest.service';
 import { entitlementDto, exceptionDto, EntitlementDto, ExceptionDtoOut } from '../platform/companies.service';
-import { CreateInvitationDto, ListAccessRulesQuery, ListInvitationsQuery, UpdateAccessRuleDto } from './dto';
+import { CreateAccessRuleDto, CreateInvitationDto, ListAccessRulesQuery, ListInvitationsQuery, UpdateAccessRuleDto } from './dto';
 
 export interface AccessRuleDto {
   id: string | null;
@@ -89,8 +89,8 @@ export function companyInvitationDto(row: Record<string, unknown>): CompanyInvit
 
 /**
  * CONTRACT.md §4.3: the Company Access screen's rules and invitations, and the read-only module view. Every write is a
- * database function: `set_company_access_rule` (SCHEMA §3.1) refuses a deny without a reason and a scope it cannot
- * grant, and the invitation functions keep the 14-day expiry (SPEC §7.6) in one place.
+ * database function: `company_access_rule_set` (202612180112) refuses a deny without a reason, a key the catalogue does
+ * not carry and a scope it cannot grant, and the invitation functions keep the 14-day expiry (SPEC §7.6) in one place.
  */
 @Injectable()
 export class AccessService {
@@ -99,17 +99,100 @@ export class AccessService {
 
   async accessRules(accessToken: string, tenantId: string, q: ListAccessRulesQuery): Promise<AccessRuleDto[]> {
     const query: Record<string, string> = { workspaceId: `eq.${tenantId}`, select: '*', order: 'capability_key.asc' };
-    if (q.personId) query.person_id = `eq.${q.personId}`;
+    if (q.personId) {
+      // The screen holds a person id; the rules are keyed on the membership. A person with no membership carries no
+      // rules, so the answer is an empty list rather than a refusal: reading is not the place to argue about that.
+      const membership = await this.membershipOf(accessToken, tenantId, q.personId);
+      if (!membership) return [];
+      query.person_id = `eq.${membership}`;
+    }
     const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_company_access_rules', query, accessToken));
     return rows.map(accessRuleDto);
   }
 
+  /**
+   * The journey is people-centric: GET /v1/people hands out person ids, and every other screen names a person. The
+   * access-rule functions key their subject on the membership, which the rest of the API never exposes. Resolve one to
+   * the other here, once, so no caller has to know the difference. Null means the person exists but carries no
+   * membership in this company - the honest state for a directory entry that has not been given access yet.
+   */
+  private async membershipOf(accessToken: string, tenantId: string, personId: string): Promise<string | null> {
+    const rows = await this.run(
+      this.pg.select<Record<string, unknown>[]>('v_people', { workspaceId: `eq.${tenantId}`, id: `eq.${personId}`, select: 'id,membership_id', limit: '1' }, accessToken),
+    );
+    const row = rows[0];
+    if (!row) throw apiError('not_found');
+    return field(row, 'membership_id', 'membershipId');
+  }
+
+  /**
+   * PATCH /v1/access-rules/:id: the same writer the create uses. api.company_access_rule_set (202612180112) owns
+   * iam.company_access_rules, so `inherited` means one thing on both routes - the row is deleted and the person drops
+   * off the list - instead of the third stored state api.set_company_access_rule leaves behind. That older function is
+   * left in place for whatever else calls it; this route no longer does.
+   */
   async updateRule(accessToken: string, tenantId: string, id: string, d: UpdateAccessRuleDto): Promise<AccessRuleDto> {
     const reason = d.explicitDenyReason?.trim() || null;
     if (d.rule === 'denied' && !reason) throw apiError('deny_reason_required');
-    await this.run(
-      this.pg.rpcSingle<null>('set_company_access_rule', { p_rule: id, p_rule_state: d.rule, p_reason: reason }, accessToken),
+    const current = await this.run(
+      this.pg.select<Record<string, unknown>[]>('v_company_access_rules', { workspaceId: `eq.${tenantId}`, id: `eq.${id}`, select: '*', limit: '1' }, accessToken),
     );
+    const existing = current[0];
+    if (!existing) throw apiError('not_found');
+    const rule = accessRuleDto(existing);
+    await this.run(
+      this.pg.rpcSingle<Record<string, unknown>>('company_access_rule_set', {
+        p_tenant_id: tenantId,
+        p_person_id: rule.personId,
+        p_capability_key: rule.capabilityKey,
+        p_scope_type: rule.scopeType ?? 'company',
+        p_scope_id: field(existing, 'scope_id', 'scopeId'),
+        p_rule: d.rule,
+        p_reason: reason,
+        // The rule keeps its own expiry across a state change: the function rewrites expires_at from this argument.
+        p_expires_at: field(existing, 'expires_at', 'expiresAt'),
+      }, accessToken),
+    );
+    // The row is gone once inherited is written, so the answer is the rule the screen asked for rather than a re-read.
+    if (d.rule === 'inherited') {
+      return { ...rule, rule: 'inherited', explicitDenyReason: null, explicitDenyReasonAr: null };
+    }
+    const rows = await this.run(
+      this.pg.select<Record<string, unknown>[]>('v_company_access_rules', { workspaceId: `eq.${tenantId}`, id: `eq.${id}`, select: '*', limit: '1' }, accessToken),
+    );
+    const row = rows[0];
+    if (!row) throw apiError('not_found');
+    return accessRuleDto(row);
+  }
+
+  /**
+   * POST /v1/access-rules: create the rule the screen shows. api.company_access_rule_set (202612180112) is the only
+   * writer. It checks iam.access_rules.manage through private.journey_can, refuses a deny without a reason, a key the
+   * catalogue does not carry, and a person who is not a membership of this company, and stores the expiry as given.
+   * The write answers the new row's id, and the row itself is read back through the same view the list uses so the
+   * response carries the catalogue's names rather than a second spelling of them.
+   */
+  async createRule(accessToken: string, tenantId: string, d: CreateAccessRuleDto): Promise<AccessRuleDto> {
+    const reason = d.explicitDenyReason?.trim() || null;
+    if (d.rule === 'denied' && !reason) throw apiError('deny_reason_required');
+    const membership = await this.membershipOf(accessToken, tenantId, d.personId);
+    // The person exists in the directory but has no access to the company, so there is no membership to carry a rule.
+    // Refused with its own code, because "not found" would be a lie about a person the caller can see.
+    if (!membership) throw apiError('person_without_membership');
+    const created = await this.run(
+      this.pg.rpcSingle<Record<string, unknown>>('company_access_rule_set', {
+        p_tenant_id: tenantId,
+        p_person_id: membership,
+        p_capability_key: d.capabilityKey,
+        p_scope_type: d.scopeType ?? 'company',
+        p_scope_id: d.scopeId ?? null,
+        p_rule: d.rule,
+        p_reason: reason,
+        p_expires_at: d.expiresAt ?? null,
+      }, accessToken),
+    );
+    const id = field(created, 'id');
+    if (!id) throw apiError('not_found');
     const rows = await this.run(
       this.pg.select<Record<string, unknown>[]>('v_company_access_rules', { workspaceId: `eq.${tenantId}`, id: `eq.${id}`, select: '*', limit: '1' }, accessToken),
     );

@@ -1,7 +1,7 @@
 import { execFileSync } from 'child_process';
 import { join } from 'path';
 import { ConflictException, ForbiddenException, HttpException, NotFoundException, UnprocessableEntityException, ValidationPipe } from '@nestjs/common';
-import { PostgrestError, PostgrestService } from './supabase/postgrest.service';
+import { PostgrestError, PostgrestService, LIST_READ_TIMEOUT_MS } from './supabase/postgrest.service';
 import { StorageService } from './supabase/storage.service';
 import { FormsService } from './forms/forms.service';
 import { EvidenceService } from './evidence/evidence.service';
@@ -305,6 +305,8 @@ describe('HSE Readiness Remediation Regression Suite (mocked unit tests, no live
         'v_inspections',
         expect.objectContaining({ workspaceId: `eq.${TENANT}`, inspectorMembershipId: `eq.${MEMBER_ID}` }),
         'tok-inspector',
+        'api',
+        LIST_READ_TIMEOUT_MS,
       );
 
       const selectEmpty = jest.fn().mockResolvedValueOnce([]);

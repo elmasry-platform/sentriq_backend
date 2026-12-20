@@ -176,11 +176,27 @@ export class CapabilitiesService {
       }
     }
 
-    // No active membership in the tenant the caller asked about is a refusal, not an empty profile: an envelope with
-    // items: [] would read as "this company grants nothing" and hide the difference between a closed door and a company
-    // with no capabilities. It is the same answer api.my_capabilities gives (42501), in the same shape the route uses.
-    if (!row || row.status !== 'active') {
+    // A membership that exists and is not active is a closed door on its own terms: suspended, invited, revoked. It is
+    // refused here and the database is not asked, so nothing about an entry can reopen it.
+    if (row && row.status !== 'active') {
       throw new ForbiddenException({ code: 'capability_denied' });
+    }
+
+    // No membership row at all. That is the design for a platform operator, and it is also the platform owner's own
+    // shape, so the view cannot tell "not a member, go away" from "entered this company read-only". Only the database
+    // can: api.my_capabilities answers the owner's read-only envelope while an unexpired entry session exists for this
+    // operator and this company, and raises 42501 when there is none, which rethrow turns into the same 403 as before.
+    // The question is therefore asked, and the answer is whatever the gate says - never a rule invented here.
+    if (!row) {
+      const items = await this.envelope(accessToken, tenantId, scope);
+      return {
+        user: { id: user.id, email: user.email },
+        tenantId,
+        membership: null,
+        entitlements: null,
+        items,
+        delegatedSiteIds: [],
+      };
     }
 
     const items = await this.envelope(accessToken, tenantId, scope);
