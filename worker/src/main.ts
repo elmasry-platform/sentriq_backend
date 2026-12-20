@@ -6,7 +6,7 @@ import { stdoutLogger } from './log';
 import { acquireLock } from './lock';
 import { runOnce } from './run';
 import { DbClient } from './rpc';
-import { createScanner } from './scanner';
+import { createScanner, MalwareScanner } from './scanner';
 import { HttpStorage } from './storage';
 
 /**
@@ -22,6 +22,9 @@ async function main(): Promise<number> {
   const apply = mode.apply;
   if (mode.downgraded) stdoutLogger('apply_downgraded_to_dry_run', { reason: 'WORKER_APPLY_not_yes' });
   let cfg; try { cfg = loadConfig(process.env); } catch (e) { stdoutLogger('config_error', { reason: String((e as Error).message).replace(/[^a-z0-9_:]/gi, '').slice(0, 64) }); return 1; }
+  // Layer 2 is mandatory: a scanner that cannot be built stops the run here, before the lock, the database or any Storage call.
+  let scanner: MalwareScanner;
+  try { scanner = createScanner(cfg); } catch (e) { stdoutLogger('config_error', { reason: String((e as Error).message).replace(/[^a-z0-9_:]/gi, '').slice(0, 64) }); return 1; }
   const release = acquireLock(process.env.WORKER_LOCK_PATH || join(tmpdir(), 'sentriq-evidence-worker.lock'));
   if (!release) { stdoutLogger('lock_held', {}); return 3; }
   let db: DbClient | undefined;
@@ -30,7 +33,6 @@ async function main(): Promise<number> {
     const { Client } = require('pg') as { Client: new (c: { connectionString: string; ssl: boolean | { rejectUnauthorized: boolean }; connectionTimeoutMillis: number }) => DbClient & { connect(): Promise<void> } };
     const c = new Client({ connectionString: cfg.databaseUrl, ssl: { rejectUnauthorized: true }, connectionTimeoutMillis: 10000 });
     await c.connect(); db = c;
-    const scanner = createScanner(cfg);
     const s = await runOnce(db, new HttpStorage(cfg.supabaseUrl, cfg.storageToken), stdoutLogger, {
       apply,
       scanner,

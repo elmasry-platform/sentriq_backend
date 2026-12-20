@@ -2,14 +2,15 @@ import { createHash } from 'node:crypto';
 import { detectKind, PREFIX_BYTES } from '../../src/evidence/content-signature';
 import { callRpc, DbClient, RpcError } from './rpc';
 import { Logger } from './log';
-import { MalwareScanner } from './scanner';
+import { MalwareScanner, ScanResult } from './scanner';
 import { EVIDENCE_BUCKET, normEtag, QUARANTINE_BUCKET, StorageClient, validKey } from './storage';
 
 /**
  * One run:
  *  1. Two-layer validation of pending files:
  *     - Layer 1: Magic Bytes & declared MIME format validation (`detectKind`). Mismatches report `type_rejected`.
- *     - Layer 2: Malware scanning (`MalwareScanner`, e.g., ClamAV INSTREAM or external scanner service).
+ *     - Layer 2: Malware scanning (`MalwareScanner`, ClamAV INSTREAM or an external scanner service). Mandatory: a run with no
+ *       scanner is refused before any RPC, and a scan that does not return a positive verdict is never reported as clean.
  *       - `clean` -> reports `clean` with SHA-256, size, detected MIME, objectId, and ETag.
  *       - `infected` -> reports `infected` so the file is moved to `sentriq-hse-quarantine`.
  *       - `error` -> fails closed (never reports `clean`, increments `errors` and `scanErrors`, raises alert).
@@ -29,7 +30,8 @@ export interface RunOptions {
   deadlineMs: number;
   now?: () => number;
   refusals?: RefusalStore;
-  scanner?: MalwareScanner;
+  /** Layer 2. Required: a run without a scanner could only report a 'clean' nothing verified, so it is refused. */
+  scanner: MalwareScanner;
 }
 /** Counts, per evidence id, in how many runs in a row the database refused the report. Ids only. Same host only. */
 export interface RefusalStore { load(): Record<string, number>; save(r: Record<string, number>): void }
@@ -56,6 +58,15 @@ export interface Summary {
   alerts: string[];
 }
 const ageMinutes = (iso: unknown, now: number): number | null => { if (typeof iso !== 'string') return null; const t = Date.parse(iso); return Number.isFinite(t) ? Math.max(0, (now - t) / 60000) : null; };
+
+/**
+ * The scanner must see the whole object. Handing it the 4 KB header prefix would let everything after the header through
+ * while the worker still reported `clean` for the whole file, so a missing buffer is a failure, never a fallback.
+ */
+export function fullObjectBytes(got: { bytes?: Uint8Array }): Uint8Array {
+  if (!got.bytes || got.bytes.length === 0) throw new Error('object_bytes_unavailable');
+  return got.bytes;
+}
 
 async function inspect(
   storage: StorageClient,
@@ -96,6 +107,11 @@ async function inspect(
 }
 
 export async function runOnce(db: DbClient, storage: StorageClient, log: Logger, o: RunOptions): Promise<Summary> {
+  // Fail closed before any RPC or Storage read: without a usable scanner there is no Layer 2, and Layer 1 (header check) is not malware scanning.
+  if (!o.scanner || typeof o.scanner.scan !== 'function') {
+    log('refused', { reason: 'scanner_not_configured' });
+    throw new Error('scanner_not_configured');
+  }
   const now = o.now ?? Date.now; const start = now();
   const s: Summary = {
     mode: o.apply ? 'apply' : 'dry-run',
@@ -132,8 +148,8 @@ export async function runOnce(db: DbClient, storage: StorageClient, log: Logger,
     const a = ageMinutes(r?.createdAt, now()); if (a === null) s.backlogAgeUnknown = true; else oldestPending = Math.max(oldestPending ?? 0, a);
     if (!UUID.test(id) || !UUID.test(String(r.tenantId)) || !validKey(r.storageKey) || typeof r.mimeType !== 'string' || typeof r.fileName !== 'string' || !Number.isSafeInteger(r.sizeBytes) || (r.sizeBytes as number) <= 0 || (r.sizeBytes as number) > MAX_OBJECT_BYTES || !UUID.test(String(r.objectId)) || typeof r.objectEtag !== 'string') { fail('pending_row_refused', new Error('row'), { evidenceId: UUID.test(id) ? id : 'unknown' }); continue; }
     try {
-      const needFullBytes = o.apply || o.scanner !== undefined;
-      const got = await inspect(storage, r.storageKey as string, needFullBytes, o.scanner !== undefined, r.sizeBytes as number, o.objectTimeoutMs, r.objectEtag as string);
+      // The whole object is read in every mode because Layer 2 scans all of it; the SHA-256 is only needed for a report.
+      const got = await inspect(storage, r.storageKey as string, o.apply, true, r.sizeBytes as number, o.objectTimeoutMs, r.objectEtag as string);
       const kind = detectKind(got.prefix);
       const typeOk = kind !== null && KIND_MIME[kind] === (r.mimeType as string).toLowerCase();
 
@@ -149,40 +165,41 @@ export async function runOnce(db: DbClient, storage: StorageClient, log: Logger,
         continue;
       }
 
-      // Layer 2: Malware scan when a MalwareScanner is configured
-      if (o.scanner) {
-        let scanRes;
-        try {
-          scanRes = await o.scanner.scan(got.bytes ?? got.prefix, AbortSignal.timeout(o.objectTimeoutMs));
-        } catch {
-          scanRes = { verdict: 'error' as const, reason: 'scanner_exception' };
-        }
-        if (scanRes.verdict === 'error') {
-          // Fail closed: NEVER report 'clean' when malware scanning cannot be completed.
-          s.scanErrors++;
-          fail('scanner_failed', new Error(scanRes.reason), { evidenceId: id });
-          continue;
-        }
-        if (scanRes.verdict === 'infected') {
-          if (!o.apply) {
-            s.infectedDetected++;
-            log('would_report_infected', { evidenceId: id });
-            continue;
-          }
-          await callRpc(db, 'evidence_worker_report_scan', [
-            r.tenantId,
-            id,
-            'infected',
-            got.sha256,
-            got.size,
-            KIND_MIME[kind as keyof typeof KIND_MIME],
-            r.objectId,
-            r.objectEtag,
-          ]);
+      // Layer 2: malware scan, mandatory. Every outcome other than a positive verdict fails closed.
+      // The scan input is the whole object: if the bytes were not collected this throws and the file is counted as an
+      // error, so the run never scans a prefix and reports clean for the rest.
+      const scanInput = fullObjectBytes(got);
+      let scanRes: ScanResult;
+      try {
+        scanRes = await o.scanner.scan(scanInput, AbortSignal.timeout(o.objectTimeoutMs));
+      } catch {
+        scanRes = { verdict: 'error', reason: 'scanner_exception' };
+      }
+      if (scanRes.verdict === 'error') {
+        // Fail closed: NEVER report 'clean' when malware scanning cannot be completed.
+        s.scanErrors++;
+        fail('scanner_failed', new Error(scanRes.reason), { evidenceId: id });
+        continue;
+      }
+      if (scanRes.verdict === 'infected') {
+        if (!o.apply) {
           s.infectedDetected++;
-          log('reported_infected', { evidenceId: id });
+          log('would_report_infected', { evidenceId: id });
           continue;
         }
+        await callRpc(db, 'evidence_worker_report_scan', [
+          r.tenantId,
+          id,
+          'infected',
+          got.sha256,
+          got.size,
+          KIND_MIME[kind as keyof typeof KIND_MIME],
+          r.objectId,
+          r.objectEtag,
+        ]);
+        s.infectedDetected++;
+        log('reported_infected', { evidenceId: id });
+        continue;
       }
 
       if (!o.apply) {
