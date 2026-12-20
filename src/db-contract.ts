@@ -644,6 +644,15 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_invoker',
     classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
+  v_platform_companies: {
+    kind: 'view',
+    caller: 'backend',
+    migration: '202612150021_api_views (database PR #47, 66d0443)',
+    status: 'on_test',
+    requiredGrant: 'authenticated',
+    securityModel: 'security_invoker',
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
+  },
   v_company_entitlements: {
     kind: 'view',
     caller: 'backend',
@@ -1133,6 +1142,9 @@ export const JOURNEY_PENDING_OBJECTS: readonly string[] = [
   // The composed route question (database PR #71, migration 202612180097). Pending until the deploy-migrations job has
   // applied it and the ledger shows it; the guard is the only caller.
   'route_authorize',
+  // The platform console's read of platform-plane audit rows (migration 202612200020, drafted and unmerged). Pending
+  // until that migration applies; the tenant read boundary beside it is unchanged.
+  'v_platform_audit_events',
 ];
 
 export const pendingDbObjects = () =>
