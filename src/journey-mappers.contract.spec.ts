@@ -21,6 +21,9 @@ const ALLOWED_ALIASES: Record<string, string[]> = {
   // `title` / `description` are the English columns the portal-era views call them; the journey key is the same text.
   titleEn: ['title', 'title_en', 'titleEn'],
   descriptionEn: ['description', 'description_en', 'descriptionEn'],
+  // An action's English work scope: api.hse_action_create writes it into hse.corrective_actions.description, so
+  // `description` and `scope_description_en` are the same text, not a neighbour column.
+  scopeDescriptionEn: ['description', 'scope_description_en', 'scopeDescriptionEn'],
 };
 
 /** snake_case, kebab and camelCase spellings of one column collapse to one key. */
@@ -71,6 +74,8 @@ describe('response mappers never fill one column from another', () => {
       // the English title and description: `title` / `description` are the columns the portal-era views use
       titleEn: ['title', 'title_en', 'titleEn'],
       descriptionEn: ['description', 'description_en', 'descriptionEn'],
+      // an action's English work scope, which api.hse_action_create stores in `description`
+      scopeDescriptionEn: ['description', 'scope_description_en', 'scopeDescriptionEn'],
     });
   });
 
