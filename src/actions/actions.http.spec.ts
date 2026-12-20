@@ -102,6 +102,44 @@ describe('ActionsService', () => {
     expect(out.timeline).toEqual([{ id: 'u1', at: '2026-12-06T21:52:30Z', actorName: 'Ahmed Samir', actorRole: null, actionEn: 'Status set to in progress', note: 'Parts ordered' }]);
   });
 
+  it('names the assignee and the reviewer from the membership the action points at', async () => {
+    const unowned = { ...row, assigneeId: M, assigneeName: null, reviewerId: '99999999-9999-4999-8999-999999999999', reviewerName: null };
+    const reads: Array<{ resource: string; query: Record<string, string> }> = [];
+    const pg = {
+      select: async (resource: string, query: Record<string, string>) => {
+        reads.push({ resource, query });
+        if (resource === 'v_memberships') {
+          return [
+            { membershipId: M, displayName: 'Ahmed Samir' },
+            { membershipId: '99999999-9999-4999-8999-999999999999', displayName: 'Mona Abdelrahman' },
+          ];
+        }
+        return [unowned];
+      },
+    } as unknown as PostgrestService;
+
+    const out = await new ActionsService(pg).list('tok', { tenantId: T });
+
+    // The em dash in the register was a stored column that a pre-journey action left null, not an absent owner.
+    expect(out[0].assigneeName).toBe('Ahmed Samir');
+    expect(out[0].reviewerName).toBe('Mona Abdelrahman');
+    expect(reads[1]).toEqual({ resource: 'v_memberships', query: { workspaceId: `eq.${T}`, membershipId: `in.(${M},99999999-9999-4999-8999-999999999999)`, select: 'membershipId,displayName' } });
+  });
+
+  it('a membership read the caller may not make leaves the name empty instead of failing the page', async () => {
+    const unowned = { ...row, assigneeId: M, assigneeName: null, reviewerId: null, reviewerName: null };
+    const pg = {
+      select: async (resource: string) => {
+        if (resource === 'v_memberships') throw new PostgrestError(403, '42501', 'permission denied for view v_memberships');
+        return [unowned];
+      },
+    } as unknown as PostgrestService;
+
+    const out = await new ActionsService(pg).list('tok', { tenantId: T });
+    expect(out[0].assigneeName).toBeNull();
+    expect(out[0].id).toBe(row.id);
+  });
+
   it('creates through api.action_create with the finding as the source of site and inspection', async () => {
     let seen: { fn: string; args: Record<string, unknown> } | null = null;
     const pg = { rpcSingle: async (fn: string, args: Record<string, unknown>) => { seen = { fn, args }; return A; } } as unknown as PostgrestService;
