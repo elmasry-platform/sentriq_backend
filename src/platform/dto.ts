@@ -16,6 +16,12 @@ export const PLATFORM_ROLE_SCOPES = ['company_superadmin', 'company_admin'] as c
 export const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 export const TENANT_CODE = /^[A-Z0-9]{2,10}-[A-Z0-9]{1,6}$/;
 
+/** GET /v1/platform/audit: the read-only audit trail. action narrows to one event key; nothing else is filterable. */
+export class ListAuditQuery {
+  @IsOptional() @IsString() @MaxLength(120) action?: string;
+  @IsOptional() @AsciiInt() @IsInt() @Min(1) @Max(200) limit?: number;
+}
+
 export class ListCompaniesQuery {
   @IsOptional() @IsIn([...COMPANY_STATUSES]) status?: (typeof COMPANY_STATUSES)[number];
   @IsOptional() @IsString() @MaxLength(200) q?: string;
