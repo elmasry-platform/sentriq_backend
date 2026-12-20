@@ -182,7 +182,9 @@ export class ActionsService {
       query.ownerMembershipId = `eq.${membershipId}`;
     }
     const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_actions', query, accessToken, 'api', LIST_READ_TIMEOUT_MS));
-    return (Array.isArray(rows) ? rows : []).map(actionResponseDto);
+    const actions = (Array.isArray(rows) ? rows : []).map(actionResponseDto);
+    await this.resolvePeopleNames(accessToken, q.tenantId, actions);
+    return actions;
   }
 
   async get(accessToken: string, tenantId: string, id: string): Promise<ActionSummaryDto & Record<string, unknown>> {
@@ -193,7 +195,9 @@ export class ActionsService {
     // The case file carries its own audit history: CONTRACT §5.4 fixes the timeline on this route, and the screen
     // reads it from here rather than calling /updates a second time.
     const timeline = (await this.updates(accessToken, tenantId, id)).map(actionTimelineEntry);
-    return { ...actionResponseDto(row), timeline };
+    const action = actionResponseDto(row);
+    await this.resolvePeopleNames(accessToken, tenantId, [action]);
+    return { ...action, timeline };
   }
 
   async updates(accessToken: string, tenantId: string, id: string): Promise<ActionUpdateRow[]> {
@@ -291,6 +295,48 @@ export class ActionsService {
   }
 
   /** The caller's own active membership in this tenant, scoped strictly to userId so multi-member views never resolve another member. */
+  /**
+   * api.v_actions carries assignee_name and reviewer_name as stored columns, and an action created before the journey
+   * left both null while the ids are set: the register printed an em dash for an action that has an owner. The names
+   * are resolved from the memberships the action already points at, in one read for the whole page.
+   *
+   * A read the caller may not make is not an error here: the name stays null, exactly as it was before, rather than
+   * turning a page of actions into a failed request.
+   */
+  private async resolvePeopleNames(
+    accessToken: string,
+    tenantId: string,
+    actions: Array<ActionSummaryDto & Record<string, unknown>>,
+  ): Promise<void> {
+    const missing = new Set<string>();
+    for (const action of actions) {
+      if (action.assigneeId && !action.assigneeName) missing.add(action.assigneeId);
+      if (action.reviewerId && !action.reviewerName) missing.add(action.reviewerId);
+    }
+    if (missing.size === 0) return;
+    let members: Array<{ membershipId?: string; displayName?: string | null }> = [];
+    try {
+      members = await this.run(
+        this.pg.select<Array<{ membershipId?: string; displayName?: string | null }>>(
+          'v_memberships',
+          { workspaceId: `eq.${tenantId}`, membershipId: `in.(${[...missing].join(',')})`, select: 'membershipId,displayName' },
+          accessToken,
+        ),
+      );
+    } catch {
+      return;
+    }
+    const nameOf = new Map(
+      (Array.isArray(members) ? members : [])
+        .filter((member) => typeof member.membershipId === 'string' && !!member.displayName)
+        .map((member) => [member.membershipId as string, member.displayName as string]),
+    );
+    for (const action of actions) {
+      if (action.assigneeId && !action.assigneeName) action.assigneeName = nameOf.get(action.assigneeId) ?? null;
+      if (action.reviewerId && !action.reviewerName) action.reviewerName = nameOf.get(action.reviewerId) ?? null;
+    }
+  }
+
   private async myMembershipId(accessToken: string, tenantId: string, userId?: string): Promise<string | null> {
     if (!userId) return null;
     const me = await this.run(
