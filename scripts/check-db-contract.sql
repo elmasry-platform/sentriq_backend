@@ -34,6 +34,8 @@ with expected(kind, caller, name, expected_args, required_grant, expected_securi
     ('view', 'backend', 'v_findings',                       null, 'authenticated',           'security_invoker', 'earlier (M0001)'),
     ('view', 'backend', 'v_actions',                        null, 'authenticated',           'security_invoker', '202611190001'),
     ('view', 'backend', 'v_action_updates',                 null, 'authenticated',           'security_invoker', '202611190001'),
+    ('view', 'backend', 'v_audit_events',                    null, 'authenticated',           'security_invoker', '202611190001'),
+    ('view', 'backend', 'v_platform_companies',                null, 'authenticated',           'security_invoker', '202612150021'),
     ('view', 'backend', 'v_review_queue',                   null, 'authenticated',           'security_invoker', '070 (local draft)'),
     ('view', 'backend', 'v_inspection_history',             null, 'authenticated',           'security_invoker', '062 (M04)'),
     ('rpc',  'backend', 'inspection_sync',                  'p_ops', 'authenticated',        'security_invoker', '061 (M03)'),
