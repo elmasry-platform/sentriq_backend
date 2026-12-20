@@ -28,6 +28,11 @@ export interface AuditEventDto {
    * nothing writes it on the company-entry path yet, so the screen does not pretend to show one.
    */
   correlationId: string | null;
+  /**
+   * The operator's own words for the change, when the database recorded one. `api.platform_company_status` writes a
+   * note with the status change, so a suspension reads as the operator described it rather than only as its action key.
+   */
+  note: string | null;
 }
 
 @Injectable()
@@ -91,6 +96,7 @@ export class PlatformAuditService {
         recordId: field(row, 'recordId', 'record_id'),
         summary: summary && typeof summary === 'object' && !Array.isArray(summary) ? (summary as Record<string, unknown>) : {},
         correlationId: field(row, 'id'),
+        note: field(row, 'note'),
       };
     });
   }
