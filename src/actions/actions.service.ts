@@ -37,6 +37,8 @@ export interface ActionSummaryDto {
   code: string | null;
   titleEn: string | null;
   titleAr: string | null;
+  /** The contracted English scope of the corrective work, which the case file prints under "Corrective work scope". */
+  scopeDescriptionEn: string | null;
   priority: string | null;
   status: string | null;
   siteId: string | null;
@@ -56,7 +58,7 @@ export interface ActionSummaryDto {
  * The response an action route answers: the view row as it was (title, description, ownerMembershipId, closureDueAt, ...)
  * with the contracted journey keys added beside it, so both shapes are readable and nothing is renamed or removed.
  */
-const ACTION_JOURNEY_COLUMNS = ['code', 'title_ar', 'scope_description_ar', 'assignee_id', 'assignee_name', 'reviewer_id', 'reviewer_name',
+const ACTION_JOURNEY_COLUMNS = ['code', 'title_ar', 'scope_description_ar', 'scope_description_en', 'scopeDescriptionEn', 'assignee_id', 'assignee_name', 'reviewer_id', 'reviewer_name',
   'created_date', 'response_due_date', 'due_date', 'closed_date', 'last_return_reason', 'source_finding_code', 'source_inspection_code',
   'facility_area', 'site_name'] as const;
 
@@ -72,6 +74,10 @@ export function actionSummaryDto(row: Record<string, unknown>): ActionSummaryDto
     code: field(row, 'code'),
     titleEn: field(row, 'title_en', 'titleEn', 'title'),
     titleAr: field(row, 'title_ar', 'titleAr'),
+    // The scope the case file prints under "Corrective work scope". api.hse_action_create writes the English scope
+    // into hse.corrective_actions.description and leaves scope_description_ar null, and api.v_actions carries no
+    // scope_description_en column, so description is the only place the text can come from on a journey action.
+    scopeDescriptionEn: field(row, 'scope_description_en', 'scopeDescriptionEn', 'description'),
     priority: field(row, 'priority'),
     status: field(row, 'status'),
     siteId: field(row, 'site_id', 'siteId'),
@@ -100,6 +106,31 @@ export interface ActionUpdateRow {
   /** The acting membership and the name the database resolves for it (api.v_action_updates, migration 0005). */
   actorMembershipId?: string | null;
   actorName?: string | null;
+}
+
+/**
+ * One entry of the case file's "Audit history & lifecycle log", in the shape the screen reads
+ * (`{id, at, actorName, actorRole, actionEn, note}`). The lifecycle rows are the audited transitions of the action:
+ * api.v_action_updates is written by the transition path, which is why it is the timeline and not a second source.
+ */
+export interface ActionTimelineEntry {
+  id: string;
+  at: string;
+  actorName: string | null;
+  actorRole: string | null;
+  actionEn: string;
+  note: string | null;
+}
+
+function actionTimelineEntry(update: ActionUpdateRow): ActionTimelineEntry {
+  return {
+    id: update.id,
+    at: update.at,
+    actorName: update.actorName ?? null,
+    actorRole: null,
+    actionEn: `Status set to ${update.status.replace(/_/g, ' ')}`,
+    note: update.comment ?? null,
+  };
 }
 
 export const ACTIONS_VIEW = 'v_actions';
@@ -159,7 +190,10 @@ export class ActionsService {
     const row = Array.isArray(rows) ? rows[0] : undefined;
     // An action the caller may not read and an action that does not exist give the same answer, on purpose.
     if (!row) throw new NotFoundException({ code: 'action_not_found' });
-    return actionResponseDto(row);
+    // The case file carries its own audit history: CONTRACT §5.4 fixes the timeline on this route, and the screen
+    // reads it from here rather than calling /updates a second time.
+    const timeline = (await this.updates(accessToken, tenantId, id)).map(actionTimelineEntry);
+    return { ...actionResponseDto(row), timeline };
   }
 
   async updates(accessToken: string, tenantId: string, id: string): Promise<ActionUpdateRow[]> {

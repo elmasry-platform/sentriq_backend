@@ -82,6 +82,26 @@ describe('ActionsService', () => {
     await expect(new ActionsService(pg).get('tok', T, A)).rejects.toMatchObject({ status: 404, response: { code: 'action_not_found' } });
   });
 
+  it('the case file carries the work scope and its own audit timeline', async () => {
+    const scoped = { ...row, description: 'Fit the new guard and verify it holds', scopeDescriptionAr: null };
+    const update = { id: 'u1', workspaceId: T, actionId: A, actorId: U, actorMembershipId: M, actorName: 'Ahmed Samir', status: 'in_progress', comment: 'Parts ordered', at: '2026-12-06T21:52:30Z' };
+    const calls: Array<{ resource: string; query: Record<string, string> }> = [];
+    const pg = {
+      select: async (resource: string, query: Record<string, string>) => {
+        calls.push({ resource, query });
+        return resource === 'v_actions' ? [scoped] : [update];
+      },
+    } as unknown as PostgrestService;
+
+    const out = await new ActionsService(pg).get('tok', T, A);
+
+    // The English scope lives in `description` on a journey action; the screen reads scopeDescriptionEn and used to get nothing.
+    expect(out.scopeDescriptionEn).toBe('Fit the new guard and verify it holds');
+    // The timeline is the action's own lifecycle rows, in the shape the case file renders.
+    expect(calls[1]).toEqual({ resource: 'v_action_updates', query: { workspaceId: `eq.${T}`, actionId: `eq.${A}`, select: '*', order: 'at.asc' } });
+    expect(out.timeline).toEqual([{ id: 'u1', at: '2026-12-06T21:52:30Z', actorName: 'Ahmed Samir', actorRole: null, actionEn: 'Status set to in progress', note: 'Parts ordered' }]);
+  });
+
   it('creates through api.action_create with the finding as the source of site and inspection', async () => {
     let seen: { fn: string; args: Record<string, unknown> } | null = null;
     const pg = { rpcSingle: async (fn: string, args: Record<string, unknown>) => { seen = { fn, args }; return A; } } as unknown as PostgrestService;
