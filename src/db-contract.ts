@@ -75,6 +75,17 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_definer',
     classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
+  member_display_names: {
+    kind: 'rpc',
+    caller: 'backend',
+    args: ['p_tenant', 'p_memberships'],
+    migration: '202612200024_member_display_names',
+    // Drafted and unmerged with the rest of the database lane; the function is not on test yet.
+    status: 'pending',
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
+  },
   my_capabilities: {
     kind: 'rpc',
     caller: 'backend',
@@ -1140,6 +1151,9 @@ export const JOURNEY_PENDING_OBJECTS: readonly string[] = [
   // The composed route question (database PR #71, migration 202612180097). Pending until the deploy-migrations job has
   // applied it and the ledger shows it; the guard is the only caller.
   'route_authorize',
+  // The member display-name read surface (202612200024). Pending with the rest of the database lane: the corrective
+  // actions register cannot name its assignees until it applies.
+  'member_display_names',
 ];
 
 export const pendingDbObjects = () =>
