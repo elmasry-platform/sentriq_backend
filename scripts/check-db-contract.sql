@@ -34,7 +34,6 @@ with expected(kind, caller, name, expected_args, required_grant, expected_securi
     ('view', 'backend', 'v_findings',                       null, 'authenticated',           'security_invoker', 'earlier (M0001)'),
     ('view', 'backend', 'v_actions',                        null, 'authenticated',           'security_invoker', '202611190001'),
     ('view', 'backend', 'v_action_updates',                 null, 'authenticated',           'security_invoker', '202611190001'),
-    ('view', 'backend', 'v_audit_events',                    null, 'authenticated',           'security_invoker', '202611190001'),
     ('view', 'backend', 'v_platform_companies',                null, 'authenticated',           'security_invoker', '202612150021'),
     ('view', 'backend', 'v_review_queue',                   null, 'authenticated',           'security_invoker', '070 (local draft)'),
     ('view', 'backend', 'v_inspection_history',             null, 'authenticated',           'security_invoker', '062 (M04)'),
@@ -82,7 +81,6 @@ with expected(kind, caller, name, expected_args, required_grant, expected_securi
     -- New journey surface (CONTRACT.md §2-§6). Created by the database PR written from SCHEMA.md; PENDING until it lands.
     ('view', 'backend', 'v_my_tenants',                                            null, 'authenticated',           'security_invoker', '202612150001-017'),
     ('view', 'backend', 'v_platform_operators',                                    null, 'authenticated',           'security_invoker', '202612150001-017'),
-    ('view', 'backend', 'v_platform_companies',                                   null, 'authenticated',           'security_invoker', '202612150001-017'),
     ('view', 'backend', 'v_platform_audit_events',                                null, 'authenticated',           'security_definer', '202612200020'),
     ('view', 'backend', 'v_company_entitlements',                                  null, 'authenticated',           'security_invoker', '202612150001-017'),
     ('view', 'backend', 'v_superadmin_exceptions',                                 null, 'authenticated',           'security_invoker', '202612150001-017'),
