@@ -75,6 +75,17 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_definer',
     classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
+  v_platform_audit_events: {
+    kind: 'view',
+    caller: 'backend',
+    migration: '202612200020_platform_audit_definer_read',
+    // The console's read of platform-plane audit rows. The migration is drafted and unmerged, so the view is not on
+    // test yet; the tenant read boundary it sits beside is unchanged.
+    status: 'pending',
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
+  },
   my_capabilities: {
     kind: 'rpc',
     caller: 'backend',
