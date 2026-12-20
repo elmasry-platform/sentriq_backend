@@ -1,6 +1,6 @@
 import { BadGatewayException, Injectable } from '@nestjs/common';
 import { pick, withoutKeys } from '../common/row';
-import { PostgrestService } from '../supabase/postgrest.service';
+import { LIST_READ_TIMEOUT_MS, PostgrestService } from '../supabase/postgrest.service';
 import { mapFormError } from './form-errors';
 import { ApproveFormDto, CloneFormDto, CreateFormDto, ReturnFormDto, SaveFormDto, StatusFormDto, SubmitFormDto, ValidateFormDto, ListFormsQuery } from './dto';
 
@@ -40,15 +40,100 @@ export function formSummaryDto(row: Record<string, unknown>): Record<string, unk
   };
 }
 
+/** A bilingual pair as the definition stores it: {"en": "...", "ar": "..."} or nothing. */
+function pair(value: unknown): { en: string | null; ar: string | null } {
+  const raw = (value ?? {}) as Record<string, unknown>;
+  return { en: typeof raw.en === 'string' ? raw.en : null, ar: typeof raw.ar === 'string' ? raw.ar : null };
+}
+
+function obj(value: unknown): Record<string, unknown> {
+  return (value ?? {}) as Record<string, unknown>;
+}
+
+/** The definition stores `boolean`; the contracted journey field type for a yes/no question is `yes_no`. */
+const FIELD_TYPE: Record<string, string> = { boolean: 'yes_no', bool: 'yes_no' };
+
+function questionForJourney(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const q = obj(raw);
+  const title = pair(q.title);
+  const help = pair(q.help);
+  const config = obj(q.config);
+  const scoring = obj(q.scoring);
+  const type = typeof q.type === 'string' ? q.type : 'text';
+  // The definition stores a select's answers as config.choices ({id, label:{en,ar}}); config.options is the
+  // older flat form. Reading only config.options meant a select saved by the builder came back with no options
+  // at all, and the next save replaced the author's answers with the defaults.
+  const storedChoices = Array.isArray(config.choices) ? config.choices : null;
+  const choiceLabels = (language: 'en' | 'ar') =>
+    storedChoices ? storedChoices.map((choice) => pair(obj(choice).label)[language] ?? '') : null;
+  const options = Array.isArray(config.options)
+    ? config.options.map((option) => (typeof option === 'string' ? option : pair(option).en ?? ''))
+    : choiceLabels('en');
+  const optionsAr = Array.isArray(config.optionsAr)
+    ? config.optionsAr.map((option) => (typeof option === 'string' ? option : pair(option).ar ?? ''))
+    : choiceLabels('ar');
+  return {
+    id: q.id ?? null,
+    code: typeof q.code === 'string' ? q.code : '',
+    promptEn: title.en,
+    promptAr: title.ar,
+    helpEn: help.en,
+    helpAr: help.ar,
+    fieldType: FIELD_TYPE[type] ?? type,
+    required: q.required === true,
+    options,
+    optionsAr,
+    autoFlagOnUnsafe: config.findingOn === true,
+    unsafeTriggerValue: typeof config.unsafeTriggerValue === 'string' ? config.unsafeTriggerValue : null,
+    defaultFindingSeverity: typeof config.findingSeverity === 'string' ? config.findingSeverity : null,
+    evidenceRequiredOnFlag: config.evidenceRequiredOnFlag === true,
+    conditionalRule: null,
+    scoringWeight: typeof scoring.weight === 'number' ? scoring.weight : null,
+  };
+}
+
+/**
+ * The builder and the runner read a section as {titleEn, titleAr, questions[]}; the definition stores a section as
+ * {title: {en, ar}, questionIds[]} with the questions beside it in the same object. Lifting the questions into their
+ * section here keeps every client from having to join the two by hand, and a section whose questions never resolved
+ * still arrives as an empty list rather than as nothing at all.
+ */
+export function sectionsForJourney(definition: { sections?: unknown; questions?: unknown }): unknown[] {
+  const rawSections = Array.isArray(definition.sections) ? definition.sections : [];
+  const byId = new Map<string, unknown>();
+  for (const raw of Array.isArray(definition.questions) ? definition.questions : []) {
+    const id = obj(raw).id;
+    if (typeof id === 'string') byId.set(id, raw);
+  }
+  return rawSections.map((raw) => {
+    const s = obj(raw);
+    const title = pair(s.title);
+    const description = pair(s.description);
+    const questionIds = Array.isArray(s.questionIds) ? s.questionIds.filter((v): v is string => typeof v === 'string') : [];
+    return {
+      id: s.id ?? null,
+      code: typeof s.code === 'string' ? s.code : '',
+      titleEn: title.en,
+      titleAr: title.ar,
+      descriptionEn: description.en,
+      descriptionAr: description.ar,
+      isRepeatingGroup: s.isRepeatingGroup === true,
+      questionIds,
+      questions: questionIds.map((id) => questionForJourney(byId.get(id))).filter((q): q is Record<string, unknown> => q !== null),
+    };
+  });
+}
+
 export function formDto(row: Record<string, unknown>): Record<string, unknown> {
-  const definition = (row.definition ?? {}) as { sections?: unknown[] };
+  const definition = obj(row.definition) as { sections?: unknown; questions?: unknown };
   return {
     ...formSummaryDto(row),
     companyId: pick(row, 'workspaceId') ?? null,
     sourceTemplateId: pick(row, 'source_template_id', 'sourceTemplateId') ?? null,
     summaryEn: pick(row, 'summary_en', 'summaryEn') ?? null,
     summaryAr: pick(row, 'summary_ar', 'summaryAr') ?? null,
-    sections: Array.isArray(definition.sections) ? definition.sections : [],
+    sections: sectionsForJourney(definition),
   };
 }
 
@@ -62,7 +147,7 @@ export class FormsService {
   }
 
   async list(token: string, q: ListFormsQuery) {
-    const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_forms', { select: '*', workspaceId: `eq.${q.tenantId}`, order: 'updatedAt.desc,id.desc', limit: String(q.limit ?? 200), offset: String(q.offset ?? 0) }, token));
+    const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_forms', { select: '*', workspaceId: `eq.${q.tenantId}`, order: 'updatedAt.desc,id.desc', limit: String(q.limit ?? 200), offset: String(q.offset ?? 0) }, token, 'api', LIST_READ_TIMEOUT_MS));
     return (Array.isArray(rows) ? rows : []).map(formSummaryResponseDto);
   }
   async get(token: string, id: string) {

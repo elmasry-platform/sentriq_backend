@@ -1,7 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { apiError } from '../common/api-error';
+import { clientRequestId } from '../common/client-request-id';
 import { mapDbError } from '../common/db-errors';
-import { keysetFilter, listBody, nextCursor, PageRequest, pageRequest } from '../common/keyset';
+import { listBody, nextCursor, PageRequest, pageRequest } from '../common/keyset';
 import { field, pick } from '../common/row';
 import { PostgrestService } from '../supabase/postgrest.service';
 import { CompanyStatusDto, EntitlementPatchDto, ExceptionDto, ListCompaniesQuery, ProvisionCompanyDto, UpdateCompanyDto } from './dto';
@@ -116,24 +117,51 @@ export class PlatformCompaniesService {
   private readonly logger = new Logger(PlatformCompaniesService.name);
   constructor(private readonly pg: PostgrestService) {}
 
+  /**
+   * The register is read through api.platform_list_companies, not the `v_platform_companies` view. That view reads
+   * core.tenants as the caller, and core.tenants carries `platform_company_read_audit_boundary USING (NOT
+   * private.is_platform_operator())`, so a platform operator was answered zero companies: the platform register was
+   * empty and the invite dialog had nothing to choose. The RPC is the definer path the same data was meant to reach.
+   *
+   * The filters and the keyset page are applied here, over the whole register, because the function pages by offset
+   * only. A platform register is tens of rows, not thousands.
+   */
   async list(accessToken: string, q: ListCompaniesQuery): Promise<{ items: CompanyDto[]; nextCursor: string | null }> {
     const page: PageRequest = pageRequest(q.limit, q.cursor);
-    const query: Record<string, string> = {
-      select: '*',
-      order: 'name.asc,id.asc',
-      limit: String(page.limit),
-      ...keysetFilter('name', page.cursor, 'asc'),
-    };
-    if (q.status) query.status = `eq.${q.status}`;
-    const text = q.q?.trim();
+    let rows = await this.companyRows(accessToken);
+    if (q.status) rows = rows.filter((row) => field(row, 'status') === q.status);
+    const text = q.q?.trim().toLowerCase();
     if (text) {
-      const like = `*${text.replace(/[*,()"]/g, '')}*`;
-      const search = `name.ilike.${like},code.ilike.${like}`;
-      query.or = query.or ? `(${query.or.slice(1, -1)},${search})` : `(${search})`;
+      rows = rows.filter(
+        (row) =>
+          String(field(row, 'name') ?? '').toLowerCase().includes(text) ||
+          String(field(row, 'code') ?? '').toLowerCase().includes(text),
+      );
     }
-    const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_platform_companies', query, accessToken));
-    const items = rows.map(companyDto);
-    return listBody(items, nextCursor(rows, page, 'name'));
+    if (page.cursor) {
+      const { value, id } = page.cursor;
+      rows = rows.filter((row) => {
+        const name = String(field(row, 'name') ?? '');
+        if (name !== value) return name > value;
+        return String(field(row, 'id') ?? '') > id;
+      });
+    }
+    const slice = rows.slice(0, page.limit);
+    return listBody(slice.map(companyDto), nextCursor(slice, page, 'name'));
+  }
+
+  /** Every page of api.platform_list_companies, ordered by name then id as the register has always been. */
+  private async companyRows(accessToken: string): Promise<Record<string, unknown>[]> {
+    const out: Record<string, unknown>[] = [];
+    for (let offset = 0; offset < 5000; offset += 100) {
+      const result = await this.run(
+        this.pg.rpcSingle<Record<string, unknown> | Record<string, unknown>[]>('platform_list_companies', { p_limit: 100, p_offset: offset }, accessToken),
+      );
+      const rows = Array.isArray(result) ? result : ((result?.rows as Record<string, unknown>[] | undefined) ?? []);
+      out.push(...rows);
+      if (rows.length < 100) break;
+    }
+    return out;
   }
 
   async get(accessToken: string, id: string): Promise<CompanyDto & { entitlements: EntitlementDto[]; exceptions: ExceptionDtoOut[] }> {
@@ -152,7 +180,7 @@ export class PlatformCompaniesService {
         p_region: d.region?.trim() || null,
         p_superadmin_name: d.superadminName.trim(),
         p_superadmin_email: d.superadminEmail.trim().toLowerCase(),
-        p_client_request_id: idempotencyKey,
+        p_client_request_id: clientRequestId(idempotencyKey),
       }, accessToken),
     );
     const row = (Array.isArray(result) ? result[0] : result) as Record<string, unknown> | null;
@@ -190,6 +218,28 @@ export class PlatformCompaniesService {
       }, accessToken),
     );
     return this.one(accessToken, id);
+  }
+
+  /**
+   * SPEC S27: the owner's read-only entry into a company. api.platform_enter_company answers the company it entered
+   * and records the entry in audit.events under action_key platform.company.enter; it raises capability_denied for
+   * any caller who is not the platform owner, so there is no second rule to keep in step here.
+   */
+  async enterCompany(
+    accessToken: string,
+    companyId: string,
+  ): Promise<{ tenantId: string; name: string; code: string; access: string; enteredAt: string }> {
+    const row = await this.run(
+      this.pg.rpcSingle<Record<string, unknown> | null>('platform_enter_company', { p_tenant: companyId }, accessToken),
+    );
+    if (!row) throw apiError('not_found');
+    return {
+      tenantId: field(row, 'tenantId', 'tenant_id') as string,
+      name: field(row, 'name') as string,
+      code: field(row, 'code') as string,
+      access: field(row, 'access') as string,
+      enteredAt: field(row, 'enteredAt', 'entered_at') as string,
+    };
   }
 
   async entitlements(accessToken: string, companyId: string): Promise<EntitlementDto[]> {
@@ -267,10 +317,8 @@ export class PlatformCompaniesService {
   }
 
   private async one(accessToken: string, id: string): Promise<CompanyDto> {
-    const rows = await this.run(
-      this.pg.select<Record<string, unknown>[]>('v_platform_companies', { id: `eq.${id}`, select: '*', limit: '1' }, accessToken),
-    );
-    const row = rows[0];
+    const rows = await this.companyRows(accessToken);
+    const row = rows.find((candidate) => field(candidate, 'id') === id);
     // A company that does not exist and one the caller may not see answer the same way, on purpose.
     if (!row) throw apiError('company_not_found');
     return companyDto(row);

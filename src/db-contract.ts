@@ -63,14 +63,29 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_definer',
     classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'grant_verified', 'real_route_verified'],
   },
-  effective_permission: {
+  route_authorize: {
     kind: 'rpc',
     caller: 'backend',
-    migration: '202612150005_iam_company_access (database PR #47, 66d0443)',
-    status: 'on_test',
-    args: ['p_person', 'p_tenant', 'p_capability', 'p_scope_type', 'p_scope_id'],
+    migration: '202612180097_route_authorize (database PR #71, 74259b7)',
+    // Applied to staging by the deploy-migrations job on merge; until that run lands, this is the one entry the guard
+    // depends on that the database still owes.
+    status: 'pending',
+    args: ['p_tenant', 'p_membership', 'p_capability', 'p_action'],
     requiredGrant: 'authenticated',
     securityModel: 'security_definer',
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
+  },
+  my_capabilities: {
+    kind: 'rpc',
+    caller: 'backend',
+    migration: '202612150053_my_capabilities',
+    status: 'pending',
+    args: ['p_tenant', 'p_site_id', 'p_org_unit_id', 'p_task_kind', 'p_task_id'],
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    // In the database PR #59 migration source (read back from 202612150053 at c198f3e): catalogue-wide rows for the caller's own
+    // membership, computed by private.phase1_permission_allowed. Not applied to any hosted project yet, so nothing here
+    // claims present_on_test, and the response columns are still being reshaped to the contracted envelope.
     classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
   list_permission_catalog: {
@@ -241,6 +256,24 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     requiredGrant: 'authenticated',
     securityModel: 'security_invoker',
     classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'grant_verified', 'mock_tested_only'],
+  },
+  v_audit_events: {
+    kind: 'view',
+    caller: 'backend',
+    migration: '202611190001',
+    status: 'on_test',
+    requiredGrant: 'authenticated',
+    securityModel: 'security_invoker',
+    classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'grant_verified', 'mock_tested_only'],
+  },
+  v_platform_companies: {
+    kind: 'view',
+    caller: 'backend',
+    migration: '202612150021_api_views (database PR #47, 66d0443)',
+    status: 'on_test',
+    requiredGrant: 'authenticated',
+    securityModel: 'security_invoker',
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
   v_actions: {
     kind: 'view',
@@ -609,28 +642,10 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_invoker',
     classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
-  v_platform_companies: {
-    kind: 'view',
-    caller: 'backend',
-    migration: '202612150021_api_views (database PR #47, 66d0443)',
-    status: 'on_test',
-    requiredGrant: 'authenticated',
-    securityModel: 'security_invoker',
-    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
-  },
   v_platform_operators: {
     kind: 'view',
     caller: 'backend',
     migration: '202612150021_api_views (database PR #47, 66d0443)',
-    status: 'on_test',
-    requiredGrant: 'authenticated',
-    securityModel: 'security_invoker',
-    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
-  },
-  v_platform_invitations: {
-    kind: 'view',
-    caller: 'backend',
-    migration: '202612150001-017 (database PR, SCHEMA.md §1)',
     status: 'on_test',
     requiredGrant: 'authenticated',
     securityModel: 'security_invoker',
@@ -746,6 +761,16 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_definer',
     classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
+  platform_enter_company: {
+    kind: 'rpc',
+    caller: 'backend',
+    migration: '202612180099_platform_owner_company_entry',
+    status: 'on_test',
+    args: ['p_tenant'],
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
+  },
   platform_company_status: {
     kind: 'rpc',
     caller: 'backend',
@@ -802,6 +827,46 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     migration: '202612150018_platform_idempotency (database PR #47, 66d0443)',
     status: 'on_test',
     args: ['p_recipient_name', 'p_email', 'p_tenant', 'p_role_scope', 'p_client_request_id'],
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
+  },
+  platform_invitation_link: {
+    kind: 'rpc',
+    caller: 'backend',
+    migration: '202612180101_platform_invitation_link',
+    status: 'on_test',
+    args: ['p_invitation'],
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
+  },
+  platform_list_companies: {
+    kind: 'rpc',
+    caller: 'backend',
+    migration: '202612150018_platform_idempotency (database PR #47, 66d0443)',
+    status: 'on_test',
+    args: ['p_limit', 'p_offset'],
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
+  },
+  platform_list_invitations: {
+    kind: 'rpc',
+    caller: 'backend',
+    migration: '202612150059_platform_invitations_single_table',
+    status: 'on_test',
+    args: ['p_limit', 'p_offset'],
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
+  },
+  my_platform_capabilities: {
+    kind: 'rpc',
+    caller: 'backend',
+    migration: '202612150062_platform_capabilities',
+    status: 'on_test',
+    args: [],
     requiredGrant: 'authenticated',
     securityModel: 'security_definer',
     classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
@@ -916,12 +981,12 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_definer',
     classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
-  set_company_access_rule: {
+  company_access_rule_set: {
     kind: 'rpc',
     caller: 'backend',
-    migration: '202612150023_company_workspace_rpcs (database PR #47, 66d0443)',
+    migration: '202612180112_company_access_rule_set (database PR #88, 3b94b41)',
     status: 'on_test',
-    args: ['p_rule', 'p_rule_state', 'p_reason'],
+    args: ['p_tenant_id', 'p_person_id', 'p_capability_key', 'p_scope_type', 'p_scope_id', 'p_rule', 'p_reason', 'p_expires_at'],
     requiredGrant: 'authenticated',
     securityModel: 'security_definer',
     classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
@@ -1069,9 +1134,12 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
  * migrations (the platform mutations, the company-workspace RPCs and the journey RPCs).
  */
 export const JOURNEY_PENDING_OBJECTS: readonly string[] = [
-  // Empty: every object this change calls is now present in the database PR's migration source and its
-  // signature has been read back from it (branch 66d0443, 25 migrations). Nothing here is present_on_test:
-  // nothing has been applied to a hosted project.
+  // The capability envelope's single call: api.my_capabilities is in the database PR #59 migration source
+  // (202612150053) and its signature has been read back from it, but nothing has been applied to a hosted project.
+  'my_capabilities',
+  // The composed route question (database PR #71, migration 202612180097). Pending until the deploy-migrations job has
+  // applied it and the ledger shows it; the guard is the only caller.
+  'route_authorize',
 ];
 
 export const pendingDbObjects = () =>

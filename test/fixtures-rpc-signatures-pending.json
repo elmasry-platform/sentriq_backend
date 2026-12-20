@@ -771,23 +771,6 @@
    "migration": "202612150023_company_workspace_rpcs",
    "source": "read back from the migration source on branch 66d0443 (database PR #47)"
   },
-  "set_company_access_rule": {
-   "verified": true,
-   "required": [
-    "p_rule",
-    "p_rule_state"
-   ],
-   "optional": [
-    "p_reason"
-   ],
-   "sent": [
-    "p_rule",
-    "p_rule_state",
-    "p_reason"
-   ],
-   "migration": "202612150023_company_workspace_rpcs",
-   "source": "read back from the migration source on branch 66d0443 (database PR #47)"
-  },
   "company_invitation_create": {
    "verified": true,
    "required": [

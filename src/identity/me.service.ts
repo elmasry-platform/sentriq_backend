@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { apiError } from '../common/api-error';
+import { authorizeKey } from '../common/capability.guard';
 import { mapDbError } from '../common/db-errors';
 import { PostgrestService } from '../supabase/postgrest.service';
 import { AuthUser } from './identity.service';
@@ -106,6 +107,10 @@ export class MeService {
   /**
    * The platform role is not readable from the tenant schema, so it is asked as two capability questions: only the
    * owner holds `manage_platform_operators`, and both operators hold `manage_platform_tenants` for reading.
+   *
+   * CONTRACT.md spells those keys flat and the database catalogue keys them dotted, so the question goes through
+   * authorizeKey(), the same table the capability guard asks with. Asked with the flat spelling the database
+   * answered false for a real Platform Owner, who then landed on "No workspace to open yet" with no way forward.
    */
   private async platformRole(accessToken: string): Promise<'platform_owner' | 'platform_subowner' | null> {
     const ask = async (key: string): Promise<boolean> => {
@@ -123,8 +128,8 @@ export class MeService {
         return false;
       }
     };
-    if (await ask('manage_platform_operators')) return 'platform_owner';
-    if (await ask('manage_platform_tenants')) return 'platform_subowner';
+    if (await ask(authorizeKey('manage_platform_operators'))) return 'platform_owner';
+    if (await ask(authorizeKey('manage_platform_tenants'))) return 'platform_subowner';
     return null;
   }
 }

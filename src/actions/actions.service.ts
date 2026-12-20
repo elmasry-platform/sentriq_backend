@@ -1,5 +1,5 @@
 import { BadGatewayException, BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { BusyException, DatabaseTimeoutException, isDbTimeout, isLockTimeout, normalizePostgrestError, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
+import { BusyException, DatabaseTimeoutException, isDbTimeout, isLockTimeout, LIST_READ_TIMEOUT_MS, normalizePostgrestError, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 import { ActionCommentDto, ActionTransitionDto, CreateActionDto, ListActionsQuery, UpdateActionDto } from './dto';
 import { DB_ERROR_CODES, mapDbError } from '../common/db-errors';
 import { field, pick, withoutKeys } from '../common/row';
@@ -37,6 +37,8 @@ export interface ActionSummaryDto {
   code: string | null;
   titleEn: string | null;
   titleAr: string | null;
+  /** The contracted English scope of the corrective work, which the case file prints under "Corrective work scope". */
+  scopeDescriptionEn: string | null;
   priority: string | null;
   status: string | null;
   siteId: string | null;
@@ -56,7 +58,7 @@ export interface ActionSummaryDto {
  * The response an action route answers: the view row as it was (title, description, ownerMembershipId, closureDueAt, ...)
  * with the contracted journey keys added beside it, so both shapes are readable and nothing is renamed or removed.
  */
-const ACTION_JOURNEY_COLUMNS = ['code', 'title_ar', 'scope_description_ar', 'assignee_id', 'assignee_name', 'reviewer_id', 'reviewer_name',
+const ACTION_JOURNEY_COLUMNS = ['code', 'title_ar', 'scope_description_ar', 'scope_description_en', 'scopeDescriptionEn', 'assignee_id', 'assignee_name', 'reviewer_id', 'reviewer_name',
   'created_date', 'response_due_date', 'due_date', 'closed_date', 'last_return_reason', 'source_finding_code', 'source_inspection_code',
   'facility_area', 'site_name',
   // the api views project these in camelCase, so the same names are dropped when the database spells them that way
@@ -75,6 +77,10 @@ export function actionSummaryDto(row: Record<string, unknown>): ActionSummaryDto
     code: field(row, 'code'),
     titleEn: field(row, 'title_en', 'titleEn', 'title'),
     titleAr: field(row, 'title_ar', 'titleAr'),
+    // The scope the case file prints under "Corrective work scope". api.hse_action_create writes the English scope
+    // into hse.corrective_actions.description and leaves scope_description_ar null, and api.v_actions carries no
+    // scope_description_en column, so description is the only place the text can come from on a journey action.
+    scopeDescriptionEn: field(row, 'scope_description_en', 'scopeDescriptionEn', 'description'),
     priority: field(row, 'priority'),
     status: field(row, 'status'),
     siteId: field(row, 'site_id', 'siteId'),
@@ -103,6 +109,31 @@ export interface ActionUpdateRow {
   /** The acting membership and the name the database resolves for it (api.v_action_updates, migration 0005). */
   actorMembershipId?: string | null;
   actorName?: string | null;
+}
+
+/**
+ * One entry of the case file's "Audit history & lifecycle log", in the shape the screen reads
+ * (`{id, at, actorName, actorRole, actionEn, note}`). The lifecycle rows are the audited transitions of the action:
+ * api.v_action_updates is written by the transition path, which is why it is the timeline and not a second source.
+ */
+export interface ActionTimelineEntry {
+  id: string;
+  at: string;
+  actorName: string | null;
+  actorRole: string | null;
+  actionEn: string;
+  note: string | null;
+}
+
+function actionTimelineEntry(update: ActionUpdateRow): ActionTimelineEntry {
+  return {
+    id: update.id,
+    at: update.at,
+    actorName: update.actorName ?? null,
+    actorRole: null,
+    actionEn: `Status set to ${update.status.replace(/_/g, ' ')}`,
+    note: update.comment ?? null,
+  };
 }
 
 export const ACTIONS_VIEW = 'v_actions';
@@ -141,8 +172,10 @@ export class ActionsService {
     // CONTRACT §5.4: the register's "overdue" tab and its search box.
     if (q.overdue === 'true') query.closureDueAt = `lt.${new Date().toISOString().slice(0, 10)}`;
     if (q.q && q.q.trim()) {
+      // The register's own placeholder promises "Search ID, title, assignee", so the code and both people are
+      // searched beside the text: typing an action's code into that box used to answer nothing.
       const like = `*${q.q.trim().replace(/[*,()"]/g, '')}*`;
-      query.or = `(title.ilike.${like},description.ilike.${like})`;
+      query.or = `(code.ilike.${like},title.ilike.${like},description.ilike.${like},"assigneeName".ilike.${like},"reviewerName".ilike.${like})`;
     }
     // mine=true narrows to the caller's own assignments; the owner column is the membership id, so the
     // caller's membership is resolved first. RLS still decides whether the row is visible at all.
@@ -151,8 +184,10 @@ export class ActionsService {
       if (!membershipId) return [];
       query.ownerMembershipId = `eq.${membershipId}`;
     }
-    const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_actions', query, accessToken));
-    return (Array.isArray(rows) ? rows : []).map(actionResponseDto);
+    const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_actions', query, accessToken, 'api', LIST_READ_TIMEOUT_MS));
+    const actions = (Array.isArray(rows) ? rows : []).map(actionResponseDto);
+    await this.resolvePeopleNames(accessToken, q.tenantId, actions);
+    return actions;
   }
 
   async get(accessToken: string, tenantId: string, id: string): Promise<ActionSummaryDto & Record<string, unknown>> {
@@ -160,7 +195,12 @@ export class ActionsService {
     const row = Array.isArray(rows) ? rows[0] : undefined;
     // An action the caller may not read and an action that does not exist give the same answer, on purpose.
     if (!row) throw new NotFoundException({ code: 'action_not_found' });
-    return actionResponseDto(row);
+    // The case file carries its own audit history: CONTRACT §5.4 fixes the timeline on this route, and the screen
+    // reads it from here rather than calling /updates a second time.
+    const timeline = (await this.updates(accessToken, tenantId, id)).map(actionTimelineEntry);
+    const action = actionResponseDto(row);
+    await this.resolvePeopleNames(accessToken, tenantId, [action]);
+    return { ...action, timeline };
   }
 
   async updates(accessToken: string, tenantId: string, id: string): Promise<ActionUpdateRow[]> {
@@ -258,6 +298,48 @@ export class ActionsService {
   }
 
   /** The caller's own active membership in this tenant, scoped strictly to userId so multi-member views never resolve another member. */
+  /**
+   * api.v_actions carries assignee_name and reviewer_name as stored columns, and an action created before the journey
+   * left both null while the ids are set: the register printed an em dash for an action that has an owner. The names
+   * are resolved from the memberships the action already points at, in one read for the whole page.
+   *
+   * A read the caller may not make is not an error here: the name stays null, exactly as it was before, rather than
+   * turning a page of actions into a failed request.
+   */
+  private async resolvePeopleNames(
+    accessToken: string,
+    tenantId: string,
+    actions: Array<ActionSummaryDto & Record<string, unknown>>,
+  ): Promise<void> {
+    const missing = new Set<string>();
+    for (const action of actions) {
+      if (action.assigneeId && !action.assigneeName) missing.add(action.assigneeId);
+      if (action.reviewerId && !action.reviewerName) missing.add(action.reviewerId);
+    }
+    if (missing.size === 0) return;
+    let members: Array<{ membershipId?: string; displayName?: string | null }> = [];
+    try {
+      members = await this.run(
+        this.pg.select<Array<{ membershipId?: string; displayName?: string | null }>>(
+          'v_memberships',
+          { workspaceId: `eq.${tenantId}`, membershipId: `in.(${[...missing].join(',')})`, select: 'membershipId,displayName' },
+          accessToken,
+        ),
+      );
+    } catch {
+      return;
+    }
+    const nameOf = new Map(
+      (Array.isArray(members) ? members : [])
+        .filter((member) => typeof member.membershipId === 'string' && !!member.displayName)
+        .map((member) => [member.membershipId as string, member.displayName as string]),
+    );
+    for (const action of actions) {
+      if (action.assigneeId && !action.assigneeName) action.assigneeName = nameOf.get(action.assigneeId) ?? null;
+      if (action.reviewerId && !action.reviewerName) action.reviewerName = nameOf.get(action.reviewerId) ?? null;
+    }
+  }
+
   private async myMembershipId(accessToken: string, tenantId: string, userId?: string): Promise<string | null> {
     if (!userId) return null;
     const me = await this.run(

@@ -4,6 +4,7 @@ import { mapDbError } from '../common/db-errors';
 import { keysetFilter, listBody, nextCursor, pageRequest } from '../common/keyset';
 import { field, pick } from '../common/row';
 import { PostgrestService } from '../supabase/postgrest.service';
+import { rpcId } from '../common/rpc-result';
 import { CreateEngagementDto, ListEngagementsQuery, SupervisorNoteDto, UpdateEngagementDto } from './dto';
 
 export interface EngagementDto {
@@ -99,8 +100,8 @@ export class EngagementsService {
   }
 
   async create(accessToken: string, tenantId: string, d: CreateEngagementDto): Promise<EngagementDto> {
-    const id = await this.run(
-      this.pg.rpcSingle<string>('engagement_create', {
+    const created = await this.run(
+      this.pg.rpcSingle<unknown>('engagement_create', {
         p_tenant_id: tenantId,
         p_person_id: d.personId,
         p_engagement_type: d.type,
@@ -114,7 +115,8 @@ export class EngagementsService {
         p_end_date: d.endDate ?? null,
       }, accessToken),
     );
-    if (typeof id !== 'string') throw apiError('database_error');
+    const id = rpcId(created);
+    if (!id) throw apiError('database_error');
     return this.get(accessToken, tenantId, id);
   }
 
@@ -143,10 +145,11 @@ export class EngagementsService {
   async addNote(accessToken: string, tenantId: string, id: string, d: SupervisorNoteDto): Promise<{ id: string }> {
     const text = d.text.trim();
     if (!text) throw apiError('empty_note');
-    const noteId = await this.run(
-      this.pg.rpcSingle<string>('engagement_note_add', { p_tenant_id: tenantId, p_engagement_id: id, p_text: text }, accessToken),
+    const created = await this.run(
+      this.pg.rpcSingle<unknown>('engagement_note_add', { p_tenant_id: tenantId, p_engagement_id: id, p_text: text }, accessToken),
     );
-    if (typeof noteId !== 'string') throw apiError('database_error');
+    const noteId = rpcId(created);
+    if (!noteId) throw apiError('database_error');
     return { id: noteId };
   }
 

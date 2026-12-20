@@ -45,6 +45,18 @@ export class PlatformCompaniesController {
     return this.s.setStatus(tok(r), id, d);
   }
 
+  /**
+   * The platform owner enters a company it does not belong to, read-only. The database owns the rule: it refuses
+   * anyone who is not the owner, refuses a company that is not active, writes the audit event that makes the entry
+   * attributable, and answers the company it entered. The route carries nothing but the caller's token.
+   */
+  @Post(':id/enter')
+  @HttpCode(200)
+  @RequirePlatformOperator('read')
+  enter(@Req() r: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.s.enterCompany(tok(r), id);
+  }
+
   @Get(':id/entitlements')
   @RequirePlatformOperator('read')
   entitlements(@Req() r: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string) {

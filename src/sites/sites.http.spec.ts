@@ -3,7 +3,7 @@ import { INestApplication, UnauthorizedException, ValidationPipe } from '@nestjs
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule } from '../app.module';
-import { PostgrestService } from '../supabase/postgrest.service';
+import { PostgrestService, PostgrestError } from '../supabase/postgrest.service';
 import { SupabaseAuthGuard } from '../identity/supabase-auth.guard';
 
 const T = '33333333-3333-4333-8333-333333333333';
@@ -17,14 +17,17 @@ function makeApp() {
   const rpc: Rpc[] = [];
   const sel: Sel[] = [];
   let rows: Record<string, unknown>[] = [];
+  let createAnswer: unknown = S;
   const pg = {
-    rpc: jest.fn(async (fn: string, args: Record<string, unknown>): Promise<unknown> => { rpc.push({ fn, args }); return fn === 'authorize' ? true : null; }),
-    rpcSingle: jest.fn(async (fn: string, args: Record<string, unknown>): Promise<unknown> => { rpc.push({ fn, args }); return fn === 'site_create' ? S : null; }),
+    rpc: jest.fn(async (fn: string, args: Record<string, unknown>): Promise<unknown> => { rpc.push({ fn, args }); if (fn === 'authorize' || fn === 'route_authorize') return fn === 'authorize' ? true : [{ allowed: true, reason_key: 'allowed' }];
+      return null; }),
+    rpcSingle: jest.fn(async (fn: string, args: Record<string, unknown>): Promise<unknown> => { rpc.push({ fn, args }); return fn === 'site_create' ? createAnswer : null; }),
     select: jest.fn(async (resource: string, query: Record<string, string>, _t: string, profile?: string): Promise<unknown> => { sel.push({ resource, query, profile }); return rows; }),
   };
   return {
     pg, rpc, sel,
     setRows: (r: Record<string, unknown>[]) => { rows = r; },
+    setCreateAnswer: (v: unknown) => { createAnswer = v; },
   };
 }
 
@@ -52,7 +55,7 @@ describe('GET /v1/sites - the site register (CONTRACT §4.1)', () => {
     await app.init();
   });
   afterAll(async () => { await app.close(); });
-  beforeEach(() => { mock.rpc.length = 0; mock.sel.length = 0; mock.setRows([]); });
+  beforeEach(() => { mock.rpc.length = 0; mock.sel.length = 0; mock.setRows([]); mock.setCreateAnswer(S); });
 
   const get = (path: string, tenant = T) => request(app.getHttpServer()).get(path).set('Authorization', 'Bearer tok').set('X-Tenant-Id', tenant);
 
@@ -119,6 +122,35 @@ describe('GET /v1/sites - the site register (CONTRACT §4.1)', () => {
     expect(res.body).toMatchObject({ id: S, code: 'NSM-C3' });
     const call = mock.rpc.find((c) => c.fn === 'site_create');
     expect(call?.args).toEqual({ p_tenant_id: T, p_name: 'Plant C', p_name_ar: 'Plant C', p_code: 'NSM-C3', p_location: 'Jeddah', p_location_ar: 'Jeddah', p_site_lead_name: null, p_status: 'active' });
+  });
+
+  it('a create whose RPC answers a jsonb row is 201 with that id, not a 502 after the write', async () => {
+    // api.site_create returns jsonb ({"id":...,"code":...,"name":...}), not a uuid. Demanding a string here answered 502
+    // database_error on a committed row, and every retry wrote another row.
+    mock.setCreateAnswer({ id: S, code: 'NSM-C4', name: 'Plant D', status: 'active' });
+    mock.setRows([{ id: S, name: 'Plant D', code: 'NSM-C4', status: 'active' }]);
+    const res = await request(app.getHttpServer()).post('/v1/sites').set('Authorization', 'Bearer tok').set('X-Tenant-Id', T).send({ name: 'Plant D', code: 'nsm-c4' });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ id: S, code: 'NSM-C4' });
+    expect(mock.rpc.filter((c) => c.fn === 'site_create')).toHaveLength(1);
+  });
+
+  it('a create whose answer carries no id at all is still 502 database_error', async () => {
+    mock.setCreateAnswer({ code: 'NSM-C5' });
+    const res = await request(app.getHttpServer()).post('/v1/sites').set('Authorization', 'Bearer tok').set('X-Tenant-Id', T).send({ name: 'Plant E', code: 'nsm-c5' });
+    expect(res.status).toBe(502);
+    expect(res.body.error.code).toBe('database_error');
+  });
+
+  it('a duplicate code is 409 code_taken, so the client never retries a write that already landed', async () => {
+    mock.pg.rpcSingle.mockImplementationOnce(async (fn: string, args: Record<string, unknown>): Promise<unknown> => {
+      mock.rpc.push({ fn, args });
+      throw new PostgrestError(409, '23505', 'code_taken');
+    });
+    const res = await request(app.getHttpServer()).post('/v1/sites').set('Authorization', 'Bearer tok').set('X-Tenant-Id', T).send({ name: 'Plant C', code: 'nsm-c3' });
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('code_taken');
+    expect(mock.rpc.filter((c) => c.fn === 'site_create')).toHaveLength(1);
   });
 
   it('a create with no name or code is 400 validation_failed with the field list and no database call', async () => {
