@@ -245,6 +245,82 @@ The body is `{code}` (and `message` only where noted). Show the UI text for the 
 | payload_too_large | 413 | same | Too many changes at once. Sync again in smaller parts. | عدد التغييرات كبير دفعة واحدة. زامن مرة أخرى على دفعات أصغر. |
 | tenant_mismatch | 400 | same | This change belongs to a different company. | هذا التغيير يخص شركة أخرى. |
 
+### Findings and corrective actions
+| DB name or Backend code | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
+|---|---|---|---|---|
+| action_not_found / finding_not_found | 404 | same | This item no longer exists, or it belongs to a draft you cannot see. | هذا العنصر لم يعد موجودًا، أو يخص مسودة لا يمكنك رؤيتها. |
+| action_owner_invalid / action_status_invalid / action_comment_invalid | 422 | same | Check the owner, the status and the comment, then try again. | تحقق من المسؤول والحالة والتعليق، ثم حاول مرة أخرى. |
+| action_revision_conflict | 409 | same | Someone else changed this action. Reload it and make your change again. | قام شخص آخر بتعديل هذا الإجراء. أعد تحميله ونفّذ تعديلك مرة أخرى. |
+| action_manage_not_permitted / action_read_not_permitted | 403 | same | You do not have permission to do this on this action. | ليس لديك صلاحية للقيام بذلك على هذا الإجراء. |
+| assigned action fields or transition are restricted / closure reviewers can only approve or return closure | 403 | action_transition_not_permitted | This action is assigned to you, so you can only move it forward or return it, and a closure reviewer can only approve or return the closure. | هذا الإجراء مُسند إليك، لذا يمكنك تحريكه للأمام أو إعادته فقط، ومراجع الإغلاق يمكنه اعتماد الإغلاق أو إعادته فقط. |
+
+### The new journey surface (CONTRACT.md §7)
+
+Every route added for the new journey answers `{ code, error: { code, message, messageAr, details, requestId } }`: the flat
+`code` is kept for this table, the `error` object carries both languages and the request id.
+
+| DB name or Backend code | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
+|---|---|---|---|---|
+| validation_failed | 400 | same | Some fields are missing or invalid. Check the highlighted fields and try again. | بعض الحقول ناقصة أو غير صالحة. تحقق من الحقول المحددة ثم حاول مرة أخرى. |
+| invalid_tenant_id | 400 | same | The company context is missing or not valid. | سياق الشركة ناقص أو غير صالح. |
+| invalid_cursor / invalid_limit | 400 | same | The page link is not valid. Reload the register. | رابط الصفحة غير صالح. أعد تحميل السجل. |
+| assignee_equals_reviewer | 400 | same | The assignee and the independent closure reviewer must be different people. | يجب أن يكون المسؤول ومراجع الإغلاق المستقل شخصين مختلفين. |
+| contractor_company_required | 400 | same | A contractor company is required for a contractor worker. | شركة المقاولات إلزامية لعامل المقاول. |
+| multiple_primary_engagements | 400 | same | A worker can have only one primary engagement. | لا يمكن أن يحمل العامل أكثر من ارتباط أساسي واحد. |
+| empty_note / reason_required / deny_reason_required | 400 | same | A reason is required for this change. | يلزم إدخال سبب لهذا التغيير. |
+| capability_denied | 403 | same | You do not have permission to do this. | ليس لديك صلاحية للقيام بذلك. |
+| owner_only | 403 | same | Only the Platform Owner can do this. | مالك المنصة وحده يمكنه القيام بذلك. |
+| self_closure_forbidden | 403 | same | The assignee of a corrective action can never close it. An independent reviewer must verify the closure. | لا يمكن لمن أسند إليه الإجراء التصحيحي إغلاقه. يجب أن يتحقق مراجع مستقل من الإغلاق. |
+| site_outside_delegation | 403 | same | This site is outside your delegated scope. | هذا الموقع خارج النطاق المفوّض إليك. |
+| notes_only_scope_required | 403 | same | Supervisor access on this engagement allows reading and adding notes only. | صلاحية المشرف على هذا الارتباط تتيح القراءة وإضافة الملاحظات فقط. |
+| not_found / company_not_found / template_not_found | 404 | same | This item was not found in the active company. | هذا العنصر غير موجود في الشركة النشطة. |
+| stale_revision | 409 | same | Someone else changed this record. Reload it and make your change again. | قام شخص آخر بتعديل هذا السجل. أعد تحميله ونفّذ تعديلك مرة أخرى. |
+| invalid_transition / not_resendable / scope_not_grantable | 409 | same | This record cannot move to that state from where it is now. | لا يمكن نقل هذا السجل إلى هذه الحالة من وضعه الحالي. |
+| code_taken / email_exists / invitation_pending | 409 | same | This code or email is already in use in the active company. | هذا الرمز أو البريد الإلكتروني مستخدم بالفعل في الشركة النشطة. |
+| published_immutable / already_published / already_submitted / inspection_not_in_progress | 409 | same | This record cannot be changed in its current state. | لا يمكن تعديل هذا السجل في حالته الحالية. |
+| entitlement_inactive | 422 | same | This module is not enabled for the active company. | هذه الوحدة غير مفعّلة للشركة النشطة. |
+| site_not_in_tenant / engagement_site_not_found | 400 | same | This site does not belong to the active company. | هذا الموقع لا يخص الشركة النشطة. |
+| org_unit_site_mismatch / engagement_site_org_mismatch | 400 | same | The organizational unit is not linked to this site. | الوحدة التنظيمية غير مرتبطة بهذا الموقع. |
+| due_date_in_past | 400 | same | The due date must be today or later. | يجب أن يكون تاريخ الاستحقاق اليوم أو بعده. |
+| invalid_duration / rationale_required / expiry_in_past | 400 | same | Check the duration, the rationale and the expiry date, then try again. | تحقق من المدة والمبرر وتاريخ الانتهاء، ثم حاول مرة أخرى. |
+| form_not_published / unknown_question / required_answers_missing | 400 | same | This form cannot be used as it is: check that it is published and that every required question is answered. | لا يمكن استخدام هذا النموذج كما هو: تحقق من أنه منشور ومن الإجابة عن كل سؤال إلزامي. |
+| finding_not_found | 404 | same | This finding was not found in the active company. | هذه الملاحظة غير موجودة في الشركة النشطة. |
+| duplicate_action | 409 | same | A corrective action for this finding already exists for this assignee. | يوجد إجراء تصحيحي لهذه الملاحظة لنفس المسؤول بالفعل. |
+| cannot_deactivate_owner | 409 | same | The Platform Owner cannot be deactivated. | لا يمكن تعطيل مالك المنصة. |
+| operator_invitation_required | 409 | same | This address has no account yet. Issue a platform invitation to it first, then add the operator. | لا يوجد حساب لهذا البريد الإلكتروني بعد. أصدر دعوة من المنصة إليه أولاً، ثم أضف المشغّل. |
+| person_not_found / entitlement_not_found / operator_not_found / invitation_not_found | 404 | same | Nothing in this company matches the address or the module key you gave. | لا يوجد في هذه الشركة ما يطابق البريد الإلكتروني أو مفتاح الوحدة الذي أدخلته. |
+| ambiguous_person / ambiguous_entitlement / ambiguous_operator / ambiguous_invitation | 409 | same | More than one record matches what you gave. Choose the record by its id. | أكثر من سجل يطابق ما أدخلته. اختر السجل بمعرّفه. |
+
+Display copy: every field a person reads is bilingual (`…En`/`…Ar`) or a stable key with the values to compose it.
+Two shapes changed for that reason and are documented in `docs/journey-display-copy.md`: the HSE overview's
+`interventionQueue[]` sends `dueDate` + `daysUntilDue` from the database plus a `dueBucket` (`overdue`|`today`|`in_days`)
+computed here, instead of a formatted English `dueLabel`, and Company Home's `activity[]` carries the person the database
+resolved (`actorName`, `actorInitials`, `actorRole`, all null when none resolves) plus `summaryEn/summaryAr`. `GET /v1/reports/definitions`
+is bilingual in every field. Capability and module names carry the catalogue's Arabic (`capabilityLabelAr`,
+`capabilityNameAr`, `nameAr`) beside the key that identifies them (`capabilityKey`, `capabilityName`, `moduleKey`): show
+the Arabic name as the label and the key as small secondary text. `label_ar` is NOT NULL in the catalogue, the module
+list and the feature list, so a null in one of those fields is a catalogue bug, not a state to design around. A test
+compares every capability and module key this API references against a checked-in copy of the database catalogue and
+fails the build on any key without an Arabic name; see `docs/journey-display-copy.md`.
+
+`GET /v1/access-rules/catalogue` (read-only, guarded like `GET /v1/access-rules`): the capability catalogue the access
+screen offers, so a capability can be named instead of shown as a raw key. Each item is
+`{permissionKey, moduleKey, featureKey, labelEn, labelAr, moduleLabelEn, moduleLabelAr}`, with the catalogue's `label`,
+`label_ar`, `module_label` and `module_label_ar` passed through untouched and the keys kept as identifiers. The module's
+name comes on each row, so the client needs no module map of its own. The database decides who may read it (platform operators and company
+superadmins) and refuses everyone else with `permission_catalog_not_allowed`, which answers 403 `capability_denied`.
+
+List order: every list in the new surface is ordered by a date or by its record order with an id as the tiebreak, never
+by a code string as the primary key, because a four-digit sequence code (`INS-2026-1000`) sorts before a three-digit one.
+The library catalogue is recently-updated first (`updated_at desc`, code as tiebreak) and the CSV exports are ordered by
+the record's own date (`Date`, `RaisedDate`, `DueDate`) with the code as the tiebreak inside one day, whatever order the
+database function returns.
+
+Two response shapes the runner depends on: `POST /v1/inspections` answers `{id, code, status, responses, revision}` and
+`PUT /v1/inspections/:id/responses` answers `{savedAt, answeredCount, totalCount, revision}`. Start and save both move the
+row's revision and the database functions do not return it, so the routes read it back: send that `revision` with the
+next save, and a stale one answers 409 `stale_revision`.
+
 ### Forms
 | DB name or Backend code | HTTP | Body code | UI text (EN) | UI text (AR, draft) |
 |---|---|---|---|---|
