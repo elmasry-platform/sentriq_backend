@@ -14,7 +14,7 @@ import { SchedulesController } from './schedules/schedules.controller';
 import { ReviewsController } from './reviews/reviews.controller';
 import { BoundedIntPipe } from './common/bounded-int.pipe';
 import { memoizeUntilFailure } from './common/retry-once-ready';
-import { enablePortalCors } from './cors';
+import { ALLOWED_REQUEST_HEADERS, enablePortalCors } from './cors';
 import { applyHardening } from './hardening';
 
 describe('security self-review', () => {
@@ -42,6 +42,27 @@ describe('security self-review', () => {
     const lookalike = await request(app.getHttpServer()).options('/forms').set('Origin', 'https://sentriq-landing.pages.dev.evil.example').set('Access-Control-Request-Method', 'GET');
     expect(lookalike.headers['access-control-allow-origin']).toBeUndefined();
   });
+  it('CORS: the portal may send the tenant, idempotency and revision headers, and nothing else', async () => {
+    const pre = () => request(app.getHttpServer()).options('/forms').set('Origin', 'https://sentriq-landing.pages.dev').set('Access-Control-Request-Method', 'GET');
+    // The defect this pins: a browser preflight for x-tenant-id used to come back without it, so every tenant-scoped call failed.
+    const tenant = await pre().set('Access-Control-Request-Headers', 'authorization,x-tenant-id');
+    expect(tenant.status).toBe(204);
+    expect(tenant.headers['access-control-allow-origin']).toBe('https://sentriq-landing.pages.dev');
+    const allowed = String(tenant.headers['access-control-allow-headers']).split(',').map((h: string) => h.trim().toLowerCase());
+    for (const h of ['authorization', 'content-type', 'x-tenant-id', 'idempotency-key', 'if-match']) expect(allowed).toContain(h);
+    // Exactly the headers the portal sends: a header it never sends is not offered to it.
+    expect(allowed.sort()).toEqual(['authorization', 'content-type', 'idempotency-key', 'if-match', 'x-tenant-id']);
+    expect(allowed).not.toContain('x-request-id');
+    expect(allowed).not.toContain('*');
+    expect(ALLOWED_REQUEST_HEADERS.length).toBe(5);
+  });
+  it('CORS: the portal can read the CSV file name and the next-page cursor from the response', async () => {
+    const pre = await request(app.getHttpServer()).options('/forms').set('Origin', 'https://sentriq-landing.pages.dev').set('Access-Control-Request-Method', 'GET');
+    const exposed = String(pre.headers['access-control-expose-headers']).split(',').map((h: string) => h.trim().toLowerCase());
+    // Without content-disposition the browser hides the name the server chose and a download falls back to a made-up one.
+    expect(exposed).toContain('content-disposition');
+    expect(exposed).toContain('x-next-cursor');
+  });
   it('responses are never cacheable', async () => {
     const r = await request(app.getHttpServer()).get('/forms');
     expect(r.headers['cache-control']).toBe('no-store');
@@ -63,7 +84,11 @@ describe('security self-review', () => {
     const prevE = process.env.CORS_ALLOWED_ORIGINS; const prevN = process.env.NODE_ENV;
     const pre = (o: string) => request(app.getHttpServer()).options('/forms').set('Origin', o).set('Access-Control-Request-Method', 'GET');
     try {
-      process.env.CORS_ALLOWED_ORIGINS = 'https://pr-12.sentriq-landing.pages.dev, *.sentriq-landing.pages.dev, https://*.x.dev, http://insecure.example, https://other.example/path';
+      // No wildcard entry here on purpose: an entry written `https://*.<base>` is now a deliberate,
+      // single-label allowance (see src/cors.wildcard.spec.ts). What this list still proves is that
+      // every malformed entry is ignored and only an exact origin matches. `*.sentriq-landing.pages.dev`
+      // has no scheme, so it is one of those malformed entries and grants nothing.
+      process.env.CORS_ALLOWED_ORIGINS = 'https://pr-12.sentriq-landing.pages.dev, *.sentriq-landing.pages.dev, http://insecure.example, https://other.example/path';
       for (const nodeEnv of ['production', 'development']) {
         process.env.NODE_ENV = nodeEnv;
         const ok = await pre('https://pr-12.sentriq-landing.pages.dev');

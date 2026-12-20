@@ -5,13 +5,35 @@ import { ReviewsService } from './reviews/reviews.service';
 import { SchedulesService } from './schedules/schedules.service';
 import { EvidenceService } from './evidence/evidence.service';
 import { InspectionSyncService } from './inspections/sync.service';
+import { ActionsService } from './actions/actions.service';
+import { DashboardService } from './reports/dashboard.service';
+import { ReportsService } from './reports/reports.service';
+import { PlatformCompaniesService } from './platform/companies.service';
+import { PlatformOperatorsService } from './platform/operators.service';
+import { SitesService } from './sites/sites.service';
+import { OrgUnitsService } from './structure/org-units.service';
+import { PeopleService } from './structure/people.service';
+import { EngagementsService } from './structure/engagements.service';
+import { AccessService } from './access/access.service';
+import { FormJourneyService } from './forms/journey.service';
+import { FindingsService } from './findings/findings.service';
+import { InspectionJourneyService } from './inspections/journey.service';
+import { JourneyReportsService } from './reports/journey.service';
 
 type Sig = { verified: boolean; required: string[]; optional: string[]; sent: string[] };
 const sigs = JSON.parse(readFileSync(join(__dirname, '../test/fixtures-rpc-signatures-pending.json'), 'utf8')).functions as Record<string, Sig>;
 const U = '11111111-1111-4111-8111-111111111111';
 const rec: Record<string, Record<string, unknown>> = {};
-const rpc = jest.fn(async (fn: string, args: Record<string, unknown>) => { rec[fn] = args; return fn === 'inspection_sync' ? { results: [] } : fn === 'evidence_get_download' ? { storageKey: 'p' } : null; });
-const pg = { rpc, select: jest.fn() } as unknown as PostgrestService;
+const record = async (fn: string, args: Record<string, unknown>) => {
+  rec[fn] = args;
+  if (fn === 'inspection_sync') return { results: [] };
+  if (fn === 'evidence_get_download') return { storageKey: 'p' };
+  return null;
+};
+const rpc = jest.fn(record);
+// The findings, actions, dashboard and report routes go through rpcSingle; both are recorded the same way.
+const rpcSingle = jest.fn(record);
+const pg = { rpc, rpcSingle, select: jest.fn() } as unknown as PostgrestService;
 const storage = { signedDownloadUrl: jest.fn() } as never;
 
 beforeAll(async () => {
@@ -31,6 +53,59 @@ beforeAll(async () => {
   await go(e.download('t', U, U));
   await go(e.discard('t', U, { tenantId: U } as never));
   await go(new InspectionSyncService(pg).sync('t', { tenantId: U, ops: [{ clientOpId: U, type: 'submit', inspectionId: U, payload: {} }] } as never));
+  // PR #45's six functions, exercised through the services that call them.
+  const a = new ActionsService(pg);
+  await go(a.create('t', { tenantId: U, findingId: U, ownerMembershipId: U } as never));
+  await go(a.update('t', U, { tenantId: U, expectedRevision: 1, status: 'in_progress' } as never));
+  await go(a.comment('t', U, { tenantId: U, comment: 'note' } as never));
+  await go(new DashboardService(pg).summary('t', U));
+  const rep = new ReportsService(pg);
+  await go(rep.findings('t', { tenantId: U, siteId: U, from: '2026-11-01T00:00:00Z', to: '2026-12-01T00:00:00Z' }));
+  await go(rep.actions('t', { tenantId: U, siteId: U, from: '2026-11-01T00:00:00Z', to: '2026-12-01T00:00:00Z' }));
+
+  // The journey surface: every new function, exercised through the service that calls it.
+  const companies = new PlatformCompaniesService(pg);
+  await go(companies.provision('t', { name: 'N', code: 'NSM-01', superadminName: 'S', superadminEmail: 's@example.com' } as never, 'idem-key-0001'));
+  await go(companies.update('t', U, { name: 'N' } as never));
+  await go(companies.setStatus('t', U, { status: 'active', reason: 'annual review' } as never));
+  await go(companies.patchEntitlement('t', U, U, { state: 'enabled' } as never));
+  await go(companies.createException('t', U, { targetPersonId: U, capabilityName: 'publish_forms', rationale: 'governance review', expiresDate: '2099-12-31' } as never));
+  const ops = new PlatformOperatorsService(pg);
+  await go(ops.addOperator('t', { name: 'S', email: 's@example.com' } as never));
+  await go(ops.setOperatorStatus('t', U, { status: 'deactivated' } as never));
+  await go(ops.issueInvitation('t', { recipientName: 'R', email: 'r@example.com', companyId: U, roleScope: 'company_admin' } as never, 'idem-key-0002'));
+  await go(ops.setInvitationStatus('t', U, { status: 'revoked' } as never));
+  await go(new SitesService(pg).create('t', U, { name: 'Site', code: 'QA-S1' } as never));
+  await go(new SitesService(pg).update('t', U, U, { name: 'Site' } as never));
+  const units = new OrgUnitsService(pg);
+  await go(units.create('t', U, { code: 'OU-1', name: 'Unit' } as never));
+  await go(units.update('t', U, U, { name: 'Unit' } as never));
+  await go(units.setSites('t', U, U, { siteIds: [] } as never));
+  const people = new PeopleService(pg);
+  await go(people.create('t', U, { name: 'P', email: 'p@example.com', membershipRole: 'worker' } as never));
+  await go(people.setStatus('t', U, U, { status: 'suspended' } as never));
+  const engagements = new EngagementsService(pg);
+  await go(engagements.create('t', U, { personId: U, type: 'direct_employee', siteId: U, orgUnitId: U, startDate: '2026-12-01' } as never));
+  await go(engagements.update('t', U, U, { revision: 1, status: 'ended' } as never));
+  await go(engagements.addNote('t', U, U, { text: 'note' } as never));
+  const access = new AccessService(pg);
+  await go(access.updateRule('t', U, U, { rule: 'denied', explicitDenyReason: 'separation of duties' } as never));
+  await go(access.createInvitation('t', U, { recipientName: 'R', email: 'r@example.com', roleLabel: 'Inspector' } as never));
+  await go(access.resendInvitation('t', U, U));
+  const forms = new FormJourneyService(pg);
+  await go(forms.fromTemplate('t', U, { templateId: U } as never));
+  await go(forms.publish('t', U, 2));
+  await go(new FindingsService(pg).setStatus('t', U, U, { status: 'under_review', note: 'reviewing', revision: 1 } as never));
+  await go(a.create('t', { findingId: U, assigneeId: U, reviewerId: '22222222-2222-4222-8222-222222222222', scopeDescriptionEn: 'scope', priority: 'high', dueDate: '2026-12-31' } as never));
+  await go(a.transition('t', U, { to: 'in_progress', revision: 1 } as never));
+  const inspections = new InspectionJourneyService(pg);
+  await go(inspections.start('t', U, U, { formId: U, siteId: U } as never));
+  await go(inspections.saveResponses('t', U, { responses: [], revision: 1 } as never));
+  await go(inspections.submit('t', U, { responses: [], revision: 1 } as never));
+  const journey = new JourneyReportsService(pg);
+  await go(journey.companyHome('t', U));
+  await go(journey.hseOverview('t', U, U));
+  await go(journey.csv('t', U, 'inspections', U));
 });
 
 describe('RPC argument names match the DB signatures (functions not yet on TEST)', () => {

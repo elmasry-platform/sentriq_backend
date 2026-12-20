@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
-import { classifyDbObjectsByTier, DB_CONTRACT, DbClassification, pendingDbObjects } from './db-contract';
+import { classifyDbObjectsByTier, DB_CONTRACT, DbClassification, JOURNEY_PENDING_OBJECTS, pendingDbObjects } from './db-contract';
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((f) => {
@@ -43,10 +43,18 @@ describe('DB contract', () => {
     }
   });
 
-  it('review decide depends on migration 062 (p_flagged_question_ids), which is applied on TEST, and no unbacked pending stubs remain', () => {
+  it('review decide depends on migration 062 (p_flagged_question_ids), and every PR #45 RPC is applied on TEST (sentriq main run 48673566957)', () => {
     expect(DB_CONTRACT['inspection_review_decide']).toMatchObject({ migration: '062 (M04)', status: 'on_test' });
     expect(backendCode).toContain('p_flagged_question_ids');
-    expect(pendingDbObjects()).toEqual([]);
+    // PR #45's six functions are applied on TEST. The new journey objects are the ONLY pending ones, and they are
+    // pending because the database PR written from SCHEMA.md has not landed yet: the list is exact, not a wildcard.
+    const pendingNames = Object.entries(DB_CONTRACT).filter(([, entry]) => entry.status === 'pending').map(([name]) => name).sort();
+    expect(pendingNames).toEqual([...JOURNEY_PENDING_OBJECTS].sort());
+    expect(pendingDbObjects()).toHaveLength(JOURNEY_PENDING_OBJECTS.length);
+    for (const name of ['action_create', 'action_update', 'action_comment', 'dashboard_summary', 'report_findings', 'report_actions']) {
+      expect(DB_CONTRACT[name]).toMatchObject({ status: 'on_test' });
+      expect(DB_CONTRACT[name].classifications).toContain('present_on_test');
+    }
   });
 
   it('scripts/check-db-contract.sql covers every callable view and RPC in DB_CONTRACT with matching kind, caller, args, and grant', () => {
