@@ -8,6 +8,7 @@ import { BusyException, DatabaseTimeoutException, isDbTimeout, isLockTimeout, no
  * existing services give an unmapped name, and it shows up in the logs as one line.
  */
 export const DB_ERROR_CODES: Record<string, ErrorCode> = {
+  company_not_active: 'company_suspended',
   validation_failed: 'validation_failed',
   reason_required: 'reason_required',
   assignee_equals_reviewer: 'assignee_equals_reviewer',

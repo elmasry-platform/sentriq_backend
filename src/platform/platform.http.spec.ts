@@ -54,6 +54,21 @@ describe('the platform control plane (CONTRACT §3)', () => {
     expect(h.rpc.find((c) => c.fn === 'platform_list_companies')?.args).toEqual({ p_limit: 100, p_offset: 0 });
   });
 
+  it('lists the operator roster through the platform RPC, naming the identity user_id as the operator id', async () => {
+    // iam.platform_operators has RLS on with no SELECT policy, so the roster comes from
+    // api.platform_operator_roster: the row carries user_id and the boolean active, not id and status.
+    h.setRpc((fn) =>
+      fn === 'platform_operator_roster'
+        ? { rows: [{ user_id: O, name: 'Salma', email: 'salma@example.com', operator_role: 'owner', active: true, mfa_status: 'verified_aal2' }], limit: 100, offset: 0 }
+        : null,
+    );
+    const res = await auth(request(h.app.getHttpServer()).get('/v1/platform/operators'));
+    expect(res.status).toBe(200);
+    expect(res.body.items[0]).toMatchObject({ id: O, name: 'Salma', email: 'salma@example.com', role: 'owner', status: 'active', mfaStatus: 'verified_aal2' });
+    expect(h.rpc.find((c) => c.fn === 'platform_operator_roster')?.args).toEqual({ p_limit: 100, p_offset: 0 });
+    expect(h.sel.filter((c) => c.resource === 'v_platform_operators')).toHaveLength(0);
+  });
+
   it('provisioning needs an Idempotency-Key and then sends it to the database', async () => {
     const body = { name: 'Northstar', code: 'nsm-01', superadminName: 'Ahmed', superadminEmail: 'A@Example.com', industry: 'Mining', region: 'Riyadh' };
     const missing = await auth(request(h.app.getHttpServer()).post('/v1/platform/companies')).send(body);

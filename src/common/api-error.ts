@@ -37,6 +37,7 @@ export type ErrorCode =
   | 'notes_only_scope_required'
   | 'not_found'
   | 'company_not_found'
+  | 'company_suspended'
   | 'finding_not_found'
   | 'person_not_found'
   | 'person_without_membership'
@@ -79,6 +80,7 @@ interface ErrorSpec {
 
 /** CONTRACT.md §7 is the source of the status and the English text; the Arabic column is the messageAr draft. */
 export const ERROR_SPECS: Record<ErrorCode, ErrorSpec> = {
+  company_suspended: { status: 409, message: 'This company is suspended. A platform operator has to re-enable it before anyone can work in it.', messageAr: 'هذه الشركة موقوفة. يجب أن يعيد مشغّل المنصة تفعيلها قبل أن يعمل فيها أحد.' },
   validation_failed: { status: 400, message: 'Some fields are missing or invalid. Check the highlighted fields and try again.', messageAr: 'بعض الحقول ناقصة أو غير صالحة. تحقق من الحقول المحددة ثم حاول مرة أخرى.' },
   reason_required: { status: 400, message: 'A reason is required for this change.', messageAr: 'يلزم إدخال سبب لهذا التغيير.' },
   assignee_equals_reviewer: { status: 400, message: 'The assignee and the independent closure reviewer must be different people.', messageAr: 'يجب أن يكون المسؤول ومراجع الإغلاق المستقل شخصين مختلفين.' },
