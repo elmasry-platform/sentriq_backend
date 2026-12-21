@@ -80,11 +80,31 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     caller: 'backend',
     args: ['p_tenant', 'p_memberships'],
     migration: '202612200024_member_display_names',
-    // Drafted and unmerged with the rest of the database lane; the function is not on test yet.
-    status: 'pending',
+    // Applied to TEST by sentriq main run 50926464250 (database PR #102).
+    status: 'on_test',
     requiredGrant: 'authenticated',
     securityModel: 'security_definer',
-    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
+    classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'mock_tested_only'],
+  },
+  v_platform_audit_events: {
+    kind: 'view',
+    caller: 'backend',
+    migration: '202612200020_platform_audit_definer_read',
+    // Applied to TEST by sentriq main run 50875200028 (database PR #103); the tenant read boundary is unchanged.
+    status: 'on_test',
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'grant_verified', 'mock_tested_only'],
+  },
+  v_platform_company_names: {
+    kind: 'view',
+    caller: 'backend',
+    migration: '202612200022_platform_console_definer_reads',
+    // Applied to TEST by sentriq main run 50920931455 (database PR #105).
+    status: 'on_test',
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'mock_tested_only'],
   },
   my_capabilities: {
     kind: 'rpc',
@@ -267,24 +287,6 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     requiredGrant: 'authenticated',
     securityModel: 'security_invoker',
     classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'grant_verified', 'mock_tested_only'],
-  },
-  v_audit_events: {
-    kind: 'view',
-    caller: 'backend',
-    migration: '202611190001',
-    status: 'on_test',
-    requiredGrant: 'authenticated',
-    securityModel: 'security_invoker',
-    classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'grant_verified', 'mock_tested_only'],
-  },
-  v_platform_companies: {
-    kind: 'view',
-    caller: 'backend',
-    migration: '202612150021_api_views (database PR #47, 66d0443)',
-    status: 'on_test',
-    requiredGrant: 'authenticated',
-    securityModel: 'security_invoker',
-    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
   v_actions: {
     kind: 'view',
@@ -1157,14 +1159,10 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
  * none of them claims `present_on_test`. Everything still in the list below is waiting on the database PR's remaining
  * migrations (the platform mutations, the company-workspace RPCs and the journey RPCs).
  *
- * Reconciled again on 2026-12-20 against sentriq main run 50639179662 (hosted TEST ledger head 202612180116):
- * `my_capabilities` (202612150053) and `route_authorize` (202612180097) are applied; `member_display_names` (202612200024) remains pending.
+ * Reconciled against sentriq main runs 50875200028 (#103), 50920931455 (#105), and 50926464250 (#102):
+ * 202612200020, 202612200022, and 202612200024 are applied to TEST, so nothing is pending.
  */
-export const JOURNEY_PENDING_OBJECTS: readonly string[] = [
-  // The member display-name read surface (202612200024). Pending with the rest of the database lane: the corrective
-  // actions register cannot name its assignees until it applies.
-  'member_display_names',
-];
+export const JOURNEY_PENDING_OBJECTS: readonly string[] = [];
 
 export const pendingDbObjects = () =>
   Object.entries(DB_CONTRACT)
