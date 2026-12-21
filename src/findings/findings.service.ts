@@ -79,7 +79,11 @@ export interface FindingDto {
  */
 const FINDING_JOURNEY_COLUMNS = ['code', 'title_ar', 'description_ar', 'severity', 'owner_id', 'owner_name', 'raised_date', 'due_date',
   'closed_date', 'source_inspection_code', 'source_form_revision', 'source_section_en', 'source_section_ar', 'source_question_en',
-  'source_question_ar', 'source_answer', 'linked_action_ids', 'facility_area', 'facility_area_ar', 'site_name'] as const;
+  'source_question_ar', 'source_answer', 'linked_action_ids', 'facility_area', 'facility_area_ar', 'site_name',
+  // the api views project these in camelCase, so the same names are dropped when the database spells them that way
+  'titleAr', 'descriptionAr', 'ownerId', 'ownerName', 'raisedDate', 'dueDate', 'closedDate', 'sourceInspectionCode',
+  'sourceFormRevision', 'sourceSectionEn', 'sourceSectionAr', 'sourceQuestionEn', 'sourceQuestionAr', 'sourceAnswer',
+  'linkedActionIds', 'facilityArea', 'facilityAreaAr', 'siteName'] as const;
 
 export function findingResponseDto(row: Record<string, unknown>): FindingDto & Record<string, unknown> {
   return { ...withoutKeys(row, FINDING_JOURNEY_COLUMNS), ...findingDto(row) };
@@ -87,7 +91,7 @@ export function findingResponseDto(row: Record<string, unknown>): FindingDto & R
 
 export function findingDto(row: Record<string, unknown>): FindingDto {
   const linked = pick<string[]>(row, 'linked_action_ids', 'linkedActionIds');
-  const evidence = pick<unknown[]>(row, 'evidence', 'photo_refs', 'photoRefs');
+  const evidence = pick<unknown[]>(row, 'evidence');
   const revision = pick<number>(row, 'source_form_revision', 'sourceFormRevision');
   return {
     id: field(row, 'id'),
@@ -95,7 +99,8 @@ export function findingDto(row: Record<string, unknown>): FindingDto {
     code: field(row, 'code'),
     siteId: field(row, 'site_id', 'siteId'),
     siteName: field(row, 'site_name', 'siteName'),
-    severity: field(row, 'severity', 'priority'),
+    // No fallback to `priority`: a row without a severity has none, and the register must not invent one.
+    severity: field(row, 'severity'),
     status: field(row, 'status'),
     titleEn: field(row, 'title_en', 'titleEn', 'title'),
     // The Arabic title is its own column; it never falls back to the English text, which would put English in an Arabic field.
@@ -104,16 +109,16 @@ export function findingDto(row: Record<string, unknown>): FindingDto {
     descriptionAr: field(row, 'description_ar', 'descriptionAr'),
     ownerId: field(row, 'owner_id', 'ownerId'),
     ownerName: field(row, 'owner_name', 'ownerName'),
-    raisedDate: field(row, 'raised_date', 'raisedDate', 'createdAt'),
+    raisedDate: field(row, 'raised_date', 'raisedDate'),
     dueDate: field(row, 'due_date', 'dueDate'),
     closedDate: field(row, 'closed_date', 'closedDate'),
-    sourceInspectionId: field(row, 'source_inspection_id', 'sourceInspectionId', 'inspectionId'),
+    sourceInspectionId: field(row, 'source_inspection_id', 'sourceInspectionId'),
     sourceInspectionCode: field(row, 'source_inspection_code', 'sourceInspectionCode'),
     sourceFormRevision: revision === undefined ? null : Number(revision),
     sourceSectionEn: field(row, 'source_section_en', 'sourceSectionEn'),
     sourceSectionAr: field(row, 'source_section_ar', 'sourceSectionAr'),
     sourceQuestionCode: field(row, 'source_question_code', 'sourceQuestionCode'),
-    sourceQuestionEn: field(row, 'source_question_en', 'sourceQuestionEn', 'questionId'),
+    sourceQuestionEn: field(row, 'source_question_en', 'sourceQuestionEn'),
     sourceQuestionAr: field(row, 'source_question_ar', 'sourceQuestionAr'),
     sourceAnswer: field(row, 'source_answer', 'sourceAnswer'),
     linkedActionIds: Array.isArray(linked) ? linked : [],

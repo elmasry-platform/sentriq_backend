@@ -99,6 +99,7 @@ with expected(kind, caller, name, expected_args, required_grant, expected_securi
     ('rpc',  'backend', 'platform_enter_company',       'p_tenant', 'authenticated', 'security_definer', '202612180099'),
     ('rpc',  'backend', 'platform_entitlement_patch',        'p_tenant,p_entitlement,p_state,p_duration_days,p_expires_date,p_module_key', 'authenticated', 'security_definer', '202612150001-017'),
     ('rpc',  'backend', 'platform_exception_create',         'p_tenant,p_target_person,p_capability_name,p_rationale,p_expires_date,p_target_email', 'authenticated', 'security_definer', '202612150001-017'),
+    ('rpc',  'backend', 'platform_operator_roster',                                'p_limit,p_offset', 'authenticated', 'security_definer', '202612150058'),
     ('rpc',  'backend', 'platform_operator_add',                                   'p_name,p_email', 'authenticated', 'security_definer', '202612150001-017'),
     ('rpc',  'backend', 'platform_operator_status',          'p_operator,p_status,p_operator_email', 'authenticated', 'security_definer', '202612150001-017'),
     ('rpc',  'backend', 'platform_invitation_issue',                               'p_recipient_name,p_email,p_tenant,p_role_scope,p_client_request_id', 'authenticated', 'security_definer', '202612150001-017'),
