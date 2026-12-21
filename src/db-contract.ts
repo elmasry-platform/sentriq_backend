@@ -642,6 +642,17 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_invoker',
     classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
+  v_company_entitlements: {
+    kind: 'view',
+    caller: 'backend',
+    migration: '202612150021_api_views (database PR #47, 66d0443)',
+    // The tenant-side Access module still reads each company's own entitlement rows through the invoker view.
+    // Platform Console reads use v_platform_company_entitlements instead, which is operator-gated SECURITY DEFINER.
+    status: 'on_test',
+    requiredGrant: 'authenticated',
+    securityModel: 'security_invoker',
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
+  },
   v_platform_company_entitlements: {
     kind: 'view',
     caller: 'backend',
