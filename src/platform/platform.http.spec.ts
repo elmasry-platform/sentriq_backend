@@ -69,6 +69,33 @@ describe('the platform control plane (CONTRACT §3)', () => {
     expect(h.sel.filter((c) => c.resource === 'v_platform_operators')).toHaveLength(0);
   });
 
+  it('lists audit events with the verified operator identity and company through platform read surfaces', async () => {
+    h.setRows({
+      v_platform_audit_events: [{
+        id: '77', workspaceId: C, actorId: O, action: 'platform.company.enter',
+        recordType: 'tenant', recordId: C, summary: { access: 'platform_owner_read_only' },
+        at: '2026-12-21T10:00:00Z', note: 'support review',
+      }],
+      v_platform_company_names: [{ id: C, code: 'NSM-01', name: 'Northstar' }],
+    });
+    h.setRpc((fn) => fn === 'platform_operator_roster'
+      ? { rows: [{ user_id: O, name: 'Salma', email: 'salma@example.com', operator_role: 'owner', active: true }] }
+      : null);
+
+    const res = await auth(request(h.app.getHttpServer()).get('/v1/platform/audit'));
+    expect(res.status).toBe(200);
+    expect(res.body.items[0]).toMatchObject({
+      company: { id: C, name: 'Northstar', code: 'NSM-01' },
+      actor: { id: O, name: 'Salma', email: 'salma@example.com', platformRole: 'owner', kind: 'platform_operator' },
+      action: 'platform.company.enter',
+      note: 'support review',
+    });
+    expect(h.rpc.find((call) => call.fn === 'platform_operator_roster')?.args).toEqual({ p_limit: 100, p_offset: 0 });
+    expect(h.sel.some((call) => call.resource === 'v_platform_operators')).toBe(false);
+    expect(h.sel.some((call) => call.resource === 'v_platform_companies')).toBe(false);
+    expect(h.sel.some((call) => call.resource === 'v_platform_company_names')).toBe(true);
+  });
+
   it('provisioning needs an Idempotency-Key and then sends it to the database', async () => {
     const body = { name: 'Northstar', code: 'nsm-01', superadminName: 'Ahmed', superadminEmail: 'A@Example.com', industry: 'Mining', region: 'Riyadh' };
     const missing = await auth(request(h.app.getHttpServer()).post('/v1/platform/companies')).send(body);

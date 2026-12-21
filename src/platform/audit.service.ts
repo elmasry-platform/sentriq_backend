@@ -28,6 +28,11 @@ export interface AuditEventDto {
    * nothing writes it on the company-entry path yet, so the screen does not pretend to show one.
    */
   correlationId: string | null;
+  /**
+   * The operator's own words for the change, when the database recorded one. `api.platform_company_status` writes a
+   * note with the status change, so a suspension reads as the operator described it rather than only as its action key.
+   */
+  note: string | null;
 }
 
 @Injectable()
@@ -35,9 +40,8 @@ export class PlatformAuditService {
   constructor(private readonly pg: PostgrestService) {}
 
   /**
-   * Read-only. Two views an operator can already read: `v_audit_events` carries the event, `v_platform_operators`
-   * carries the identity and platform role of every operator. Joining them here means the console shows a real actor
-   * instead of a bare uuid, and nothing is written to the database to make the screen work.
+   * Read-only. `v_platform_audit_events` carries platform events; `platform_operator_roster` provides the actor identity
+   * and role through the same audited definer RPC used by the operator register; `v_platform_company_names` resolves the company.
    *
    * There is no mutation path: this service only ever calls `select`, and the table behind the view has no write
    * policy for `authenticated`.
@@ -47,17 +51,23 @@ export class PlatformAuditService {
     const query: Record<string, string> = { select: '*', order: 'at.desc', limit: String(limit) };
     if (q.action) query.action = `eq.${q.action}`;
 
-    const rows = await this.pg.select<Record<string, unknown>[]>('v_audit_events', query, accessToken);
+    const rows = await this.pg.select<Record<string, unknown>[]>('v_platform_audit_events', query, accessToken);
     if (rows.length === 0) return [];
 
-    const [operators, companies] = await Promise.all([
-      this.pg.select<Record<string, unknown>[]>('v_platform_operators', { select: '*', limit: '200' }, accessToken),
-      this.pg.select<Record<string, unknown>[]>('v_platform_companies', { select: 'id,code,name', limit: '200' }, accessToken),
+    const [roster, companies] = await Promise.all([
+      this.pg.rpc<{ rows?: Record<string, unknown>[] } | null>(
+        'platform_operator_roster',
+        { p_limit: 100, p_offset: 0 },
+        accessToken,
+      ),
+      this.pg.select<Record<string, unknown>[]>('v_platform_company_names', { select: 'id,code,name', limit: '200' }, accessToken),
     ]);
-
+    // The invoker-side operator view is not readable under iam.platform_operators RLS. Use the audited definer roster
+    // RPC, and index its user_id column (the roster's identity key) against audit.actor_user_id.
+    const operators = Array.isArray(roster?.rows) ? roster.rows : [];
     const operatorById = new Map<string, Record<string, unknown>>();
     for (const row of operators) {
-      const id = field(row, 'id');
+      const id = field(row, 'id', 'user_id');
       if (id) operatorById.set(id, row);
     }
     const companyById = new Map<string, Record<string, unknown>>();
@@ -91,6 +101,7 @@ export class PlatformAuditService {
         recordId: field(row, 'recordId', 'record_id'),
         summary: summary && typeof summary === 'object' && !Array.isArray(summary) ? (summary as Record<string, unknown>) : {},
         correlationId: field(row, 'id'),
+        note: field(row, 'note'),
       };
     });
   }
