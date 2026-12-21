@@ -660,15 +660,6 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_invoker',
     classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
-  v_company_entitlements: {
-    kind: 'view',
-    caller: 'backend',
-    migration: '202612150021_api_views (database PR #47, 66d0443)',
-    status: 'on_test',
-    requiredGrant: 'authenticated',
-    securityModel: 'security_invoker',
-    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
-  },
   v_superadmin_exceptions: {
     kind: 'view',
     caller: 'backend',
