@@ -642,6 +642,15 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_invoker',
     classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
+  v_platform_company_entitlements: {
+    kind: 'view',
+    caller: 'backend',
+    migration: '202612200022_platform_console_definer_reads',
+    status: 'pending',
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
+  },
   v_platform_operators: {
     kind: 'view',
     caller: 'backend',
@@ -1146,10 +1155,12 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
  * none of them claims `present_on_test`. Everything still in the list below is waiting on the database PR's remaining
  * migrations (the platform mutations, the company-workspace RPCs and the journey RPCs).
  *
- * Reconciled again on 2026-12-20 against sentriq main run 50639179662 (hosted TEST ledger head 202612180116):
- * `my_capabilities` (202612150053) and `route_authorize` (202612180097) are applied, so nothing is pending.
+ * Reconciled against sentriq main run 50875200028 (202612200020 applied) and database main's #104 validation in progress.
+ * The Platform Console entitlement definer view (202612200022) remains pending until database PR #105 deploys.
  */
-export const JOURNEY_PENDING_OBJECTS: readonly string[] = [];
+export const JOURNEY_PENDING_OBJECTS: readonly string[] = [
+  'v_platform_company_entitlements',
+];
 
 export const pendingDbObjects = () =>
   Object.entries(DB_CONTRACT)
