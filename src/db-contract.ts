@@ -89,11 +89,11 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     kind: 'view',
     caller: 'backend',
     migration: '202612200022_platform_console_definer_reads',
-    // The operator-only company identity surface used to resolve audit event company names; DB PR #105 is pending.
-    status: 'pending',
+    // Applied to TEST by sentriq main run 50920931455 (database PR #105).
+    status: 'on_test',
     requiredGrant: 'authenticated',
     securityModel: 'security_definer',
-    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
+    classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'mock_tested_only'],
   },
   my_capabilities: {
     kind: 'rpc',
@@ -1148,12 +1148,10 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
  * none of them claims `present_on_test`. Everything still in the list below is waiting on the database PR's remaining
  * migrations (the platform mutations, the company-workspace RPCs and the journey RPCs).
  *
- * Reconciled against sentriq main run 50875200028: migration 202612200020 is applied to TEST. Migration 202612200022
- * (database PR #105) is still pending, so the platform-only company-name view remains in the pending list.
+ * Reconciled against sentriq main runs 50875200028 (#103) and 50920931455 (#105): both 202612200020 and 202612200022
+ * are applied to TEST, so nothing is pending.
  */
-export const JOURNEY_PENDING_OBJECTS: readonly string[] = [
-  'v_platform_company_names',
-];
+export const JOURNEY_PENDING_OBJECTS: readonly string[] = [];
 
 export const pendingDbObjects = () =>
   Object.entries(DB_CONTRACT)
