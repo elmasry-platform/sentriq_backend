@@ -38,7 +38,8 @@ describe('ActionsService', () => {
     expect(calls[0].query).toEqual({ workspaceId: `eq.${T}`, select: '*', order: 'createdAt.desc', limit: '50', offset: '0' });
     // Additive: every portal-era key is still on the response, and the contracted journey keys sit beside them.
     expect(out[0]).toMatchObject(row);
-    expect(out[0]).toMatchObject({ id: row.id, titleEn: row.title, priority: row.priority, status: row.status, siteId: row.siteId, revision: row.revision, assigneeId: row.ownerId });
+    // assigneeId is its own column now: the legacy ownerId is not a fallback for it, so it stays null on a row that has none.
+    expect(out[0]).toMatchObject({ id: row.id, titleEn: row.title, priority: row.priority, status: row.status, siteId: row.siteId, revision: row.revision, assigneeId: null });
   });
 
   it('filters by inspection, finding and status when asked', async () => {
