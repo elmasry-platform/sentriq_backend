@@ -67,26 +67,26 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     kind: 'rpc',
     caller: 'backend',
     migration: '202612180097_route_authorize (database PR #71, 74259b7)',
-    // Applied to staging by the deploy-migrations job on merge; until that run lands, this is the one entry the guard
-    // depends on that the database still owes.
-    status: 'pending',
+    // Applied to TEST by the deploy-migrations job: sentriq main run 50639179662 found the hosted ledger head at
+    // 202612180115 and applied only 202612180116, so 202612180097 was already in the ledger.
+    status: 'on_test',
     args: ['p_tenant', 'p_membership', 'p_capability', 'p_action'],
     requiredGrant: 'authenticated',
     securityModel: 'security_definer',
-    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
+    classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'mock_tested_only'],
   },
   my_capabilities: {
     kind: 'rpc',
     caller: 'backend',
     migration: '202612150053_my_capabilities',
-    status: 'pending',
+    status: 'on_test',
     args: ['p_tenant', 'p_site_id', 'p_org_unit_id', 'p_task_kind', 'p_task_id'],
     requiredGrant: 'authenticated',
     securityModel: 'security_definer',
-    // In the database PR #59 migration source (read back from 202612150053 at c198f3e): catalogue-wide rows for the caller's own
-    // membership, computed by private.phase1_permission_allowed. Not applied to any hosted project yet, so nothing here
-    // claims present_on_test, and the response columns are still being reshaped to the contracted envelope.
-    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
+    // Created by 202612150053 (database PR #59) and last redefined, same signature and grant, by
+    // 202612180116_platform_read_envelope_any_operator. Catalogue-wide rows for the caller's own membership. Applied to
+    // TEST: sentriq main run 50639179662 shows the hosted ledger head at 202612180116, past every migration that defines it.
+    classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'mock_tested_only'],
   },
   list_permission_catalog: {
     kind: 'rpc',
@@ -1132,15 +1132,11 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
  * `signature_verified`. They are NOT yet applied to the hosted TEST project (PR #47 is open and unapplied), which is why
  * none of them claims `present_on_test`. Everything still in the list below is waiting on the database PR's remaining
  * migrations (the platform mutations, the company-workspace RPCs and the journey RPCs).
+ *
+ * Reconciled again on 2026-12-20 against sentriq main run 50639179662 (hosted TEST ledger head 202612180116):
+ * `my_capabilities` (202612150053) and `route_authorize` (202612180097) are applied, so nothing is pending.
  */
-export const JOURNEY_PENDING_OBJECTS: readonly string[] = [
-  // The capability envelope's single call: api.my_capabilities is in the database PR #59 migration source
-  // (202612150053) and its signature has been read back from it, but nothing has been applied to a hosted project.
-  'my_capabilities',
-  // The composed route question (database PR #71, migration 202612180097). Pending until the deploy-migrations job has
-  // applied it and the ledger shows it; the guard is the only caller.
-  'route_authorize',
-];
+export const JOURNEY_PENDING_OBJECTS: readonly string[] = [];
 
 export const pendingDbObjects = () =>
   Object.entries(DB_CONTRACT)
