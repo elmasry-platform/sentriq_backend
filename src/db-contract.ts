@@ -79,12 +79,11 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     kind: 'view',
     caller: 'backend',
     migration: '202612200020_platform_audit_definer_read',
-    // The console's read of platform-plane audit rows. The migration is drafted and unmerged, so the view is not on
-    // test yet; the tenant read boundary it sits beside is unchanged.
-    status: 'pending',
+    // Applied to TEST by sentriq main run 50875200028 (database PR #103); the tenant read boundary is unchanged.
+    status: 'on_test',
     requiredGrant: 'authenticated',
     securityModel: 'security_definer',
-    classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
+    classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'grant_verified', 'mock_tested_only'],
   },
   my_capabilities: {
     kind: 'rpc',
@@ -1148,14 +1147,9 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
  * none of them claims `present_on_test`. Everything still in the list below is waiting on the database PR's remaining
  * migrations (the platform mutations, the company-workspace RPCs and the journey RPCs).
  *
- * Reconciled again on 2026-12-20 against sentriq main run 50639179662 (hosted TEST ledger head 202612180116):
- * `my_capabilities` (202612150053) and `route_authorize` (202612180097) are applied; `v_platform_audit_events` (202612200020) remains pending.
+ * Reconciled against sentriq main run 50875200028: migration 202612200020 is applied to TEST, so the platform audit read surface is no longer pending.
  */
-export const JOURNEY_PENDING_OBJECTS: readonly string[] = [
-  // The platform console's read of platform-plane audit rows (migration 202612200020, drafted and unmerged). Pending
-  // until that migration applies; the tenant read boundary beside it is unchanged.
-  'v_platform_audit_events',
-];
+export const JOURNEY_PENDING_OBJECTS: readonly string[] = [];
 
 export const pendingDbObjects = () =>
   Object.entries(DB_CONTRACT)
