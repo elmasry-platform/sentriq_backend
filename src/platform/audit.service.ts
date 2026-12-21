@@ -42,7 +42,6 @@ export class PlatformAuditService {
   /**
    * Read-only. `v_platform_audit_events` carries platform events; `platform_operator_roster` provides the actor identity
    * and role through the same audited definer RPC used by the operator register; `v_platform_company_names` resolves the company.
-   * instead of a bare uuid, and nothing is written to the database to make the screen work.
    *
    * There is no mutation path: this service only ever calls `select`, and the table behind the view has no write
    * policy for `authenticated`.
