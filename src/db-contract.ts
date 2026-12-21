@@ -801,6 +801,19 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_definer',
     classifications: ['present_in_migration_source', 'signature_verified', 'mock_tested_only'],
   },
+  platform_operator_roster: {
+    kind: 'rpc',
+    caller: 'backend',
+    // Read instead of api.v_platform_operators: iam.platform_operators forces RLS with no SELECT policy, so the
+    // invoker-side view answers nothing for the operator it is meant for. 202612150058 is in the hosted TEST ledger
+    // (sentriq main run 50639179662: head 202612180116).
+    migration: '202612150058_platform_rpc_portfolio_columns',
+    status: 'on_test',
+    args: ['p_limit', 'p_offset'],
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'mock_tested_only'],
+  },
   platform_operator_add: {
     kind: 'rpc',
     caller: 'backend',
