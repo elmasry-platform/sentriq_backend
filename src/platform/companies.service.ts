@@ -242,6 +242,7 @@ export class PlatformCompaniesService {
     };
   }
 
+  /** Platform operators read through the dedicated definer view; the tenant view intentionally hides these rows. */
   async entitlements(accessToken: string, companyId: string): Promise<EntitlementDto[]> {
     const rows = await this.run(
       this.pg.select<Record<string, unknown>[]>('v_platform_company_entitlements', { tenant_id: `eq.${companyId}`, select: '*', order: 'module_key.asc' }, accessToken),
