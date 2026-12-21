@@ -4,7 +4,7 @@ import { validate } from 'class-validator';
 import { BadGatewayException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { CONTRACTED_SUMMARY_COLUMNS, inspectionSummaryDto, InspectionReadService } from './read.service';
 import { ListInspectionsQuery, ReviewQueueQuery } from './read.dto';
-import { PostgrestError, PostgrestService } from '../supabase/postgrest.service';
+import { PostgrestError, PostgrestService, LIST_READ_TIMEOUT_MS } from '../supabase/postgrest.service';
 
 const T = '33333333-3333-4333-8333-333333333333', I = '44444444-4444-4444-8444-444444444444';
 const svc = (select: jest.Mock, rpc: jest.Mock = jest.fn().mockResolvedValue(true)) => new InspectionReadService({ select, rpcSingle: rpc } as unknown as PostgrestService);
@@ -30,6 +30,17 @@ describe('inspection read routes (thin views)', () => {
     select.mockClear();
     await svc(select).list('tok', q({ mine: false }), 'user-1');
     expect(select.mock.calls).toHaveLength(1); expect(select.mock.calls[0][1].inspectorMembershipId).toBeUndefined();
+  });
+  it('list: the search box is one ilike across title, code, inspector and site, and the list read uses the longer read ceiling', async () => {
+    const select = jest.fn().mockResolvedValue([]);
+    await svc(select).list('t', q({ q: 'pump, (A)*' }));
+    const [view, query, , , timeoutMs] = select.mock.calls[0];
+    expect(view).toBe('v_inspections');
+    expect(query.or).toBe('(title.ilike.*pump A*,code.ilike.*pump A*,inspectorName.ilike.*pump A*,siteName.ilike.*pump A*)');
+    expect(timeoutMs).toBe(LIST_READ_TIMEOUT_MS);
+    select.mockClear();
+    await svc(select).list('t', q({ q: '   ' }));
+    expect(select.mock.calls[0][1].or).toBeUndefined();
   });
   it('list: status and site filters; a reviewer queue is status=submitted,in_review', async () => {
     const select = jest.fn().mockResolvedValue([]);

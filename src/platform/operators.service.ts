@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { apiError } from '../common/api-error';
+import { clientRequestId } from '../common/client-request-id';
 import { mapDbError } from '../common/db-errors';
 import { field, pick } from '../common/row';
 import { normalizePostgrestError, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
@@ -29,8 +30,16 @@ export interface PlatformInvitationDto {
   issuedAt: string | null;
   expiresAt: string | null;
   status: string | null;
+  /**
+   * The acceptance token, returned once at issue time. The invitee's page needs it to preview and accept, and nothing
+   * else can read it: the invitation row stores only its hash.
+   */
+  acceptanceToken?: string | null;
 }
 
+
+const activeStatus = (active: boolean | undefined | null): string | null =>
+  active === true ? 'active' : active === false ? 'deactivated' : null;
 
 export function operatorDto(row: Record<string, unknown>): OperatorDto {
   return {
@@ -41,8 +50,8 @@ export function operatorDto(row: Record<string, unknown>): OperatorDto {
     email: field(row, 'email'),
     role: field(row, 'role', 'operator_role'),
     mfaStatus: field(row, 'mfa_status', 'mfaStatus'),
-    // The roster RPC carries the boolean the table holds; the view spells it active/deactivated.
-    status: field(row, 'status') ?? (pick<boolean>(row, 'active') === true ? 'active' : 'deactivated'),
+    // The roster RPC carries the boolean the table holds; the view spells it active/deactivated. Neither present is null.
+    status: field(row, 'status') ?? activeStatus(pick<boolean>(row, 'active')),
     addedAt: field(row, 'added_at', 'addedAt', 'created_at'),
     lastActionEn: field(row, 'last_action_en', 'lastActionEn'),
     lastActionAr: field(row, 'last_action_ar', 'lastActionAr'),
@@ -54,12 +63,13 @@ export function invitationDto(row: Record<string, unknown>): PlatformInvitationD
     id: field(row, 'id'),
     recipientName: field(row, 'recipient_name', 'recipientName'),
     email: field(row, 'email'),
-    companyId: field(row, 'tenant_id', 'companyId'),
+    companyId: field(row, 'tenant_id', 'tenantId', 'companyId'),
     companyName: field(row, 'company_name', 'companyName'),
     roleScope: field(row, 'role_scope', 'roleScope'),
     issuedAt: field(row, 'issued_at', 'issuedAt'),
     expiresAt: field(row, 'expires_at', 'expiresAt'),
     status: field(row, 'status'),
+    acceptanceToken: field(row, 'acceptanceToken', 'token'),
   };
 }
 
@@ -121,11 +131,36 @@ export class PlatformOperatorsService {
     return this.oneOperator(accessToken, operatorId);
   }
 
+  /**
+   * The platform invitation register is read through api.platform_list_invitations. It used to read the
+   * `v_platform_invitations` view, which still points at iam.platform_invitations: the table nothing accepts from. So
+   * every invitation issued since 202612150059 was invisible here, and the rows the view did carry had no token and
+   * no company name.
+   */
   async listInvitations(accessToken: string, q: ListInvitationsQuery): Promise<PlatformInvitationDto[]> {
-    const query: Record<string, string> = { select: '*', order: 'issued_at.desc' };
-    if (q.status) query.status = `eq.${q.status}`;
-    const rows = await this.run(this.pg.select<Record<string, unknown>[]>('v_platform_invitations', query, accessToken));
-    return rows.map(invitationDto);
+    const rows = await this.invitationRows(accessToken);
+    const filtered = q.status ? rows.filter((row) => field(row, 'status') === q.status) : rows;
+    return filtered.map(invitationDto);
+  }
+
+  /**
+   * A fresh acceptance token for one pending platform invitation. The database rotates the hash and returns the new
+   * token; this service never mints or stores one. The database refuses an accepted, revoked or expired invitation
+   * rather than reviving it.
+   */
+  async invitationLink(accessToken: string, id: string): Promise<{ id: string; token: string; email: string; companyId: string | null; companyName: string | null; expiresAt: string | null }> {
+    const row = await this.run(
+      this.pg.rpcSingle<Record<string, unknown> | null>('platform_invitation_link', { p_invitation: id }, accessToken),
+    );
+    if (!row) throw apiError('not_found');
+    return {
+      id: String(field(row, 'id') ?? id),
+      token: String(field(row, 'token') ?? ''),
+      email: String(field(row, 'email') ?? ''),
+      companyId: (field(row, 'companyId') as string | null) ?? null,
+      companyName: (field(row, 'companyName') as string | null) ?? null,
+      expiresAt: (field(row, 'expiresAt') as string | null) ?? null,
+    };
   }
 
   async issueInvitation(accessToken: string, d: IssueInvitationDto, idempotencyKey: string): Promise<PlatformInvitationDto> {
@@ -135,11 +170,14 @@ export class PlatformOperatorsService {
         p_email: d.email.trim().toLowerCase(),
         p_tenant: d.companyId,
         p_role_scope: d.roleScope,
-        p_client_request_id: idempotencyKey,
+        p_client_request_id: clientRequestId(idempotencyKey),
       }, accessToken),
     );
-    const id = typeof created === 'string' ? created : field(created, 'id');
-    return this.oneInvitation(accessToken, id);
+    // The function answers the whole invitation, token included. Reading it back afterwards answered 404 for every
+    // invitation this call had just created, because that read went to the old iam.platform_invitations table.
+    const row = typeof created === 'string' ? null : created;
+    if (!row) throw apiError('not_found');
+    return invitationDto(row);
   }
 
   /**
@@ -161,7 +199,24 @@ export class PlatformOperatorsService {
     );
     const invitationId = field(changed, 'id') ?? id;
     if (!invitationId) throw apiError('not_found');
-    return this.oneInvitation(accessToken, invitationId);
+    const rows = await this.invitationRows(accessToken);
+    const row = rows.find((candidate) => field(candidate, 'id') === invitationId);
+    if (!row) throw apiError('not_found');
+    return invitationDto(row);
+  }
+
+  /** Every page of api.platform_list_invitations, newest first, in the shape invitationDto reads. */
+  private async invitationRows(accessToken: string): Promise<Record<string, unknown>[]> {
+    const out: Record<string, unknown>[] = [];
+    for (let offset = 0; offset < 5000; offset += 100) {
+      const result = await this.run(
+        this.pg.rpcSingle<Record<string, unknown> | Record<string, unknown>[]>('platform_list_invitations', { p_limit: 100, p_offset: offset }, accessToken),
+      );
+      const page = Array.isArray(result) ? result : ((result?.rows as Record<string, unknown>[] | undefined) ?? []);
+      out.push(...page);
+      if (page.length < 100) break;
+    }
+    return out;
   }
 
   private async oneOperator(accessToken: string, id: string | null | undefined): Promise<OperatorDto> {
@@ -171,15 +226,6 @@ export class PlatformOperatorsService {
     const row = rows[0];
     if (!row) throw apiError('not_found');
     return operatorDto(row);
-  }
-
-  private async oneInvitation(accessToken: string, id: string | null | undefined): Promise<PlatformInvitationDto> {
-    const rows = await this.run(
-      this.pg.select<Record<string, unknown>[]>('v_platform_invitations', { id: `eq.${id}`, select: '*', limit: '1' }, accessToken),
-    );
-    const row = rows[0];
-    if (!row) throw apiError('not_found');
-    return invitationDto(row);
   }
 
   /** True only for the Platform Owner, as the database answers it. Used by the route that must not even list for others. */

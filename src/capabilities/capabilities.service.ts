@@ -1,6 +1,6 @@
 import { BadGatewayException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { AuthUser } from '../identity/identity.service';
-import { DatabaseTimeoutException, isDbTimeout, normalizePostgrestError, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
+import { CATALOGUE_RPC_TIMEOUT_MS, DatabaseTimeoutException, isDbTimeout, normalizePostgrestError, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
 
 export interface MembershipRow {
   id: string;
@@ -80,9 +80,13 @@ export const ENVELOPE_CAPABILITY_KEYS: readonly string[] = [
   'hse.dashboard.read',
 ];
 
+/** The four keys a platform operator's envelope answers. A company key is never answered without a company. */
+export const PLATFORM_ENVELOPE_KEYS: readonly string[] = ENVELOPE_CAPABILITY_KEYS.filter((key) => key.startsWith('platform.'));
+
 export interface CapabilitiesProfile {
   user: { id: string; email?: string };
-  tenantId: string;
+  /** Null for the platform workspace, which has no company in scope. */
+  tenantId: string | null;
   membership: {
     id: string;
     level: string;
@@ -172,11 +176,27 @@ export class CapabilitiesService {
       }
     }
 
-    // No active membership in the tenant the caller asked about is a refusal, not an empty profile: an envelope with
-    // items: [] would read as "this company grants nothing" and hide the difference between a closed door and a company
-    // with no capabilities. It is the same answer api.my_capabilities gives (42501), in the same shape the route uses.
-    if (!row || row.status !== 'active') {
+    // A membership that exists and is not active is a closed door on its own terms: suspended, invited, revoked. It is
+    // refused here and the database is not asked, so nothing about an entry can reopen it.
+    if (row && row.status !== 'active') {
       throw new ForbiddenException({ code: 'capability_denied' });
+    }
+
+    // No membership row at all. That is the design for a platform operator, and it is also the platform owner's own
+    // shape, so the view cannot tell "not a member, go away" from "entered this company read-only". Only the database
+    // can: api.my_capabilities answers the owner's read-only envelope while an unexpired entry session exists for this
+    // operator and this company, and raises 42501 when there is none, which rethrow turns into the same 403 as before.
+    // The question is therefore asked, and the answer is whatever the gate says - never a rule invented here.
+    if (!row) {
+      const items = await this.envelope(accessToken, tenantId, scope);
+      return {
+        user: { id: user.id, email: user.email },
+        tenantId,
+        membership: null,
+        entitlements: null,
+        items,
+        delegatedSiteIds: [],
+      };
     }
 
     const items = await this.envelope(accessToken, tenantId, scope);
@@ -209,7 +229,9 @@ export class CapabilitiesService {
   private async envelope(accessToken: string, tenantId: string, scope: CapabilityScope = {}): Promise<CapabilityItemDto[]> {
     let rows: CapabilityRow[];
     try {
-      const raw = await this.postgrest.rpc<CapabilityRow[] | null>(
+      // One attempt with the catalogue ceiling: this RPC evaluates every enabled key through the resolver, so it is
+      // slow by nature (2.76 s measured) and a 3 s retry loop only turned that into an intermittent 504.
+      const raw = await this.postgrest.rpcSingle<CapabilityRow[] | null>(
         'my_capabilities',
         {
           p_tenant: tenantId,
@@ -219,6 +241,7 @@ export class CapabilitiesService {
           p_task_id: scope.taskId ?? null,
         },
         accessToken,
+        CATALOGUE_RPC_TIMEOUT_MS,
       );
       rows = Array.isArray(raw) ? raw : [];
     } catch (error) {
@@ -238,6 +261,42 @@ export class CapabilitiesService {
       if (typeof row.capability_key === 'string') byKey.set(row.capability_key, row);
     }
     return ENVELOPE_CAPABILITY_KEYS.map((key) => toItem(key, byKey.get(key)));
+  }
+
+  /**
+   * The platform workspace has no company in scope, and a platform operator cannot hold a membership
+   * (private.guard_operator_membership_separation), so api.my_capabilities can never answer for it: the owner's
+   * envelope was never answered, and every gated control in the platform workspace read as denied while the same
+   * keys were answered true by api.authorize. api.my_platform_capabilities answers those four keys from that same
+   * tenantless branch, and refuses a caller with no operator row rather than returning an empty envelope.
+   */
+  async getPlatformCapabilities(user: AuthUser, accessToken: string): Promise<CapabilitiesProfile> {
+    const profile = (items: CapabilityItemDto[]): CapabilitiesProfile => ({
+      user: { id: user.id, email: user.email },
+      tenantId: null,
+      membership: null,
+      entitlements: null,
+      items,
+      delegatedSiteIds: [],
+    });
+    let rows: CapabilityRow[];
+    try {
+      const raw = await this.postgrest.rpc<CapabilityRow[] | null>('my_platform_capabilities', {}, accessToken);
+      rows = Array.isArray(raw) ? raw : [];
+    } catch (error) {
+      // Same reading as the tenant envelope: 42501 is the database's own refusal of a caller with no operator row.
+      if (error instanceof PostgrestError && (error.code === '42501' || error.status === 401 || error.status === 403)) {
+        throw new ForbiddenException({ code: 'capability_denied' });
+      }
+      this.logger.warn('platform capability envelope: api.my_platform_capabilities did not answer, every key is denied');
+      if (error instanceof Error) this.logger.debug(error.message);
+      return profile(PLATFORM_ENVELOPE_KEYS.map((key) => unresolved(key)));
+    }
+    const byKey = new Map<string, CapabilityRow>();
+    for (const row of rows) {
+      if (typeof row.capability_key === 'string') byKey.set(row.capability_key, row);
+    }
+    return profile(PLATFORM_ENVELOPE_KEYS.map((key) => toItem(key, byKey.get(key))));
   }
 
   async authorize(

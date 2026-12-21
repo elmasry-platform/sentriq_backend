@@ -1,8 +1,9 @@
 import { BadGatewayException, BadRequestException, ForbiddenException, HttpException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
-import { DatabaseTimeoutException, isDbTimeout, normalizePostgrestError, PostgrestError, PostgrestService } from '../supabase/postgrest.service';
+import { DatabaseTimeoutException, isDbTimeout, normalizePostgrestError, PostgrestError, PostgrestService, LIST_READ_TIMEOUT_MS } from '../supabase/postgrest.service';
 import { decodeCursor, encodeCursor } from '../common/keyset-cursor';
 import { field, pick, withoutKeys } from '../common/row';
 import { withInspectionStatus, withInspectionStatuses } from '../common/inspection-status';
+import { fillResponsePrompts, needsQuestionText } from './response-prompts';
 import { DEFAULT_LIST_LIMIT, ListInspectionsQuery, ReviewQueueQuery } from './read.dto';
 
 /**
@@ -145,6 +146,12 @@ export class InspectionReadService {
     };
     if (q.siteId) query.siteId = `eq.${q.siteId}`;
     if (q.status?.length) query.status = `in.(${q.status.join(',')})`;
+    // CONTRACT §5.2: the register's search box. Same shape as the actions register (v_actions): one ilike across the
+    // columns a person searches by. `or` is free on this route (keyset paging does not use it).
+    if (q.q && q.q.trim()) {
+      const like = `*${q.q.trim().replace(/[*,()"]/g, '')}*`;
+      query.or = `(title.ilike.${like},code.ilike.${like},inspectorName.ilike.${like},siteName.ilike.${like})`;
+    }
     let cur: { t: string | null; i: string } | undefined;
     if (q.cursor !== undefined) {
       if (q.offset !== undefined) throw new BadRequestException({ code: 'cursor_with_offset' });
@@ -162,13 +169,13 @@ export class InspectionReadService {
     if (cur) {
       // Same rows and order as (updatedAt < t) OR (updatedAt = t AND id < i), run as two plain range queries instead of one OR predicate:
       // first the rest of the cursor's own updatedAt group, then (only if the page is not full) the older rows.
-      rows = await this.run(this.pg.select<Row[]>('v_inspections', { ...query, updatedAt: `eq.${cur.t as string}`, id: `lt.${cur.i}`, offset: '0' }, token));
+      rows = await this.run(this.pg.select<Row[]>('v_inspections', { ...query, updatedAt: `eq.${cur.t as string}`, id: `lt.${cur.i}`, offset: '0' }, token, 'api', LIST_READ_TIMEOUT_MS));
       if (rows.length < limit) {
-        const older = await this.run(this.pg.select<Row[]>('v_inspections', { ...query, updatedAt: `lt.${cur.t as string}`, limit: String(limit - rows.length), offset: '0' }, token));
+        const older = await this.run(this.pg.select<Row[]>('v_inspections', { ...query, updatedAt: `lt.${cur.t as string}`, limit: String(limit - rows.length), offset: '0' }, token, 'api', LIST_READ_TIMEOUT_MS));
         rows = rows.concat(older);
       }
     } else {
-      rows = await this.run(this.pg.select<Row[]>('v_inspections', query, token));
+      rows = await this.run(this.pg.select<Row[]>('v_inspections', query, token, 'api', LIST_READ_TIMEOUT_MS));
     }
     const last = rows[rows.length - 1];
     const nextCursor = rows.length === limit && last?.id && last.updatedAt ? encodeCursor('list', { t: last.updatedAt, i: last.id }) : null;
@@ -187,7 +194,7 @@ export class InspectionReadService {
       else query.or = `(submittedAt.gt.${c.t},and(submittedAt.eq.${c.t},id.gt.${c.i}),submittedAt.is.null)`;
     }
     if (!(await this.canList(token, q.tenantId, q.siteId))) return { rows: [], nextCursor: null };
-    const rows = await this.run(this.pg.select<Array<{ id?: string; submittedAt?: string | null }>>('v_review_queue', query, token));
+    const rows = await this.run(this.pg.select<Array<{ id?: string; submittedAt?: string | null }>>('v_review_queue', query, token, 'api', LIST_READ_TIMEOUT_MS));
     const last = rows[rows.length - 1];
     const nextCursor = rows.length === limit && last?.id ? encodeCursor('queue', { t: last.submittedAt ?? null, i: last.id }) : null;
     return { rows: withInspectionStatuses(rows), nextCursor };
@@ -196,8 +203,36 @@ export class InspectionReadService {
   async get(token: string, id: string) {
     const rows = await this.run(this.pg.select<unknown[]>('v_inspections', { select: '*', id: `eq.${id}`, limit: '1' }, token));
     if (!rows.length) throw new NotFoundException({ code: 'inspection_not_found' });
+    const row = rows[0] as Record<string, unknown>;
+    await this.fillQuestionText(token, row);
     // submitted/approved are the journey's completed on the wire (the database keeps them as a superset).
-    return withInspectionStatus(rows[0]);
+    return withInspectionStatus(row);
+  }
+
+  /**
+   * An inspection started before 202612150064 was seeded with no question text, so its record reads an answer
+   * against a dash. The stored value always wins here; this only fills what is empty, from the form version the
+   * inspection was pinned to, and it never writes anything back: a submitted inspection's evidence is not rewritten
+   * for a display fix.
+   *
+   * The pinned version is read as the caller (api.form_version_get is security invoker), and hse.form_versions has
+   * a policy that lets anyone who can see an inspection read the version it is pinned to, so an inspector gets the
+   * same fill their reviewer does. A caller who cannot read it keeps the stored response rather than a failed route.
+   */
+  private async fillQuestionText(token: string, row: Record<string, unknown>): Promise<void> {
+    if (!needsQuestionText(row.responses) && !needsQuestionText(row.answers)) return;
+    const templateId = field(row, 'templateId', 'template_id');
+    const version = pick<number>(row, 'templateVersion', 'template_version');
+    if (!templateId || version === undefined || version === null) return;
+    let definition: unknown;
+    try {
+      definition = await this.pg.rpc<unknown>('form_version_get', { p_template_id: templateId, p_version: Number(version) }, token);
+    } catch {
+      // A display fill that is not available is not a reason to fail the record.
+      return;
+    }
+    if (row.responses !== undefined) row.responses = fillResponsePrompts(row.responses, definition);
+    if (row.answers !== undefined) row.answers = fillResponsePrompts(row.answers, definition);
   }
   reviews(token: string, id: string) {
     return this.run(this.pg.select<unknown[]>('v_inspection_reviews', { select: '*', inspectionId: `eq.${id}`, order: 'at.asc,id.asc' }, token));

@@ -98,12 +98,49 @@ function integrityError(e: PostgrestError): HttpException {
   return apiError('validation_failed', { fields: [{ field: column ?? constraint ?? 'request', constraints: [label] }] });
 }
 
+/**
+ * The form lifecycle guards (database 202611250058, 202612040001) refuse with names that were not in the catalogue above,
+ * so a publish refusal used to arrive as a blank `validation_failed`: the client could not tell a stale revision from a
+ * locked approval or a definition the database rejected. Each name now maps to the contract code that tells the truth,
+ * and the database's own name always travels in `details.reason` so nothing is lost on the way out.
+ */
+export const FORM_REFUSALS: Record<string, ErrorCode> = {
+  form_not_in_approval: 'invalid_transition',
+  form_locked_in_approval: 'invalid_transition',
+  form_status_transition_not_allowed: 'invalid_transition',
+  form_content_change_requires_draft: 'published_immutable',
+  form_change_note_required: 'validation_failed',
+  form_publish_requires_approval: 'forbidden',
+  form_approver_must_differ_from_author: 'forbidden',
+  form_validation_failed: 'validation_failed',
+  form_not_found: 'not_found',
+};
+
+/** The definition errors the database returns in the detail of a form_validation_failed, when it sent them. */
+function formErrors(detail?: string): unknown[] | null {
+  if (!detail) return null;
+  try {
+    const parsed = JSON.parse(detail);
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export function mapDbError(raw: unknown, logger?: Logger): HttpException {
   const e = normalizePostgrestError(raw);
   if (e instanceof HttpException) return e;
   if (!(e instanceof PostgrestError)) return apiError('database_error');
   if (isLockTimeout(e)) return new BusyException();
   if (isDbTimeout(e)) return new DatabaseTimeoutException(false);
+
+  // The form lifecycle refusals first: they carry the database's own name in details.reason, which the plain catalogue
+  // mapping above would drop.
+  const formRefusal = FORM_REFUSALS[e.message];
+  if (formRefusal) {
+    const fields = formErrors(e.details);
+    return apiError(formRefusal, fields ? { reason: e.message, formErrors: fields } : { reason: e.message });
+  }
 
   const mapped = DB_ERROR_CODES[e.message];
   if (mapped) return apiError(mapped);
@@ -113,8 +150,14 @@ export function mapDbError(raw: unknown, logger?: Logger): HttpException {
   if (e.code === '23502') return integrityError(e);
   if (e.code === '23503') return integrityError(e);
   if (e.code === '23514') return integrityError(e);
-  if (e.code === '22P02' || e.code === '22023') return apiError('validation_failed');
   if (e.code === 'P0002') return apiError('not_found');
+
+  // A refusal the catalogue does not name is still the database's own answer: keep its name in the details rather than
+  // answering a blank validation_failed the client cannot act on.
+  if (e.code === '22P02' || e.code === '22023') {
+    logger?.warn(`validation_failed unmapped=${e.message} code=${e.code}`);
+    return apiError('validation_failed', { reason: e.message });
+  }
 
   logger?.warn(`database_error code=${e.code ?? e.status}`);
   return new BadGatewayException('database_error');

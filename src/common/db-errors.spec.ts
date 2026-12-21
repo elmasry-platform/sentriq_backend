@@ -4,6 +4,43 @@ import { ERROR_SPECS } from './api-error';
 
 const dbError = (message: string, code?: string, status = 400) => new PostgrestError(status, code, message);
 
+describe('the form lifecycle refusals name the truth instead of a blank validation_failed', () => {
+  it.each([
+    ['form_not_in_approval', 409, 'invalid_transition'],
+    ['form_locked_in_approval', 409, 'invalid_transition'],
+    ['form_status_transition_not_allowed', 409, 'invalid_transition'],
+    ['form_content_change_requires_draft', 409, 'published_immutable'],
+    ['form_change_note_required', 400, 'validation_failed'],
+    ['form_publish_requires_approval', 403, 'forbidden'],
+    ['form_approver_must_differ_from_author', 403, 'forbidden'],
+    ['form_validation_failed', 400, 'validation_failed'],
+    ['form_not_found', 404, 'not_found'],
+  ])('%s -> %i %s, with the database name in details.reason', (name, status, code) => {
+    const err = mapDbError(dbError(name, '22023'));
+    const body = err.getResponse() as { code: string; details?: { reason?: string } };
+    expect(err.getStatus()).toBe(status);
+    expect(body.code).toBe(code);
+    expect(body.details?.reason).toBe(name);
+  });
+
+  it('carries the definition errors the database sent in the detail', () => {
+    const detail = JSON.stringify([{ code: 'no_sections' }, { code: 'question_type_invalid', questionId: 'q1' }]);
+    const err = mapDbError(new PostgrestError(400, '22023', 'form_validation_failed', undefined, detail));
+    const body = err.getResponse() as { code: string; details?: { reason?: string; formErrors?: unknown[] } };
+    expect(body.code).toBe('validation_failed');
+    expect(body.details?.reason).toBe('form_validation_failed');
+    expect(body.details?.formErrors).toHaveLength(2);
+  });
+
+  it('an unmapped 22023 refusal still keeps its own name instead of a blank validation_failed', () => {
+    const err = mapDbError(dbError('some_new_guard_refusal', '22023'));
+    const body = err.getResponse() as { code: string; details?: { reason?: string } };
+    expect(err.getStatus()).toBe(400);
+    expect(body.code).toBe('validation_failed');
+    expect(body.details?.reason).toBe('some_new_guard_refusal');
+  });
+});
+
 describe('one translation from a database refusal to the contract error', () => {
   it.each([
     ['assignee_equals_reviewer', 400, 'assignee_equals_reviewer'],

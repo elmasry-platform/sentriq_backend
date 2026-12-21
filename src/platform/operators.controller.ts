@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, Patch, Post, Query, Req, UseFilters, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseFilters, UseGuards } from '@nestjs/common';
 import { ApiErrorFilter } from '../common/api-error';
 import { CapabilityGuard, RequirePlatformOperator } from '../common/capability.guard';
 import { AuthenticatedRequest, SupabaseAuthGuard } from '../identity/supabase-auth.guard';
@@ -46,6 +46,18 @@ export class PlatformOperatorsController {
   @RequirePlatformOperator('write')
   issue(@Req() r: AuthenticatedRequest, @Body() d: IssueInvitationDto, @Headers('idempotency-key') key?: string) {
     return this.s.issueInvitation(tok(r), d, requireIdempotencyKey(key));
+  }
+
+  /**
+   * The acceptance link the operator hands the invitee. Nothing here sends email, and the token is stored only as a
+   * hash, so this is the one way a pending invitation becomes usable: it mints a fresh token for that invitation and
+   * returns it. The previous link stops working, and the expiry is the invitation's own - it is never extended here.
+   */
+  @Post('invitations/:id/link')
+  @HttpCode(200)
+  @RequirePlatformOperator('write')
+  invitationLink(@Req() r: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.s.invitationLink(tok(r), id);
   }
 
   /** `:invitation` is the invitation id or the recipient's email (URL-encoded, with `companyId` in the body). */

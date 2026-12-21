@@ -36,6 +36,8 @@ import { PlatformCompaniesController } from './platform/companies.controller';
 import { PlatformCompaniesService } from './platform/companies.service';
 import { PlatformOperatorsController } from './platform/operators.controller';
 import { PlatformOperatorsService } from './platform/operators.service';
+import { PlatformAuditController } from './platform/audit.controller';
+import { PlatformAuditService } from './platform/audit.service';
 import { OrgUnitsController, PeopleController } from './structure/structure.controller';
 import { EngagementsController } from './structure/engagements.controller';
 import { OrgUnitsService } from './structure/org-units.service';
@@ -60,6 +62,7 @@ import { SitesController } from './sites/sites.controller';
     MeController,
     PlatformCompaniesController,
     PlatformOperatorsController,
+    PlatformAuditController,
     OrgUnitsController,
     PeopleController,
     EngagementsController,
@@ -99,6 +102,7 @@ import { SitesController } from './sites/sites.controller';
     CapabilityGuard,
     PlatformCompaniesService,
     PlatformOperatorsService,
+    PlatformAuditService,
     OrgUnitsService,
     PeopleService,
     EngagementsService,

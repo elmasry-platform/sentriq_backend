@@ -124,6 +124,24 @@ export class SyncCapException extends HttpException {
 /** Each PostgREST attempt gives up after this long. Budget inside the 10 s Vercel limit: identity check 2.5 s + 2 attempts x 3 s + 0.25 s retry wait = 8.75 s. A timeout is a PostgrestError (504, code 'timeout'). For a write the outcome is UNKNOWN: the statement may still have been applied. */
 export const DB_CALL_TIMEOUT_MS = 3000;
 /** Retries after a lock timeout: at most 1 retry (2 attempts in total), 250 ms apart. Worst case about 2 x 3 s lock wait + 0.25 s = 6.3 s, inside the 10 s default function limit (vercel.json sets no maxDuration). */
+/**
+ * A read-only RPC that evaluates the whole permission catalogue (api.my_capabilities answers every enabled key, each one
+ * through the same resolver the route guard uses) legitimately takes longer than the per-attempt ceiling above: measured
+ * at 2.76 s on staging for a company superadmin. At 3 s it lost that race intermittently and answered 504, which the
+ * capability envelope turns into "every key denied" and the shell renders as "this workspace is not open to your role".
+ * One attempt with a longer ceiling keeps the request inside the 10 s function budget (identity 2.5 s + 6 s) without
+ * retrying a call that is only slow, not stuck.
+ */
+export const CATALOGUE_RPC_TIMEOUT_MS = 6000;
+/**
+ * A list read that is only slow is not a failed read. Measured on staging 2026-12-18: api.v_inspections answers a
+ * 22-row page in 2.4-3.1 s with RLS applied, so it sat exactly on DB_CALL_TIMEOUT_MS and every concurrent page load
+ * (the register plus the shell's own calls) lost that race and answered 504 database_timeout, which the register renders
+ * as "could not load". Same reasoning as CATALOGUE_RPC_TIMEOUT_MS: one attempt with a longer ceiling, still inside the
+ * 10 s function budget (identity 2.5 s + 6 s). Writes keep DB_CALL_TIMEOUT_MS: their outcome is unknown, so a slow
+ * write is never waited on for longer.
+ */
+export const LIST_READ_TIMEOUT_MS = 6000;
 export const LOCK_RETRIES = 1;
 export const LOCK_RETRY_WAIT_MS = 250;
 
@@ -147,11 +165,11 @@ export class PostgrestService {
   }
 
   /** `profile` picks the PostgREST schema (Accept-Profile). It defaults to `api`, the schema every other read uses. */
-  async select<T>(resource: string, query: Record<string, string>, accessToken: string, profile = 'api'): Promise<T> {
+  async select<T>(resource: string, query: Record<string, string>, accessToken: string, profile = 'api', timeoutMs: number = DB_CALL_TIMEOUT_MS): Promise<T> {
     const params = new URLSearchParams(query);
     const res = await this.timed(() => fetch(`${this.config.supabaseUrl}/rest/v1/${resource}?${params.toString()}`, {
       headers: this.headers(accessToken, profile),
-      signal: AbortSignal.timeout(DB_CALL_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     }));
     if (!res.ok) {
       throw await this.toError(res);
@@ -177,16 +195,16 @@ export class PostgrestService {
   }
 
   /** One attempt, no lock-timeout retry: for read-only checks that sit in front of another call, so the request time stays bounded. */
-  async rpcSingle<T>(fn: string, args: Record<string, unknown>, accessToken: string): Promise<T> {
-    return this.rpcOnce<T>(fn, args, accessToken);
+  async rpcSingle<T>(fn: string, args: Record<string, unknown>, accessToken: string, timeoutMs: number = DB_CALL_TIMEOUT_MS): Promise<T> {
+    return this.rpcOnce<T>(fn, args, accessToken, timeoutMs);
   }
 
-  private async rpcOnce<T>(fn: string, args: Record<string, unknown>, accessToken: string): Promise<T> {
+  private async rpcOnce<T>(fn: string, args: Record<string, unknown>, accessToken: string, timeoutMs: number = DB_CALL_TIMEOUT_MS): Promise<T> {
     const res = await this.timed(() => fetch(`${this.config.supabaseUrl}/rest/v1/rpc/${fn}`, {
       method: 'POST',
       headers: { ...this.headers(accessToken), 'content-type': 'application/json' },
       body: JSON.stringify(args),
-      signal: AbortSignal.timeout(DB_CALL_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     }));
     if (!res.ok) {
       throw await this.toError(res);
