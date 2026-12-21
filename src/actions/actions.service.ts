@@ -317,12 +317,15 @@ export class ActionsService {
       if (action.reviewerId && !action.reviewerName) missing.add(action.reviewerId);
     }
     if (missing.size === 0) return;
-    let members: Array<{ membershipId?: string; displayName?: string | null }> = [];
+    // api.member_display_names answers one question - the names of the memberships the caller already holds ids for,
+    // in the caller's own company. api.v_memberships cannot: a company_admin reads only a slice of the roster through
+    // it, so an action pointing at a membership outside that slice printed an em dash where a person's name goes.
+    let members: Array<{ membership_id?: string; display_name?: string | null }> = [];
     try {
       members = await this.run(
-        this.pg.select<Array<{ membershipId?: string; displayName?: string | null }>>(
-          'v_memberships',
-          { workspaceId: `eq.${tenantId}`, membershipId: `in.(${[...missing].join(',')})`, select: 'membershipId,displayName' },
+        this.pg.rpc<Array<{ membership_id?: string; display_name?: string | null }>>(
+          'member_display_names',
+          { p_tenant: tenantId, p_memberships: [...missing] },
           accessToken,
         ),
       );
@@ -331,8 +334,8 @@ export class ActionsService {
     }
     const nameOf = new Map(
       (Array.isArray(members) ? members : [])
-        .filter((member) => typeof member.membershipId === 'string' && !!member.displayName)
-        .map((member) => [member.membershipId as string, member.displayName as string]),
+        .filter((member) => typeof member.membership_id === 'string' && !!member.display_name)
+        .map((member) => [member.membership_id as string, member.display_name as string]),
     );
     for (const action of actions) {
       if (action.assigneeId && !action.assigneeName) action.assigneeName = nameOf.get(action.assigneeId) ?? null;

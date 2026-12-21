@@ -75,6 +75,17 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
     securityModel: 'security_definer',
     classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'mock_tested_only'],
   },
+  member_display_names: {
+    kind: 'rpc',
+    caller: 'backend',
+    args: ['p_tenant', 'p_memberships'],
+    migration: '202612200024_member_display_names',
+    // Applied to TEST by sentriq main run 50926464250 (database PR #102).
+    status: 'on_test',
+    requiredGrant: 'authenticated',
+    securityModel: 'security_definer',
+    classifications: ['present_in_migration_source', 'present_on_test', 'signature_verified', 'mock_tested_only'],
+  },
   v_platform_audit_events: {
     kind: 'view',
     caller: 'backend',
@@ -1148,8 +1159,8 @@ export const DB_CONTRACT: Record<string, DbContractEntry> = {
  * none of them claims `present_on_test`. Everything still in the list below is waiting on the database PR's remaining
  * migrations (the platform mutations, the company-workspace RPCs and the journey RPCs).
  *
- * Reconciled against sentriq main runs 50875200028 (#103) and 50920931455 (#105): both 202612200020 and 202612200022
- * are applied to TEST, so nothing is pending.
+ * Reconciled against sentriq main runs 50875200028 (#103), 50920931455 (#105), and 50926464250 (#102):
+ * 202612200020, 202612200022, and 202612200024 are applied to TEST, so nothing is pending.
  */
 export const JOURNEY_PENDING_OBJECTS: readonly string[] = [];
 

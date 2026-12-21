@@ -105,17 +105,15 @@ describe('ActionsService', () => {
 
   it('names the assignee and the reviewer from the membership the action points at', async () => {
     const unowned = { ...row, assigneeId: M, assigneeName: null, reviewerId: '99999999-9999-4999-8999-999999999999', reviewerName: null };
-    const reads: Array<{ resource: string; query: Record<string, string> }> = [];
+    const calls: Array<{ fn: string; args: Record<string, unknown> }> = [];
     const pg = {
-      select: async (resource: string, query: Record<string, string>) => {
-        reads.push({ resource, query });
-        if (resource === 'v_memberships') {
-          return [
-            { membershipId: M, displayName: 'Ahmed Samir' },
-            { membershipId: '99999999-9999-4999-8999-999999999999', displayName: 'Mona Abdelrahman' },
-          ];
-        }
-        return [unowned];
+      select: async () => [unowned],
+      rpc: async (fn: string, args: Record<string, unknown>) => {
+        calls.push({ fn, args });
+        return [
+          { membership_id: M, display_name: 'Ahmed Samir' },
+          { membership_id: '99999999-9999-4999-8999-999999999999', display_name: 'Mona Abdelrahman' },
+        ];
       },
     } as unknown as PostgrestService;
 
@@ -124,15 +122,17 @@ describe('ActionsService', () => {
     // The em dash in the register was a stored column that a pre-journey action left null, not an absent owner.
     expect(out[0].assigneeName).toBe('Ahmed Samir');
     expect(out[0].reviewerName).toBe('Mona Abdelrahman');
-    expect(reads[1]).toEqual({ resource: 'v_memberships', query: { workspaceId: `eq.${T}`, membershipId: `in.(${M},99999999-9999-4999-8999-999999999999)`, select: 'membershipId,displayName' } });
+    // The names come from api.member_display_names, which reads the roster for a member of this company; the
+    // tenant-scoped view cannot, because a company_admin only reads a slice of it.
+    expect(calls).toEqual([{ fn: 'member_display_names', args: { p_tenant: T, p_memberships: [M, '99999999-9999-4999-8999-999999999999'] } }]);
   });
 
   it('a membership read the caller may not make leaves the name empty instead of failing the page', async () => {
     const unowned = { ...row, assigneeId: M, assigneeName: null, reviewerId: null, reviewerName: null };
     const pg = {
-      select: async (resource: string) => {
-        if (resource === 'v_memberships') throw new PostgrestError(403, '42501', 'permission denied for view v_memberships');
-        return [unowned];
+      select: async () => [unowned],
+      rpc: async () => {
+        throw new PostgrestError(403, '42501', 'permission denied for function member_display_names');
       },
     } as unknown as PostgrestService;
 
