@@ -242,9 +242,10 @@ export class PlatformCompaniesService {
     };
   }
 
+  /** Platform operators read through the dedicated definer view; the tenant view intentionally hides these rows. */
   async entitlements(accessToken: string, companyId: string): Promise<EntitlementDto[]> {
     const rows = await this.run(
-      this.pg.select<Record<string, unknown>[]>('v_company_entitlements', { tenant_id: `eq.${companyId}`, select: '*', order: 'module_key.asc' }, accessToken),
+      this.pg.select<Record<string, unknown>[]>('v_platform_company_entitlements', { tenant_id: `eq.${companyId}`, select: '*', order: 'module_key.asc' }, accessToken),
     );
     return rows.map(entitlementDto);
   }
@@ -270,7 +271,7 @@ export class PlatformCompaniesService {
     const entitlementId = field(patched, 'id') ?? id;
     if (!entitlementId) throw apiError('not_found');
     const rows = await this.run(
-      this.pg.select<Record<string, unknown>[]>('v_company_entitlements', { id: `eq.${entitlementId}`, select: '*', limit: '1' }, accessToken),
+      this.pg.select<Record<string, unknown>[]>('v_platform_company_entitlements', { id: `eq.${entitlementId}`, select: '*', limit: '1' }, accessToken),
     );
     const row = rows[0];
     if (!row) throw apiError('not_found');

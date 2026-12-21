@@ -83,6 +83,7 @@ with expected(kind, caller, name, expected_args, required_grant, expected_securi
     ('view', 'backend', 'v_my_tenants',                                            null, 'authenticated',           'security_invoker', '202612150001-017'),
     ('view', 'backend', 'v_platform_operators',                                    null, 'authenticated',           'security_invoker', '202612150001-017'),
     ('view', 'backend', 'v_company_entitlements',                                  null, 'authenticated',           'security_invoker', '202612150001-017'),
+    ('view', 'backend', 'v_platform_company_entitlements',                          null, 'authenticated',           'security_definer', '202612200022'),
     ('view', 'backend', 'v_superadmin_exceptions',                                 null, 'authenticated',           'security_invoker', '202612150001-017'),
     ('view', 'backend', 'v_org_units',                                             null, 'authenticated',           'security_invoker', '202612150001-017'),
     ('view', 'backend', 'v_people',                                                null, 'authenticated',           'security_invoker', '202612150001-017'),

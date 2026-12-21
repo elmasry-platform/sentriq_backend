@@ -110,7 +110,7 @@ describe('the platform control plane (CONTRACT §3)', () => {
   });
 
   it('an entitlement patch carries state, days and expiry', async () => {
-    h.setRows({ v_company_entitlements: [{ id: E, module_key: 'hse_core', state: 'enabled', duration_days: 400, expires_date: '2027-12-15' }] });
+    h.setRows({ v_platform_company_entitlements: [{ id: E, module_key: 'hse_core', state: 'enabled', duration_days: 400, expires_date: '2027-12-15' }] });
     const res = await auth(request(h.app.getHttpServer()).patch(`/v1/platform/companies/${C}/entitlements/${E}`)).send({ state: 'enabled', durationDays: 400, expiresDate: '2027-12-15' });
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ id: E, moduleKey: 'hse_core', durationDays: 400 });
@@ -172,6 +172,25 @@ describe('the platform control plane (CONTRACT §3)', () => {
     expect(h.rpc.filter((c) => c.fn === 'platform_invitation_set_status')).toHaveLength(0);
   });
 
+  it('reads a company entitlement list through the platform-only definer view', async () => {
+    h.setRpc((fn) => fn === 'platform_list_companies'
+      ? { rows: [{ id: C, code: 'NSM-01', name: 'Northstar', name_ar: 'نورث ستار', status: 'active', profile_complete: true }] }
+      : null);
+    h.setRows({
+      v_platform_company_entitlements: [{
+        id: E, tenant_id: C, module_key: 'hse_core', name: 'HSE', name_ar: 'HSE',
+        state: 'enabled', duration_days: 365, granted_date: '2026-12-01', expires_date: '2027-12-01',
+      }],
+      v_superadmin_exceptions: [],
+    });
+
+    const res = await auth(request(h.app.getHttpServer()).get(`/v1/platform/companies/${C}`));
+    expect(res.status).toBe(200);
+    expect(res.body.entitlements).toMatchObject([{ id: E, moduleKey: 'hse_core', state: 'enabled', durationDays: 365 }]);
+    expect(h.sel.some((call) => call.resource === 'v_platform_company_entitlements')).toBe(true);
+    expect(h.sel.some((call) => call.resource === 'v_company_entitlements')).toBe(false);
+  });
+
   it('a missing company is 404 company_not_found with both messages', async () => {
     h.setRpc((fn) => (fn === 'platform_list_companies' ? { rows: [] } : null));
     const res = await auth(request(h.app.getHttpServer()).get(`/v1/platform/companies/${C}`));
@@ -200,7 +219,7 @@ describe('the platform mutations take an id or the identifier the screen shows (
 
   it('an entitlement can be patched by module key instead of an entitlement id', async () => {
     h.setRpc((fn) => (fn === 'platform_entitlement_patch' ? { id: E, moduleKey: 'hse', state: 'enabled' } : null));
-    h.setRows({ v_company_entitlements: [{ id: E, module_key: 'hse', state: 'enabled', duration_days: 365 }] });
+    h.setRows({ v_platform_company_entitlements: [{ id: E, module_key: 'hse', state: 'enabled', duration_days: 365 }] });
 
     const res = await auth(request(h.app.getHttpServer()).patch(`/v1/platform/companies/${C}/entitlements/hse`)).send({ state: 'enabled' });
 
@@ -208,7 +227,7 @@ describe('the platform mutations take an id or the identifier the screen shows (
     expect(res.body).toMatchObject({ id: E, moduleKey: 'hse', state: 'enabled' });
     expect(argsOf('platform_entitlement_patch')).toEqual({ p_tenant: C, p_entitlement: null, p_state: 'enabled', p_duration_days: null, p_expires_date: null, p_module_key: 'hse' });
     // The view row is read by the id the database resolved, so the response still carries the module label.
-    expect(h.sel.find((c) => c.resource === 'v_company_entitlements')?.query).toMatchObject({ id: `eq.${E}` });
+    expect(h.sel.find((c) => c.resource === 'v_platform_company_entitlements')?.query).toMatchObject({ id: `eq.${E}` });
   });
 
   it('an exception can name the person by email, resolved inside this company only', async () => {
