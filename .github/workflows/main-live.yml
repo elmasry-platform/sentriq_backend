@@ -1,0 +1,109 @@
+name: Main is live
+
+# Answers one question without a person: is the code on main the code that is running? It never deploys and never
+# writes to a provider. It reads the commit the live deployment reports at LIVE_URL/health and compares it with main.
+#
+# A merge that is seconds old is not a failure: the job polls for the build window before it decides. LIVE_URL is a
+# repository variable, so pointing this at another environment is a variable change, not a rename in this file.
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: main-live
+  cancel-in-progress: true
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      LIVE_URL: ${{ vars.LIVE_URL }}
+      MARKER_PATH: /health
+      WINDOW_SECONDS: '180'
+      ISSUE_TITLE: main is not live
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compare main with the live deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          if [ -z "${LIVE_URL:-}" ]; then
+            echo "::error title=Live check not configured::Set the repository variable LIVE_URL to the environment this repo deploys to."
+            exit 1
+          fi
+
+          expected="$(git rev-parse HEAD)"
+          echo "main:  ${expected}"
+
+          # Poll rather than decide on first look: a merge seconds old is still building.
+          deadline=$(( $(date +%s) + WINDOW_SECONDS ))
+          live=""
+          while :; do
+            body="$(curl -fsS --max-time 15 "${LIVE_URL}${MARKER_PATH}" 2>/dev/null || true)"
+            live="$(printf '%s' "$body" | jq -r '.commit // empty' 2>/dev/null || true)"
+            echo "live:  ${live:-<no marker>} ($(date -u +%H:%M:%SZ))"
+            [ -n "$live" ] && [ "$live" = "$expected" ] && break
+            [ "$(date +%s)" -ge "$deadline" ] && break
+            sleep 30
+          done
+
+          if [ "${live:-}" = "$expected" ]; then
+            {
+              echo "### main is live"
+              echo ""
+              echo "| what | commit |"
+              echo "|---|---|"
+              echo "| main | \`${expected}\` |"
+              echo "| live | \`${live}\` |"
+            } >> "$GITHUB_STEP_SUMMARY"
+            for n in $(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"${ISSUE_TITLE}\"" --json number --jq '.[].number'); do
+              gh issue close --repo "$GITHUB_REPOSITORY" "$n" --comment "The live deployment now reports main (${expected})."
+            done
+            exit 0
+          fi
+
+          # Two different failures. A live commit that is an ancestor of main is ordinary staleness or a failed
+          # deploy. A live commit that is not on main at all is a dirty or out-of-band deploy, and is reported louder.
+          if [ -z "${live:-}" ]; then
+            kind="the live deployment reports no commit marker"
+            title_suffix=""
+          elif git merge-base --is-ancestor "$live" "$expected" 2>/dev/null; then
+            kind="main is ahead of the live deployment"
+            title_suffix=""
+          else
+            kind="the live deployment is running a commit that is not on main"
+            title_suffix=" (out of band)"
+          fi
+
+          {
+            echo "### ${ISSUE_TITLE}: ${kind}"
+            echo ""
+            echo "| what | commit |"
+            echo "|---|---|"
+            echo "| main | \`${expected}\` |"
+            echo "| live | \`${live:-<no marker>}\` |"
+            echo ""
+            echo "Checked ${LIVE_URL}${MARKER_PATH} for ${WINDOW_SECONDS}s."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          body="$(printf 'The live deployment does not match main.\n\n- main: `%s`\n- live: `%s`\n- marker: %s%s\n- checked: %s\n\n%s\n' "$expected" "${live:-<no marker>}" "$LIVE_URL" "$MARKER_PATH" "$(date -u +%FT%TZ)" "$kind")"
+          existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"${ISSUE_TITLE}\"" --json number --jq '.[0].number')"
+          if [ -n "$existing" ]; then
+            gh issue comment --repo "$GITHUB_REPOSITORY" "$existing" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "${ISSUE_TITLE}${title_suffix}" --body "$body"
+          fi
+          echo "::error title=${ISSUE_TITLE}::${kind}: main ${expected}, live ${live:-<no marker>}"
+          exit 1
