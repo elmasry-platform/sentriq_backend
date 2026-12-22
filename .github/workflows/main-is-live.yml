@@ -1,0 +1,128 @@
+name: Main is live
+
+# Answers one question without a person: is the code on main the code that is running? It never deploys and never
+# writes to a provider. It reads the commit the live deployment reports at LIVE_URL/health and compares it with main.
+#
+# Three things it refuses to do: decide while a build may still be running, classify a commit from a partial clone,
+# and raise an alarm for a main that has already moved on. LIVE_URL is a repository variable, so pointing this at
+# another environment is a variable change, not an edit to this file.
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: main-live
+  cancel-in-progress: true
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      LIVE_URL: ${{ vars.LIVE_URL }}
+      MARKER_PATH: /health
+      WINDOW_SECONDS: '180'
+      ISSUE_TITLE: main is not live
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compare main with the live deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          if [ -z "${LIVE_URL:-}" ]; then
+            echo "::error title=Live check not configured::Set the repository variable LIVE_URL to the environment this repo deploys to."
+            exit 1
+          fi
+
+          expected="$(git rev-parse HEAD)"
+          echo "main:  ${expected}"
+
+          # Poll rather than decide on first look: a merge seconds old is still building.
+          deadline=$(( $(date +%s) + WINDOW_SECONDS ))
+          live=""
+          while :; do
+            body="$(curl -fsS --max-time 15 "${LIVE_URL}${MARKER_PATH}" 2>/dev/null || true)"
+            live="$(printf '%s' "$body" | jq -r '.commit // empty' 2>/dev/null || true)"
+            echo "live:  ${live:-<no marker>} ($(date -u +%H:%M:%SZ))"
+            [ -n "$live" ] && [ "$live" = "$expected" ] && break
+            [ "$(date +%s)" -ge "$deadline" ] && break
+            sleep 30
+          done
+
+          if [ "${live:-}" = "$expected" ]; then
+            {
+              echo "### main is live"
+              echo ""
+              echo "| what | commit |"
+              echo "|---|---|"
+              echo "| main | \`${expected}\` |"
+              echo "| live | \`${live}\` |"
+            } >> "$GITHUB_STEP_SUMMARY"
+            for n in $(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"${ISSUE_TITLE}\"" --json number --jq '.[].number'); do
+              gh issue close --repo "$GITHUB_REPOSITORY" "$n" --comment "The live deployment now reports main (${expected})."
+            done
+            exit 0
+          fi
+
+          # Re-read main before deciding anything. If this run was superseded, the newer push has its own run and this
+          # one says nothing: an alarm raised for a main that no longer exists is a false alarm.
+          git fetch --quiet origin main || true
+          current_main="$(git rev-parse origin/main 2>/dev/null || echo "${expected}")"
+          if [ "${current_main}" != "${expected}" ]; then
+            echo "main moved from ${expected} to ${current_main} while this run was checking; the newer run owns the verdict."
+            exit 0
+          fi
+
+          # Classify with GitHub's own compare, not a local ancestor test: a partial clone can mistake a commit it
+          # never fetched for one that is not on main. compare(live...expected) answers for the real graph.
+          compare=""
+          if [ -n "${live:-}" ]; then
+            compare="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${live}...${expected}" --jq '.status' 2>/dev/null || true)"
+          fi
+
+          if [ -z "${live:-}" ]; then
+            kind="the live deployment reports no commit marker"
+            title_suffix=""
+          elif [ "${compare}" = "identical" ] || [ "${compare}" = "ahead" ]; then
+            kind="main is ahead of the live deployment"
+            title_suffix=""
+          elif [ "${compare}" = "behind" ] || [ "${compare}" = "diverged" ]; then
+            kind="the live deployment is running a commit that is not on main"
+            title_suffix=" (out of band)"
+          else
+            kind="the live deployment cannot be placed against main (compare returned '${compare:-nothing}')"
+            title_suffix=" (unclassified)"
+          fi
+
+          {
+            echo "### ${ISSUE_TITLE}: ${kind}"
+            echo ""
+            echo "| what | commit |"
+            echo "|---|---|"
+            echo "| main | \`${expected}\` |"
+            echo "| live | \`${live:-<no marker>}\` |"
+            echo "| compare | \`${compare:-unknown}\` |"
+            echo ""
+            echo "Checked ${LIVE_URL}${MARKER_PATH} for ${WINDOW_SECONDS}s, then re-read main (${current_main})."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          body="$(printf 'The live deployment does not match main.\n\n- main: `%s`\n- live: `%s`\n- compare: `%s`\n- marker: %s%s\n- checked: %s\n\n%s\n' "$expected" "${live:-<no marker>}" "${compare:-unknown}" "$LIVE_URL" "$MARKER_PATH" "$(date -u +%FT%TZ)" "$kind")"
+          existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"${ISSUE_TITLE}\"" --json number --jq '.[0].number')"
+          if [ -n "$existing" ]; then
+            gh issue comment --repo "$GITHUB_REPOSITORY" "$existing" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "${ISSUE_TITLE}${title_suffix}" --body "$body"
+          fi
+          echo "::error title=${ISSUE_TITLE}::${kind}: main ${expected}, live ${live:-<no marker>}"
+          exit 1
