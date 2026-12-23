@@ -94,11 +94,16 @@ describe('full pipeline (real AppModule, mocked network)', () => {
     it('PostgREST gets the caller bearer, the ANON key as apikey, the api profile, and never anything else', async () => {
       rest = (u) => ({ status: 200, body: u.includes('/rpc/can_list_inspections') ? true : u.includes('/v_memberships?') ? [{ membershipId: MID }] : [] });
       await get(`/v1/inspections?tenantId=${T}&mine=true`, 'tok-forward');
-      expect(restCalls()[0].url).toBe('https://ref.supabase.co/rest/v1/rpc/can_list_inspections'); // the yes/no check goes first, same caller bearer
-      expect(((restCalls()[0].init?.headers) as Record<string, string>).authorization).toBe('Bearer tok-forward');
-      const m = restCalls()[1]; expect(m.url.startsWith('https://ref.supabase.co/rest/v1/v_memberships?')).toBe(true); expect(new URL(m.url).searchParams.get('id')).toBe(`eq.${USER}`);
+      // The gate's status read comes first now, and it forwards the same caller bearer as every other call.
+      const gate = restCalls()[0];
+      expect(gate.url.startsWith('https://ref.supabase.co/rest/v1/v_my_tenants?')).toBe(true);
+      expect(((gate.init?.headers) as Record<string, string>).authorization).toBe('Bearer tok-forward');
+      const hc = handlerRestCalls(); // the handler's own calls, in order, with the gate's read excluded
+      expect(hc[0].url).toBe('https://ref.supabase.co/rest/v1/rpc/can_list_inspections'); // the yes/no check goes first, same caller bearer
+      expect(((hc[0].init?.headers) as Record<string, string>).authorization).toBe('Bearer tok-forward');
+      const m = hc[1]; expect(m.url.startsWith('https://ref.supabase.co/rest/v1/v_memberships?')).toBe(true); expect(new URL(m.url).searchParams.get('id')).toBe(`eq.${USER}`);
       expect(((m.init?.headers) as Record<string, string>).authorization).toBe('Bearer tok-forward');
-      const c = restCalls()[2]; const h = c.init?.headers as Record<string, string>;
+      const c = hc[2]; const h = c.init?.headers as Record<string, string>;
       expect(c.url.startsWith('https://ref.supabase.co/rest/v1/v_inspections?')).toBe(true);
       expect(h.authorization).toBe('Bearer tok-forward'); expect(h.apikey).toBe(ANON); expect(h['Accept-Profile']).toBe('api');
       expect(new URL(c.url).searchParams.get('inspectorMembershipId')).toBe(`eq.${MID}`); expect(new URL(c.url).searchParams.get('inspectorId')).toBeNull(); // membership of the verified token user, not from the request
