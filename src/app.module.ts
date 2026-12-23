@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
-import { TenantStatusGuard } from './common/tenant-status.guard';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { throttlerOptions } from './throttle';
 import { ConfigModule } from './config/config.module';
@@ -87,8 +86,6 @@ import { SitesController } from './sites/sites.controller';
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
-    // A suspended company answers company_suspended on every company-scoped route, not empty lists.
-    { provide: APP_GUARD, useClass: TenantStatusGuard },
     IdentityService,
     SupabaseAuthGuard,
     PostgrestService,
