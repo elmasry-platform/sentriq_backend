@@ -18,6 +18,8 @@ let rest: (url: string, init?: RequestInit) => { status: number; body: unknown }
 const calls: Array<{ url: string; init?: RequestInit }> = [];
 const res = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body), text: () => Promise.resolve(body === undefined || body === null ? "" : JSON.stringify(body)) }) as unknown as Response;
 const restCalls = () => calls.filter((c) => c.url.includes('/rest/v1/'));
+/** The handler's own data calls: SupabaseAuthGuard's one `v_my_tenants` status read is a refusal gate, not a data call. */
+const dataCalls = () => restCalls().filter((c) => !c.url.includes('/v_my_tenants'));
 const lastBody = () => JSON.parse(String(restCalls().at(-1)?.init?.body ?? '{}'));
 
 describe('asciiDigits (unit)', () => {
@@ -94,7 +96,7 @@ describe('digits at the edge (real AppModule, mocked network)', () => {
       { ...base, startDate: '2027-01-15', dueAfterDays: '١.٥' },
     ]) { const r = await post('/v1/schedules', bad); expect(r.status).toBe(400); }
     expect((await get(`/v1/forms?tenantId=${T}&limit=${encodeURIComponent('٢٠x')}`)).status).toBe(400);
-    expect(restCalls()).toHaveLength(0);
+    expect(dataCalls()).toHaveLength(0);
   });
   it('decision 7: a reused clientOpId with a changed payload is forwarded unchanged and the DB payload_mismatch answer is passed through (mocked ledger answer)', async () => {
     const mk = (title: string) => ({ tenantId: T, ops: [{ clientOpId: V, op: 'start', inspectionId: S, templateId: T, siteId: T, title, payload: {} }] });
