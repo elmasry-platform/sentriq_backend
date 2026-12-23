@@ -14,10 +14,11 @@ const context = (headers: Record<string, string>, query: Record<string, unknown>
     getHandler: () => ({ name: 'someHandler' }),
   }) as unknown as ExecutionContext;
 
+/** Only the two fields this guard decides: the status and the contract code. The envelope carries more. */
 const refusal = async (p: Promise<boolean>): Promise<{ status: number; code?: string }> => {
   const error = (await p.then(() => null, (e) => e)) as HttpException;
   expect(error).toBeInstanceOf(HttpException);
-  return { status: error.getStatus(), ...(error.getResponse() as { code?: string }) };
+  return { status: error.getStatus(), code: (error.getResponse() as { code?: string }).code };
 };
 
 describe('TenantStatusGuard', () => {
