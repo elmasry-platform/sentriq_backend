@@ -5,10 +5,11 @@ import request from 'supertest';
 import { IdentityService } from './identity.service';
 import { SupabaseAuthGuard } from './supabase-auth.guard';
 import { APP_CONFIG, validateEnv } from '../config/env';
+import { PostgrestService } from '../supabase/postgrest.service';
 
 @Controller('p') @UseGuards(SupabaseAuthGuard) class P { @Get() g() { return { ok: 1 }; } }
 const boot = async (authCacheSeconds?: number) => {
-  const mod = await Test.createTestingModule({ controllers: [P], providers: [IdentityService, SupabaseAuthGuard, { provide: APP_CONFIG, useValue: { port: 1, nodeEnv: 'test', supabaseUrl: 'https://ref.supabase.co', supabaseAnonKey: 'anon', authCacheSeconds } }] }).compile();
+  const mod = await Test.createTestingModule({ controllers: [P], providers: [IdentityService, SupabaseAuthGuard, { provide: PostgrestService, useValue: { select: jest.fn().mockResolvedValue([]) } }, { provide: APP_CONFIG, useValue: { port: 1, nodeEnv: 'test', supabaseUrl: 'https://ref.supabase.co', supabaseAnonKey: 'anon', authCacheSeconds } }] }).compile();
   const app = mod.createNestApplication(); await app.init(); return app;
 };
 const ok = (status: number) => jest.fn().mockResolvedValue({ ok: status < 300, status, json: () => Promise.resolve({ id: 'u1' }) } as unknown as Response);
