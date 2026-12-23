@@ -77,8 +77,20 @@ describe('TenantStatusGuard', () => {
     expect(globals).toContain(TenantStatusGuard);
   });
 
+  it('stays out of a malformed or contradictory company, so a bad request still reaches no database', async () => {
+    const select = jest.fn();
+    const guard = new TenantStatusGuard(postgrest(select));
+    expect(await guard.canActivate(context({ authorization: 'Bearer t', 'x-tenant-id': 'not-a-uuid' }))).toBe(true);
+    expect(await guard.canActivate(context({ authorization: 'Bearer t' }, { tenantId: 'not-a-uuid' }))).toBe(true);
+    expect(
+      await guard.canActivate(context({ authorization: 'Bearer t', 'x-tenant-id': TENANT }, { tenantId: '22222222-2222-4222-8222-222222222222' })),
+    ).toBe(true);
+    expect(select).not.toHaveBeenCalled();
+  });
+
   it('reads the company from the two places the handlers read it, and the token from the header', () => {
     expect(tenantIdFrom({ headers: { 'x-tenant-id': TENANT } })).toBe(TENANT);
+    expect(tenantIdFrom({ headers: { 'x-tenant-id': 'not-a-uuid' } })).toBeUndefined();
     expect(tenantIdFrom({ query: { tenantId: TENANT } })).toBe(TENANT);
     expect(tenantIdFrom({ headers: {}, query: {} })).toBeUndefined();
     expect(bearerOf(`Bearer ${'abc'}`)).toBe('abc');
