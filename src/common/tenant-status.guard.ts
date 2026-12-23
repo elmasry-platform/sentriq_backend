@@ -63,13 +63,23 @@ export interface TenantRequest {
 
 /** The company this request names, or undefined when it names none. Mirrors `resolveTenantId` without throwing: a
  *  malformed value is that function's 400 to answer, not this guard's. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The company this request names, when that company is unambiguously identified: a UUID, from the header or the query,
+ * and not two different values. Everything else - missing, malformed, or header and query disagreeing - is
+ * `resolveTenantId`'s 400 to answer, and this guard stays out of it so that a bad request still reaches no database.
+ */
 export function tenantIdFrom(req: TenantRequest): string | undefined {
   const header = req.headers?.['x-tenant-id'];
   const fromHeader = Array.isArray(header) ? header[0] : header;
   const rawQuery = req.query?.['tenantId'];
   const fromQuery = typeof rawQuery === 'string' ? rawQuery : undefined;
-  const value = (typeof fromHeader === 'string' ? fromHeader.trim() : '') || (fromQuery ?? '').trim();
-  return value || undefined;
+  const headerId = typeof fromHeader === 'string' ? fromHeader.trim() : '';
+  const queryId = (fromQuery ?? '').trim();
+  if (headerId && queryId && headerId.toLowerCase() !== queryId.toLowerCase()) return undefined;
+  const value = headerId || queryId;
+  return UUID.test(value) ? value.toLowerCase() : undefined;
 }
 
 /** The bearer token of an Authorization header, or undefined. */
