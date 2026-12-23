@@ -34,6 +34,12 @@ function makeApp() {
 describe('GET /v1/sites - the site register (CONTRACT §4.1)', () => {
   let app: INestApplication;
   const mock = makeApp();
+/**
+ * The handler's own data calls. SupabaseAuthGuard reads the company's status once on every request that names a
+ * company (`v_my_tenants`), which is a refusal gate rather than the handler's read: these assertions are about an
+ * invalid request never reaching the handler's data call, so the gate's one read is not counted.
+ */
+const dataCalls = () => mock.sel.filter((call) => call.resource !== 'v_my_tenants');
 
   beforeAll(async () => {
     process.env.SUPABASE_URL = 'https://ref.supabase.co';
@@ -86,7 +92,7 @@ describe('GET /v1/sites - the site register (CONTRACT §4.1)', () => {
     const res = await get('/v1/sites?cursor=not-a-cursor');
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('invalid_cursor');
-    expect(mock.sel).toHaveLength(0);
+    expect(dataCalls()).toHaveLength(0);
   });
 
   it('refuses a missing, malformed or conflicting tenant before any database call', async () => {
@@ -100,7 +106,7 @@ describe('GET /v1/sites - the site register (CONTRACT §4.1)', () => {
       expect(res.body.error.code).toBe('invalid_tenant_id');
       expect(typeof res.body.error.messageAr).toBe('string');
     }
-    expect(mock.sel).toHaveLength(0);
+    expect(dataCalls()).toHaveLength(0);
   });
 
   it('requires a bearer token', async () => {
