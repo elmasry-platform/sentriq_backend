@@ -241,17 +241,24 @@ describe('actions and findings over HTTP (sent to DB (mock))', () => {
       return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({ message: 'unexpected call' }), text: () => Promise.resolve('{}') } as unknown as Response);
     });
   });
+
+/**
+ * The handler's own database calls. SupabaseAuthGuard reads the company's status once on every request that names a
+ * company (`v_my_tenants`) before any handler runs; that read is a refusal gate, not the handler's data call, so the
+ * assertions below index this list rather than every call the request made.
+ */
+const dataCalls = () => seen.filter((call) => !call.url.includes('/v_my_tenants'));
   afterEach(() => jest.restoreAllMocks());
 
   it('GET /v1/actions returns the tenant rows through api.v_actions with the caller token', async () => {
     const res = await request(app.getHttpServer()).get(`/v1/actions?tenantId=${T}`).set('Authorization', 'Bearer tok');
     expect(res.status).toBe(200);
     expect(res.body[0]).toMatchObject({ id: row.id, priority: row.priority, status: row.status });
-    const url = new URL(seen[0].url);
+    const url = new URL(dataCalls()[0].url);
     expect(url.pathname).toBe('/rest/v1/v_actions');
     expect(url.searchParams.get('workspaceId')).toBe(`eq.${T}`);
-    expect(seen[0].headers.authorization).toBe('Bearer tok');
-    expect(seen[0].headers['Accept-Profile']).toBe('api');
+    expect(dataCalls()[0].headers.authorization).toBe('Bearer tok');
+    expect(dataCalls()[0].headers['Accept-Profile']).toBe('api');
   });
 
   it('GET /v1/actions?mine=true resolves caller active membership via authUser.id (F-BE-07)', async () => {
@@ -266,12 +273,12 @@ describe('actions and findings over HTTP (sent to DB (mock))', () => {
     const res = await request(app.getHttpServer()).get(`/v1/actions?tenantId=${T}&mine=true`).set('Authorization', 'Bearer tok');
     expect(res.status).toBe(200);
     expect(res.body[0]).toMatchObject({ id: row.id, priority: row.priority, status: row.status });
-    const memUrl = new URL(seen[0].url);
+    const memUrl = new URL(dataCalls()[0].url);
     expect(memUrl.pathname).toBe('/rest/v1/v_memberships');
     expect(memUrl.searchParams.get('id')).toBe(`eq.${U}`);
     expect(memUrl.searchParams.get('workspaceId')).toBe(`eq.${T}`);
     expect(memUrl.searchParams.get('status')).toBe('eq.active');
-    const actUrl = new URL(seen[1].url);
+    const actUrl = new URL(dataCalls()[1].url);
     expect(actUrl.pathname).toBe('/rest/v1/v_actions');
     expect(actUrl.searchParams.get('ownerMembershipId')).toBe(`eq.${M}`);
   });
