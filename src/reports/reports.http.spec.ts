@@ -143,22 +143,29 @@ describe('dashboard and reports over HTTP (DB mocked)', () => {
       return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({ message: 'unexpected call' }), text: () => Promise.resolve('{}') } as unknown as Response);
     });
   });
+
+/**
+ * The handler's own database calls. SupabaseAuthGuard reads the company's status once on every request that names a
+ * company (`v_my_tenants`) before any handler runs; that read is a refusal gate, not the handler's data call, so the
+ * assertions below index this list rather than every call the request made.
+ */
+const dataCalls = () => seen.filter((call) => !call.url.includes('/v_my_tenants'));
   afterEach(() => jest.restoreAllMocks());
 
   it('GET /v1/dashboard asks the database for the counts with the caller token', async () => {
     const res = await request(app.getHttpServer()).get(`/v1/dashboard?tenantId=${T}`).set('Authorization', 'Bearer tok');
     expect(res.status).toBe(200);
     expect(res.body).toEqual(summary);
-    expect(seen[0].url).toBe('https://ref.supabase.co/rest/v1/rpc/dashboard_summary');
-    expect(JSON.parse(seen[0].body!)).toEqual({ p_tenant_id: T });
-    expect(seen[0].headers.authorization).toBe('Bearer tok');
-    expect(seen[0].headers['Accept-Profile']).toBe('api');
+    expect(dataCalls()[0].url).toBe('https://ref.supabase.co/rest/v1/rpc/dashboard_summary');
+    expect(JSON.parse(dataCalls()[0].body!)).toEqual({ p_tenant_id: T });
+    expect(dataCalls()[0].headers.authorization).toBe('Bearer tok');
+    expect(dataCalls()[0].headers['Accept-Profile']).toBe('api');
   });
 
   it('refuses a malformed tenant before any database call', async () => {
     const res = await request(app.getHttpServer()).get('/v1/dashboard?tenantId=nope').set('Authorization', 'Bearer tok');
     expect(res.status).toBe(400);
-    expect(seen).toHaveLength(0);
+    expect(dataCalls()).toHaveLength(0);
   });
 
   it('GET /v1/reports/findings carries the filters through and refuses a malformed date', async () => {
@@ -167,12 +174,12 @@ describe('dashboard and reports over HTTP (DB mocked)', () => {
       .set('Authorization', 'Bearer tok');
     expect(ok.status).toBe(200);
     expect(ok.body[0]).toMatchObject({ id: 'f1', raisedAt: '2026-12-06T20:00:00Z' });
-    expect(JSON.parse(seen[0].body!)).toEqual({ p_tenant_id: T, p_site_id: S, p_from: '2026-11-01T00:00:00Z', p_to: '2026-12-01T00:00:00Z' });
+    expect(JSON.parse(dataCalls()[0].body!)).toEqual({ p_tenant_id: T, p_site_id: S, p_from: '2026-11-01T00:00:00Z', p_to: '2026-12-01T00:00:00Z' });
 
     seen = [];
     const bad = await request(app.getHttpServer()).get(`/v1/reports/findings?tenantId=${T}&from=lastweek`).set('Authorization', 'Bearer tok');
     expect(bad.status).toBe(400);
-    expect(seen).toHaveLength(0);
+    expect(dataCalls()).toHaveLength(0);
   });
 
   // The two CSV downloads moved to one route with SPEC S22's column order; they are covered in journey.http.spec.ts,
