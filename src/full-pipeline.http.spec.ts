@@ -44,6 +44,11 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 const MID = '66666666-6666-4666-8666-666666666666';
 const restCalls = () => calls.filter((c) => c.url.includes('/rest/v1/'));
+// The auth gate reads the company's status once for any request that names a company (an x-tenant-id header or a
+// ?tenantId query) and it does so before validation runs, so a request that is about to be answered 400 has still
+// seen that one read. These validation specs assert that the HANDLER made no data call of its own; the gate's status
+// read is not the handler's, and the tests below name it so the exemption stays visible.
+const handlerRestCalls = () => restCalls().filter((c) => !c.url.includes('/rest/v1/v_my_tenants?'));
 const pgErr = (code: string, message: string, status = 400, hint: string | null = null) => ({ status, body: { code, message, details: null, hint } });
 
 describe('full pipeline (real AppModule, mocked network)', () => {
@@ -214,7 +219,7 @@ describe('full pipeline (real AppModule, mocked network)', () => {
       `/v1/forms?tenantId=${T}&x=1`, `/v1/inspections?tenantId=${T}&workspaceId=${S}`, `/v1/inspections/review-queue?tenantId=${T}&userId=${S}`,
       `/v1/schedules?tenantId=${T}&limit=201`, `/v1/occurrences?tenantId=${T}&overdue=maybe`, `/v1/forms/${T}/compare?from=0&to=1`, `/v1/forms/not-a-uuid`, `/v1/inspections/not-a-uuid`,
     ])('GET %s is 400', async (p) => {
-      const r = await get(p); expect(r.status).toBe(400); expect(restCalls()).toHaveLength(0);
+      const r = await get(p); expect(r.status).toBe(400); expect(handlerRestCalls()).toHaveLength(0);
     });
     it('unknown body fields are 400 (inspector/user/actor ids cannot be smuggled in), and the 400 body names the field only', async () => {
       const r = await post('/v1/inspections/sync', { tenantId: T, ops: [{ ...op({}), inspectorMembershipId: V }] });
